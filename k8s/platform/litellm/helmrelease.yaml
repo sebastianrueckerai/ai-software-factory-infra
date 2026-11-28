@@ -82,10 +82,11 @@ spec:
               thinking:
                 type: disabled
         # The premium class (Sebastian, 2026-10-29): a
-        # pay-per-token model for the chat, its spend capped apart by
+        # pay-per-token model for the chat and for rung 3 of factoryd's
+        # answer ladder, its spend capped apart by
         # policy.yaml's budget.premium_month_eur. A
         # development stopgap: removing it is this entry, the litellm-openai
-        # secret and the policy's premium keys. Every call
+        # secret, the policy's premium keys and the ladder's rung 3. Every call
         # goes through OpenAI's Responses API (openai/responses/): the chat
         # completions API refuses reasoning_effort max for gpt-6.1-sol
         # (low to xhigh only, verified 2026-10-29). LiteLLM merges no price
