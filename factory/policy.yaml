@@ -292,6 +292,15 @@ classes:
       file_proofs: {}
       manual: {}
 
+# The label model (alias label: Jev, TypeSafe AI's, which the gateway
+# calls itself, outside LiteLLM) for the steps whose answer is a label
+# alone. Each step's label stands at its bound or above; below it the
+# class's review model answers the same question. A label that skips a
+# safeguard stands only at 0.9: the screener's yes ("true", quoted as a
+# key) lets an outsider's answer reach the agent without a human.
+labels:
+  answer-screener: {bound: 0.7, label_bounds: {"true": 0.9}}
+
 # Tool prices no provider API reports (USD prices booked 1:1 as EUR, as
 # LiteLLM's are). fal's prices come from its pricing API per endpoint.
 prices:
@@ -322,6 +331,10 @@ prices:
   fal:
     # an endpoint priced per megapixel is held at this many
     max_megapixels: 4
+  label:
+    # Jev's input tokens; its output is free
+    # https://docs.typesafe.ai/models.md (fetched 2026-11-28)
+    eur_per_million_input_tokens: 0.042
   # each model alias's output limit: the most output tokens a call is
   # held at, of what it asks for (policy.Fit), lowered to the deployment's
   # published max_output_tokens when that is less. Every alias a class or
