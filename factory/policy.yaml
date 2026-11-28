@@ -224,7 +224,8 @@ classes:
   # a report session: the screening of an outsider's issue on
   # big, the presort of an improvement; it reads
   # and writes one comment, changes no code and commissions nothing. Its
-  # trips and half-way check-in call the supervisor model.
+  # trips and half-way check-in call the supervisor model. The sizing is
+  # no session: factoryd asks the label model on the card's account.
   analyzer:
     session: report
     provider: zai
@@ -241,7 +242,6 @@ classes:
       analyze_image: {}
       digest: {}
       file_screening: {}
-      file_size: {}
   # the plan card's session: reads the repository and the
   # spec, writes nothing, answers a plan as its last message. It runs on
   # big (Sebastian, 2026-11-03); premium in models and session_model is

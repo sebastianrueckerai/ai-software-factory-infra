@@ -10,7 +10,9 @@ this bundle.
 - [ ] Namecheap account access, registrar and DNS for
       aisoftwarefactory.world
 - [ ] Model provider key: Alibaba (Model Studio, `ALIBABA_CLOUD_KEY`)
-- [ ] Tool provider keys: Replicate, Firecrawl, fal.ai
+- [ ] Tool provider keys: Replicate, Firecrawl, fal.ai, and TypeSafe AI
+      (`TYPESAFE_AI_KEY`, the label model Jev's), all in secret
+      gateway-tool-keys (namespace factory)
 - [x] Hetzner agent project token (`HETZNER_AGENT_KEY` in `.env.tools`,
       task 53): secret hetzner-agent (key token, namespace factory),
       mounted by the gateway only; the project holds nothing but

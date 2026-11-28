@@ -138,7 +138,7 @@ k -n $A create secret generic factory-s3-creds --from-literal=access-key-id="$HE
 k -n $A create secret generic factoryd-webhook --from-literal=secret="$FORGEJO_WEBHOOK_SECRET"
 k -n $A create secret generic factoryd-intake --from-literal=token="$(openssl rand -hex 32)"
 k -n $A create secret generic gateway-factoryd --from-literal=token="$(openssl rand -hex 32)"
-k -n $A create secret generic gateway-tool-keys --from-literal=FIRECRAWL_KEY="$FIRECRAWL_KEY" --from-literal=REPLICATE_KEY="$REPLICATE_KEY" --from-literal=FAL_AI_KEY="$FAL_AI_KEY"
+k -n $A create secret generic gateway-tool-keys --from-literal=FIRECRAWL_KEY="$FIRECRAWL_KEY" --from-literal=REPLICATE_KEY="$REPLICATE_KEY" --from-literal=FAL_AI_KEY="$FAL_AI_KEY" --from-literal=TYPESAFE_AI_KEY="$TYPESAFE_AI_KEY"
 k -n $A create secret generic hetzner-ci --from-literal=token="$HETZNER_CI_KEY"
 k -n $A create secret generic hetzner-agent --from-literal=token="$HETZNER_AGENT_KEY"
 # The messengers' keys (roadmap 145): Telegram's bot and Discord's app and
