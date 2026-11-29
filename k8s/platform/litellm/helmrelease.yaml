@@ -99,18 +99,20 @@ spec:
         # development stopgap: removing it is this entry, the litellm-openai
         # secret, the policy's premium keys and the ladder's rung 3. Every call
         # goes through OpenAI's Responses API (openai/responses/): the chat
-        # completions API refuses reasoning_effort max for gpt-6.1-sol
-        # (low to xhigh only, verified 2026-10-29). LiteLLM merges no price
-        # entry for that route, so model_info pins Sol's rates for the
-        # gateway's price book (developers.openai.com/api/docs/pricing, read
-        # 2026-10-29 through LiteLLM's entry): base and above 272k prompt
+        # completions API refuses reasoning_effort max for the Sol line
+        # (low to xhigh only, verified for gpt-6.1-sol 2026-10-29). gpt-6.2
+        # since 2026-11-29, at Sol's unchanged rates. LiteLLM 1.108.17's
+        # registry lists no gpt-6.2-sol, so it merges no price entry for
+        # that route and model_info pins the rates for the gateway's price
+        # book (developers.openai.com/api/docs/models/gpt-6.2-sol, read
+        # 2026-11-29): base and above 272k prompt
         # tokens, cache writes at 1.25 times the input rate. LiteLLM bills
         # from its own entry. The OpenAI project stays on the default service
         # tier and this entry sets no data_residency: the price book counts
         # neither tier rates nor the regional uplift.
         - model_name: premium
           litellm_params:
-            model: openai/responses/gpt-6.1-sol
+            model: openai/responses/gpt-6.2-sol
             api_key: os.environ/OPENAI_API_KEY
             drop_params: true
             reasoning_effort: max
@@ -124,10 +126,11 @@ spec:
             output_cost_per_token: 0.00001
             output_cost_per_token_above_272k_tokens: 0.000015
             max_output_tokens: 128000
-            # LiteLLM's registry knows no gpt-6.1-sol, so it reports no
+            # LiteLLM's registry knows no gpt-6.2-sol, so it reports no
             # context window for the Responses route; the window the
             # gateway serves and compacts by is pinned with the rates
-            # (128000, OpenAI's own figure for gpt-6.1-sol).
+            # (128000, gpt-6.1-sol's serving window, kept for the
+            # compaction table; gpt-6.2-sol itself takes 922000).
             max_input_tokens: 128000
         # The chat's vision door (roadmap 300's images, 2026-10-19): the
         # look at a member's image, a tool on the metrics page, not a text
