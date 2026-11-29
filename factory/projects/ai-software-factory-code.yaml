@@ -46,8 +46,8 @@ autonomy: autonomous
 chain: {requires: [factory/roll], stall: 24h, test_context: "ci / test (push)"}
 images:
   chromium:
-    digest: sha256:a31313b40d8b34e659f5b2ebeb332d462436c9ed49ec0294346653d64ef5dbc4
-    key: k-c9fb4622ae96de0f0756e183
+    digest: sha256:8b739c271fdb8ef5b51b019cba3f65ebadc2a0233ad9d7facb9700f964b9e798
+    key: k-d7b464b95d0a695abe49d687
     tools:
       - chromium
       - fonts-liberation
