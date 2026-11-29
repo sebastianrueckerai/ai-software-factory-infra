@@ -351,7 +351,6 @@
                 "file_revert",
                 "file_proofs",
                 "file_screening",
-                "file_size",
                 "file_map",
                 "delegate",
                 "cloud_prices",
@@ -489,6 +488,20 @@
           "description": "Fal bounds fal_run.",
           "required": [
             "max_megapixels"
+          ],
+          "additionalProperties": false
+        },
+        "label": {
+          "type": "object",
+          "properties": {
+            "eur_per_million_input_tokens": {
+              "type": "number",
+              "description": "EURPerMillionInputTokens is what a million input tokens cost."
+            }
+          },
+          "description": "Label prices the label model (Label), which labels requires.",
+          "required": [
+            "eur_per_million_input_tokens"
           ],
           "additionalProperties": false
         },
@@ -1071,6 +1084,37 @@
         "additionalProperties": false
       },
       "description": "Routines are the factory's routines, each a pass that runs for every project it applies to: the template pass for every project with a template."
+    },
+    "labels": {
+      "type": "object",
+      "description": "Labels name the label model (Label) for the label steps, by their purpose (LabelPurposes), with their bounds. A step it leaves out asks the class's chat model alone.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "bound": {
+            "type": "number",
+            "description": "Bound is the step's bound, above 0 and at most 1. Absent: DefaultLabelBound.",
+            "maximum": 1,
+            "exclusiveMinimum": 0
+          },
+          "label_bounds": {
+            "type": "object",
+            "description": "LabelBounds are the bounds of single labels of the step (LabelChoices), each above 0 and at most 1, over Bound: a small size, which skips the planner, or the screener's yes, which skips the safeguard, stands only higher.",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "description": "LabelStep is one label step's use of the label model: a label stands at its bound or above, else the step asks the class's chat model the same question.",
+        "additionalProperties": false
+      },
+      "propertyNames": {
+        "enum": [
+          "sizing",
+          "answer-screener",
+          "thin-issue"
+        ]
+      }
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
