@@ -1,7 +1,7 @@
 # The proxy's own reach: modules and checksums from proxy.golang.org,
 # sum.golang.org, its cache on the S3 endpoint, and the DNS to ask for
-# them. Ingress admits the build cache's clients: the trusted main
-# runner and the sandbox namespaces.
+# them. Ingress admits the proxy's clients: the trusted main runner,
+# the CI namespaces, and the sandbox worker pods.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: athens, namespace: platform}
