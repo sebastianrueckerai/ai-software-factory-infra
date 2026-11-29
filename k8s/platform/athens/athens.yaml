@@ -32,6 +32,9 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: athens}
     spec:
+      # the service's docker-link env (ATHENS_PORT=tcp://<ip>:3000) would
+      # override the app's own port env, so no service env is injected
+      enableServiceLinks: false
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
