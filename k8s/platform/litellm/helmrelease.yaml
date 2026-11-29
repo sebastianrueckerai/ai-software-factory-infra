@@ -60,12 +60,23 @@ spec:
         # and OpenAI for premium only). One alias per class: a call's
         # purpose sits on its audit row and in its ledger ref, not in its
         # alias.
+        # big runs GLM-5.4 since 2026-11-29 (glm-5.3 before it). LiteLLM
+        # 1.108.17's registry lists no zai/glm-5.4, and z.ai publishes no
+        # open USD rates for it yet, so model_info pins GLM-5.3's open rates
+        # and window (docs.z.ai/guides/overview/pricing) as the ceiling the
+        # price book holds.
         - model_name: big
           litellm_params:
-            model: zai/glm-5.3
+            model: zai/glm-5.4
             api_base: https://api.z.ai/api/coding/paas/v4
             api_key: os.environ/ZAI_CODING_KEY
             drop_params: true
+          model_info:
+            input_cost_per_token: 0.0000014
+            cache_read_input_token_cost: 0.00000026
+            output_cost_per_token: 0.0000044
+            max_input_tokens: 1000000
+            max_output_tokens: 128000
         - model_name: small
           litellm_params:
             model: zai/glm-5.3-flash
