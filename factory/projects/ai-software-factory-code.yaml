@@ -46,17 +46,14 @@ autonomy: autonomous
 chain: {requires: [factory/roll], stall: 24h, test_context: "ci / test (push)"}
 images:
   chromium:
-    digest: sha256:05ff5ef46539f18f8fdc5ce5d0894aa45a0aed7be017d859ab962154032c1f32
-    key: k-c1bf9ce35f6aa5cb797cac5d
+    digest: sha256:a31313b40d8b34e659f5b2ebeb332d462436c9ed49ec0294346653d64ef5dbc4
+    key: k-c9fb4622ae96de0f0756e183
     tools:
       - chromium
       - fonts-liberation
       - go
       - node
     egress:
-      - proxy.golang.org
-      - sum.golang.org
-      - storage.googleapis.com
       - registry.npmjs.org
 # where a session's commands go, for the metrics page's session time: the
 # first class that matches wins; check and check_changed make the check
