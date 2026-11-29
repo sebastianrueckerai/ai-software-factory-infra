@@ -16,6 +16,7 @@ resources:
 - local-path
 - forgejo
 - build-cache
+- athens
 - openbao
 - temporal/helmrelease.yaml
 - litellm/helmrelease.yaml

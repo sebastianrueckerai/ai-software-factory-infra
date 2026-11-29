@@ -44,6 +44,10 @@ this bundle.
       objects after 31 days; access keys in secret signoz-s3 (key s3.xml,
       namespace platform), made by `scripts/seed-secrets.sh` from the
       same S3 key pair.
+- [ ] Object-storage bucket aisoftwarefactory-gomod (fsn1) — the Athens
+      module proxy's cache; access keys in secret athens-s3-creds
+      (namespace platform), made by `scripts/seed-secrets.sh` from the
+      same S3 key pair.
 - [x] factoryd intake token — secret factoryd-intake (key token,
       namespace factory). Not a seed value: generate a fresh one on
       re-seed (`openssl rand -hex 32`) before factoryd starts; callers

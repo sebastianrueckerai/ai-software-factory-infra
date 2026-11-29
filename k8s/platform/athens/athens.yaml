@@ -1,0 +1,77 @@
+# The factory's own Go module proxy: sandboxes and the CI runner fetch
+# modules here, so they never reach proxy.golang.org, whose downloads
+# storage.googleapis.com serves any file, and their egress lists drop both
+# plus sum.golang.org. Athens fills its cache from proxy.golang.org and
+# the checksum database into bucket aisoftwarefactory-gomod. Plain HTTP,
+# in-cluster only, no credential but the S3 keys.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: athens, namespace: platform}
+data:
+  # everything unset keeps Athens's built-in defaults
+  config.toml: |
+    StorageType = "s3"
+    # the sumdb rides the proxy: Go fetches it from proxy.golang.org
+    GoBinaryEnvVars = ["GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org"]
+
+    [Storage.S3]
+    Endpoint = "https://fsn1.your-objectstorage.com"
+    Region = "fsn1"
+    Bucket = "aisoftwarefactory-gomod"
+    # path style keeps every request on the endpoint's own host
+    ForcePathStyle = true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: athens, namespace: platform}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: athens}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: athens}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets: [{name: forgejo-registry}]
+      containers:
+        - name: athens
+          # pin gomods/athens
+          image: git.aisoftwarefactory.world/upstream/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: athens-s3-creds, key: ACCESS_KEY_ID}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: athens-s3-creds, key: ACCESS_SECRET_KEY}}
+          ports: [{name: http, containerPort: 3000}]
+          # /readyz checks the S3 backend, so the proxy only serves once the cache answers
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config/config.toml, subPath: config.toml, readOnly: true}
+            # the go fetches Athens shells out to work under /tmp
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: athens}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: athens, namespace: platform}
+spec:
+  selector: {app.kubernetes.io/name: athens}
+  ports: [{name: http, port: 3000, targetPort: http}]

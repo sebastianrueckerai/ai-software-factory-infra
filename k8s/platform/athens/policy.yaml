@@ -1,0 +1,37 @@
+# The proxy's own reach: modules and checksums from proxy.golang.org,
+# sum.golang.org, its cache on the S3 endpoint, and the DNS to ask for
+# them. Ingress admits the build cache's clients: the trusted main
+# runner and the sandbox namespaces.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: athens, namespace: platform}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: athens}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: forgejo
+            k8s:app.kubernetes.io/name: forgejo-runner
+        - matchLabels:
+            k8s:io.cilium.k8s.namespace.labels.factory.ai/ci: "true"
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+  egress:
+    - toFQDNs:
+        - matchName: proxy.golang.org
+        - matchName: sum.golang.org
+        - matchName: fsn1.your-objectstorage.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules:
+            dns:
+              - matchName: proxy.golang.org
+              - matchName: sum.golang.org
+              - matchName: fsn1.your-objectstorage.com
