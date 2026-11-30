@@ -1,6 +1,8 @@
 # The proxy's own reach: modules and checksums from proxy.golang.org,
 # sum.golang.org, its cache on the S3 endpoint, and the DNS to ask for
-# them. Ingress admits the proxy's clients: the trusted main runner,
+# them. The module proxy's download redirect lands on
+# storage.googleapis.com, so the proxy itself must reach the host whose
+# admission it exists to take from the sandboxes. Ingress admits the proxy's clients: the trusted main runner,
 # the CI namespaces, and the sandbox worker pods.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -22,6 +24,7 @@ spec:
   egress:
     - toFQDNs:
         - matchName: proxy.golang.org
+        - {matchName: storage.googleapis.com, matchPatternType: exact}
         - matchName: sum.golang.org
         - matchName: fsn1.your-objectstorage.com
       toPorts:
