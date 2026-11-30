@@ -40,3 +40,4 @@ spec:
               - matchName: proxy.golang.org
               - matchName: sum.golang.org
               - matchName: fsn1.your-objectstorage.com
+              - matchName: storage.googleapis.com
