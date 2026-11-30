@@ -198,9 +198,8 @@ classes:
       # the guide tool: one of the coding agent's skills, whose trigger lines
       # the code repository's skills files hold. An older factoryd refuses
       # this version (class coder lists unknown tool "guide"): deploy the
-      # new factoryd before this version lands
-      # its description holds. The profiles' skills key offers it, no tool
-      # list names it. Free.
+      # new factoryd before this version lands. The profiles' skills key
+      # offers it, no tool list names it. Free.
       guide: {}
       # the factory manual: what the factory is, the card states, the gates. Free.
       manual: {}
