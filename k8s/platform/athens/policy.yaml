@@ -24,7 +24,7 @@ spec:
   egress:
     - toFQDNs:
         - matchName: proxy.golang.org
-        - {matchName: storage.googleapis.com, matchPatternType: exact}
+        - matchName: storage.googleapis.com
         - matchName: sum.golang.org
         - matchName: fsn1.your-objectstorage.com
       toPorts:
