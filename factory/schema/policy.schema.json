@@ -363,7 +363,8 @@
                 "deployment_health",
                 "analyze_image",
                 "digest",
-                "task_costs"
+                "task_costs",
+                "guide"
               ]
             }
           },
