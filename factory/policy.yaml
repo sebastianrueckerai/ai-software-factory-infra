@@ -195,6 +195,10 @@ classes:
       fal_run: {max_requests: 5, max_eur: 0.50}
       escalate: {}
       request_info: {}
+      # the guide tool: one of the coding agent's skills, whose trigger lines
+      # its description holds. The profiles' skills key offers it, no tool
+      # list names it. Free.
+      guide: {}
       # the factory manual: what the factory is, the card states, the gates. Free.
       manual: {}
       # a Deployment of the card's project as the cluster reports it: its
