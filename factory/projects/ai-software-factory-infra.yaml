@@ -50,6 +50,10 @@ parts:
     lane: alone
     paths: [k8s/platform/build-cache/registry.yaml]
     notes: https://github.com/distribution/distribution/releases
+  - name: athens
+    lane: alone
+    paths: [k8s/platform/athens]
+    notes: https://github.com/gomods/athens/releases
   - name: local-path
     lane: alone
     paths: [k8s/platform/local-path]

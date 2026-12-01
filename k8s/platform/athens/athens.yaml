@@ -44,7 +44,7 @@ spec:
       imagePullSecrets: [{name: forgejo-registry}]
       containers:
         - name: athens
-          # pin gomods/athens
+          # pin docker.io/gomods/athens
           image: git.aisoftwarefactory.world/upstream/docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba
           env:
             - name: AWS_ACCESS_KEY_ID
