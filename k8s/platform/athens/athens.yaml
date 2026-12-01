@@ -11,6 +11,9 @@ data:
   # everything unset keeps Athens's built-in defaults
   config.toml: |
     StorageType = "s3"
+    # the replicas share the bucket: a lock object per module version,
+    # written with If-None-Match, lets one of them fetch and save it
+    SingleFlightType = "s3"
     # the sumdb rides the proxy: Go fetches it from proxy.golang.org
     GoBinaryEnvVars = ["GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org"]
 
@@ -25,7 +28,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: athens, namespace: platform}
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels: {app.kubernetes.io/name: athens}
   template:
@@ -36,6 +39,12 @@ spec:
       # override the app's own port env, so no service env is injected
       enableServiceLinks: false
       automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app.kubernetes.io/name: athens}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -78,3 +87,11 @@ metadata: {name: athens, namespace: platform}
 spec:
   selector: {app.kubernetes.io/name: athens}
   ports: [{name: http, port: 3000, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: athens, namespace: platform}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: athens}

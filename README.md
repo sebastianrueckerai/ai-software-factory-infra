@@ -384,7 +384,11 @@ request stays on the endpoint's own host); its CiliumNetworkPolicy admits
 exactly those four hosts and the DNS to ask for them. Ingress admits the
 `forgejo-runner` pods, the pods of the `factory.ai/ci=true` namespaces,
 and the `opencode-worker` pods of the task namespaces, those labelled
-`factory.ai/task`: the agents' sessions and reproductions.
+`factory.ai/task`: the agents' sessions and reproductions. Two replicas
+on separate nodes serve it, and a disruption budget keeps one of them
+up. They share the bucket, and Athens's S3 single flight, a lock object
+per module version written with `If-None-Match`, lets one of them fetch
+and save it.
 
 The cache is disposable and nothing restores it: an empty bucket serves
 cold until a build fills it. The rebuild needs the bucket and secret
