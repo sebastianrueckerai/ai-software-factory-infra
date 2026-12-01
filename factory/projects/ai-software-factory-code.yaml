@@ -22,13 +22,13 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 chat: {doc_repo: sf/ai-software-factory}
 routines:
   - name: card-flow-check
-    title: "Card flow: the map and the diagram against current code"
-    why: The map and the card flow are generated from code main and the live policy tree, so without the check the design repository shows a shape the factory lost.
+    title: Regenerate the agent context map and the card flow
+    why: The map and the card flow are generated from the code and the live configuration, so a design repository that lags them shows a shape the factory lost.
     schedule:
       - cron: "0 4 * * 1"
       - on: configuration-version
-    files: agent
-    brief: routines/card-flow-check.md
+    files: human
+    pass: agentdoc
     while_open: hold
     missed: file-once
     tell: inbox
