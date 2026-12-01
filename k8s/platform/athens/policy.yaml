@@ -2,8 +2,11 @@
 # sum.golang.org, its cache on the S3 endpoint, and the DNS to ask for
 # them. The module proxy's download redirect lands on
 # storage.googleapis.com, so the proxy itself must reach the host whose
-# admission it exists to take from the sandboxes. Ingress admits the proxy's clients: the trusted main runner,
-# the CI namespaces, and the sandbox worker pods.
+# admission it exists to take from the sandboxes. Ingress admits the
+# proxy's clients: the trusted main runner, the pods of the CI namespaces,
+# and the sandbox pods (sessions and reproductions) of the task
+# namespaces. A selector with no namespace term matches this namespace
+# alone, so the sandbox term names the task namespaces' label.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: athens, namespace: platform}
@@ -19,6 +22,8 @@ spec:
             k8s:io.cilium.k8s.namespace.labels.factory.ai/ci: "true"
         - matchLabels:
             k8s:app.kubernetes.io/name: opencode-worker
+          matchExpressions:
+            - {key: k8s:io.cilium.k8s.namespace.labels.factory.ai/task, operator: Exists}
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
   egress:

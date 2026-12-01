@@ -377,12 +377,14 @@ build fetches its modules through it (`GOPROXY` and `GOSUMDB` in the
 image env point at its service), because `proxy.golang.org` redirects
 module downloads to `storage.googleapis.com`, which serves any file, so
 no sandbox egress list admits either host any more. Athens fetches from
-`proxy.golang.org` and the checksum database `sum.golang.org` and fills
-its cache in bucket `aisoftwarefactory-gomod` on the S3 endpoint
-(path-style, so every request stays on the endpoint's own host); its
-CiliumNetworkPolicy admits exactly those three hosts and the DNS to ask
-for them, and ingress admits the `forgejo-runner` pods and the
-`factory.ai/ci=true` namespaces, the same clients as the build cache.
+`proxy.golang.org`, whose downloads redirect to `storage.googleapis.com`,
+and the checksum database `sum.golang.org`, and fills its cache in bucket
+`aisoftwarefactory-gomod` on the S3 endpoint (path-style, so every
+request stays on the endpoint's own host); its CiliumNetworkPolicy admits
+exactly those four hosts and the DNS to ask for them. Ingress admits the
+`forgejo-runner` pods, the pods of the `factory.ai/ci=true` namespaces,
+and the `opencode-worker` pods of the task namespaces, those labelled
+`factory.ai/task`: the agents' sessions and reproductions.
 
 The cache is disposable and nothing restores it: an empty bucket serves
 cold until a build fills it. The rebuild needs the bucket and secret
