@@ -1,0 +1,44 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AthensKey",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam:::user/p${ATHENS_S3_PROJECT_ID}:${ATHENS_S3_ACCESS_KEY_ID}"
+      },
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts",
+        "s3:ListBucket",
+        "s3:ListBucketMultipartUploads",
+        "s3:GetLifecycleConfiguration",
+        "s3:PutLifecycleConfiguration"
+      ],
+      "Resource": [
+        "arn:aws:s3:::aisoftwarefactory-gomod",
+        "arn:aws:s3:::aisoftwarefactory-gomod/*"
+      ]
+    },
+    {
+      "Sid": "NoOtherKey",
+      "Effect": "Deny",
+      "NotPrincipal": {
+        "AWS": "arn:aws:iam:::user/p${ATHENS_S3_PROJECT_ID}:${ATHENS_S3_ACCESS_KEY_ID}"
+      },
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::aisoftwarefactory-gomod",
+        "arn:aws:s3:::aisoftwarefactory-gomod/*"
+      ]
+    }
+  ]
+}
