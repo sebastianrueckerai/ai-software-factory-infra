@@ -390,6 +390,14 @@ up. They share the bucket, and Athens's S3 single flight, a lock object
 per module version written with `If-None-Match`, lets one of them fetch
 and save it.
 
+The bucket has two bounds, since the object storage sets none by itself.
+The CronJob `athens-bucket` sets the bucket's lifecycle rule on every
+run: a cached object expires after 90 days, and Athens fetches it again
+from upstream. The same run adds up the bucket and fails above 50 GiB,
+and the alert "Job failed" files the card. A session cannot write to the
+bucket. It can only make Athens fetch a public module, which the sandbox
+checks against `go.sum` and the checksum database.
+
 The cache is disposable and nothing restores it: an empty bucket serves
 cold until a build fills it. The rebuild needs the bucket and secret
 `athens-s3-creds` (step 4) and the store's copy of the Athens image

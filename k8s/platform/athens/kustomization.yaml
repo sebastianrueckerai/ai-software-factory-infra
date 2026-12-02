@@ -3,3 +3,4 @@ kind: Kustomization
 resources:
   - athens.yaml
   - policy.yaml
+  - bucket.yaml

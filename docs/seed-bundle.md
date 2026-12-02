@@ -47,7 +47,8 @@ this bundle.
 - [ ] Object-storage bucket aisoftwarefactory-gomod (fsn1) — the Athens
       module proxy's cache; access keys in secret athens-s3-creds
       (namespace platform), made by `scripts/seed-secrets.sh` from the
-      same S3 key pair.
+      same S3 key pair. The CronJob `athens-bucket` sets its lifecycle
+      rule, so the bucket needs none by hand.
 - [x] factoryd intake token — secret factoryd-intake (key token,
       namespace factory). Not a seed value: generate a fresh one on
       re-seed (`openssl rand -hex 32`) before factoryd starts; callers

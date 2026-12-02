@@ -1,0 +1,52 @@
+# The module cache's bounds, which Hetzner's object storage does not set by
+# itself: a lifecycle rule that expires a cached object after 90 days, set
+# again on every run so a new bucket gets it, and a size check. Athens
+# fetches an expired module again from upstream. A bucket over its bound
+# fails the run, and the alert "Job failed" files the card.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: athens-bucket, namespace: platform}
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets: [{name: forgejo-registry}]
+          containers:
+            - name: bucket
+              # pin docker.io/amazon/aws-cli
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.42.3@sha256:7de3a12f38e98c0ffee4dff402c9cd82d7e0f524c8e69f3c667d68c6831c5ba9
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration \
+                    '{"Rules":[{"ID":"expire","Status":"Enabled","Filter":{"Prefix":""},"Expiration":{"Days":90},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+                  bytes=$(aws s3api list-objects-v2 --bucket "$BUCKET" --query 'sum(Contents[].Size)' --output json)
+                  [ "$bytes" = null ] && bytes=0
+                  echo "athens-bucket: $BUCKET holds $((bytes >> 20)) MiB, at most $MAX_GIB GiB"
+                  [ "$bytes" -le $((MAX_GIB << 30)) ]
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: BUCKET, value: aisoftwarefactory-gomod}
+                - {name: MAX_GIB, value: "50"}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: athens-s3-creds, key: ACCESS_KEY_ID}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: athens-s3-creds, key: ACCESS_SECRET_KEY}}
+                - {name: AWS_ENDPOINT_URL, value: "https://fsn1.your-objectstorage.com"}
+                - {name: AWS_REGION, value: fsn1}
