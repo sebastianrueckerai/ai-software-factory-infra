@@ -21,17 +21,6 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 # agent sessions read at /workspace/docs
 chat: {doc_repo: sf/ai-software-factory}
 routines:
-  - name: card-flow-check
-    title: Regenerate the agent context map and the card flow
-    why: The map and the card flow are generated from the code and the live configuration, so a design repository that lags them shows a shape the factory lost.
-    schedule:
-      - cron: "0 4 * * 1"
-      - on: configuration-version
-    files: human
-    pass: agentdoc
-    while_open: hold
-    missed: file-once
-    tell: inbox
   - name: weekly-bump
     title: Update the fixed versions of outside software every week
     why: Outside software held at one version misses its makers' fixes, so each week a program moves it and an agent fixes what the checks find.
