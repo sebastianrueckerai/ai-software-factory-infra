@@ -879,6 +879,38 @@
         "additionalProperties": false
       },
       "description": "Parts are the groups of files the follow pass moves, one pull request each, in the order of their moves. Absent: none."
+    },
+    "steps": {
+      "type": "object",
+      "description": "Steps changes, by harness step, the built-in tools and the skills the step's sessions get in this project. Absent: every step as its profile has it.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "remove_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "RemoveTools are built-in tools of the step's profile its sessions do not get. Absent: none."
+          },
+          "add_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AddSkills are skills of the catalog, named class/name, the step's sessions get after the profile's. Absent: none."
+          },
+          "remove_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "RemoveSkills are skills of the step's profile its sessions do not get. Absent: none."
+          }
+        },
+        "description": "StepChange is one harness step's change in a project: built-in tools taken away, skills added and taken away. A project never adds a tool.",
+        "additionalProperties": false
+      }
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
