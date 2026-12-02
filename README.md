@@ -1129,7 +1129,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    file listing its own namespace `factory` (`projects/ai-software-factory-code.yaml`), a freshly minted
    `forgejo-docs` token (user `factory-docs`, a write collaborator on
    `sf/ai-software-factory` only, `write:repository` limited to it: the
-   chat's `write_doc` commits the documents with it; stored only after a
+   chat's `write_doc` and the `agentdoc` routine commit with it; stored only after a
    write probe on a throwaway branch passes; factoryd boots without it);
    `scripts/seed-secrets.sh`
    makes the users, the collaborators, the tokens and the secrets once Forgejo
