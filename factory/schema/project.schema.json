@@ -656,7 +656,7 @@
               "description": "Trigger is one entry of a routine's schedule: a cron pattern, a merge count or an event. Exactly one field is set.",
               "additionalProperties": false
             },
-            "description": "Schedule lists the triggers, any one of which starts a run."
+            "description": "Schedule lists the triggers, any one of which starts a run. A routine without one runs on demand: on Run now alone."
           },
           "files": {
             "type": "string",
@@ -674,7 +674,7 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request is an agent card, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the list a report routine builds, long-waits; or the check a human routine runs before its card, agentdoc, which files the card only when the agent context map and the card flow lag the code and the live configuration.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request is an agent card, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, or agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag.",
             "enum": [
               "template",
               "long-waits",
@@ -694,7 +694,7 @@
           },
           "missed": {
             "type": "string",
-            "description": "Missed says what a run does when its time passed while the factory was down: file-once (the default) or skip.",
+            "description": "Missed says what a run does when its cron time passed while the factory was down: file-once (the default) or skip.",
             "enum": [
               "file-once",
               "skip"
@@ -713,7 +713,6 @@
         "required": [
           "name",
           "title",
-          "schedule",
           "files"
         ],
         "additionalProperties": false
