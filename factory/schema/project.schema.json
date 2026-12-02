@@ -488,6 +488,8 @@
               "file",
               "tree",
               "grep",
+              "outline",
+              "uses",
               "web_search",
               "web_scrape",
               "research",
