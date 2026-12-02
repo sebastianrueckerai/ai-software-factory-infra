@@ -1037,12 +1037,13 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request is an agent card, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the list a report routine builds, long-waits.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request is an agent card, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the list a report routine builds, long-waits; or the check a human routine runs before its card, agentdoc, which files the card only when the agent context map and the card flow lag the code and the live configuration.",
             "enum": [
               "template",
               "long-waits",
               "bump",
-              "follow"
+              "follow",
+              "agentdoc"
             ]
           },
           "while_open": {
