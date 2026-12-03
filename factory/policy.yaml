@@ -484,9 +484,13 @@ bounds:
   # parts and two minutes, at most 5 h 50 m: ten minutes under the six
   # hours of their attempt.
 
-# a queued pull-request image build takes up to 25 minutes
+# A pull request of the factory's code runs its checks in one job: gofmt,
+# go vet, gosec, govulncheck and the tests, then the store tests of the
+# release that rolled last when the pull request changes a migration. The
+# maxima of 7 days of these steps add up to 50 minutes. The bound is the
+# job pod's deadline of 60 minutes and 5 minutes of queue.
 waits:
-  checks: 40m
+  checks: 65m
 
 time_zone: Europe/Berlin
 # a provider's dated limit freezes the classes that name it until the
