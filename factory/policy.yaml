@@ -285,16 +285,16 @@ classes:
   # the prover (blind proofs): a report session on main that writes one
   # test per criterion of a plan and files them with file_proofs before the
   # builder writes code. agent_time is its whole session, its filings'
-  # runs at main among it: each file_proofs call runs every test there, in
-  # at most 570 seconds, three calls at most. It has no escalate: its words
-  # reach no human, and its dead ends show as flags.
+  # runs at main among it: each filing runs every test there, three
+  # filings at most, while the calls wait on the run. It has no escalate:
+  # its words reach no human, and its dead ends show as flags.
   prover:
     session: report
     provider: zai
     models: [small, big]
     session_model: big
     supervisor_model: big
-    time: {agent_time: 90m, check_in: 0s}
+    time: {agent_time: 190m, check_in: 0s}
     tools:
       # the proofs' channel: free, one filing holds every test
       file_proofs: {}
