@@ -28,6 +28,7 @@ spec:
   successfulJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      ttlSecondsAfterFinished: 86400
       template:
         spec:
           serviceAccountName: forgejo-dump
@@ -65,8 +66,15 @@ spec:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
               command: [/bin/sh, -c]
+              # three tries, so a slow first byte of the bucket costs no new dump
               args:
-                - aws s3 cp /dump/forgejo-dump.zip s3://aisoftwarefactory-backups/forgejo-dumps/forgejo-$(date +%F).zip
+                - |
+                  key=s3://aisoftwarefactory-backups/forgejo-dumps/forgejo-$(date +%F).zip
+                  for try in 1 2 3; do
+                    aws s3 cp /dump/forgejo-dump.zip "$key" && exit 0
+                    sleep 30
+                  done
+                  exit 1
               env:
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: access-key}}
