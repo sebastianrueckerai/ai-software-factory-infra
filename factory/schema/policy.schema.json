@@ -352,6 +352,7 @@
                 "file_proofs",
                 "file_screening",
                 "file_map",
+                "file_repro",
                 "delegate",
                 "cloud_prices",
                 "commission_server",
