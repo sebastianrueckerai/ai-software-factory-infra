@@ -671,7 +671,9 @@ which the cluster's baseline profile forbids elsewhere):
   local-path user volume's fill, from statfs of the empty directory
   `/var/mnt/local-path-provisioner/.statfs` mounted read-only, so it sees
   no claim's data), kubelet stats (node, pod, container and volume, node
-  network and filesystem included) and container log lines, read from `/var/log/pods` as uid 0
+  network and filesystem included; a pod's labels `factory.ai/step` and
+  `factory.ai/job` become the attributes `factory.step` and `factory.job`)
+  and container log lines, read from `/var/log/pods` as uid 0
   without capabilities. It receives one stream: its node's kernel log,
   Talos's own lines included (the memory guard's `Sending SIGKILL to
   cgroup`, the kernel's `oom-kill:`). Talos's `KmsgLogConfig`
@@ -692,7 +694,9 @@ which the cluster's baseline profile forbids elsewhere):
   - SigNoz's own pods and `k8s-infra` itself: every insert would log
     lines that are inserted next.
 - `otel-deployment`, one replica: cluster metrics from the Kubernetes API
-  (pod phases, node conditions, Job counts, ...) and the Kubernetes
+  (node conditions, Job counts, container readiness, ..., but no pod
+  phase and no container or pod status reason, which nobody read) and
+  the Kubernetes
   events as logs (reason in attribute `k8s.event.reason`, namespace in
   `k8s.namespace.name`, the object in resource attributes
   `k8s.object.kind` and `k8s.object.name`, the message as body).

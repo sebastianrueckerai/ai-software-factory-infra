@@ -38,13 +38,24 @@ spec:
     # telemetry keeps the namespaces it names
     otelCollectorEndpoint: http://signoz-otel-collector.platform.svc.cluster.local:4319
     presets:
-      # The step of an agent session pod (label factory.ai/step) becomes the
-      # resource attribute factory.step of its metrics, so a step's memory
-      # reads without a join on pod name and time. This label alone: every
-      # label would grow the series.
+      # The step of an agent session pod (label factory.ai/step) and the job
+      # of a CI pod (label factory.ai/job) become the resource attributes
+      # factory.step and factory.job of their metrics, so a step's or a
+      # job's memory reads without a join on pod name and time. These two
+      # labels alone: every label would grow the series.
       kubernetesAttributes:
         extractLabels:
           - {tag_name: factory.step, key: factory.ai/step, from: pod}
+          - {tag_name: factory.job, key: factory.ai/job, from: pod}
+      # No alert, dashboard or factoryd query reads the pod and container
+      # status metrics. On 2026-12-03 three of them took 163k samples an
+      # hour, the first, second and sixth of all metrics.
+      clusterMetrics:
+        metrics:
+          k8s.container.status.reason: {enabled: false}
+          k8s.container.status.state: {enabled: false}
+          k8s.pod.status_reason: {enabled: false}
+          k8s.pod.phase: {enabled: false}
       logsCollection:
         blacklist:
           signozLogs: false
