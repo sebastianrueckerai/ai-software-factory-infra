@@ -1,9 +1,0 @@
-# yaml-language-server: $schema=../schema/project.schema.json
-# A fork of Miniflux v2 at 59394d2 that measures the code map: the steps keep its tools outline and uses. It deploys nothing.
-repository: miniflux-tools/miniflux-tools
-merge_rule: auto
-autonomy: autonomous
-objects: factory
-agents: coder
-process: spec
-budget: {month_eur: 180}
