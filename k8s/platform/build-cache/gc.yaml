@@ -1,5 +1,5 @@
 # The bound on the cache: each main CI run moves tag `main` per image and
-# leaves the old cache's blobs untagged. A daily restart runs the
+# leaves the old cache's blobs untagged. A restart every 4 hours runs the
 # registry's garbage-collect initContainer on the idle volume (Recreate:
 # the old pod is gone first), which deletes them.
 apiVersion: v1
@@ -25,8 +25,11 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: {name: build-cache-gc, namespace: forgejo}
 spec:
-  # 03:30 UTC, after the 02:30 forgejo dump
-  schedule: "30 3 * * *"
+  # every 4 hours from 03:30 UTC, after the 02:30 forgejo dump. On
+  # 2026-12-03 main CI orphaned 24 GB in 17 hours on 4.8 GB of live
+  # caches: a daily run let the store reach 31 GB, 4 hours of churn stay
+  # near 6 GB. A build during the restart misses the cache and builds cold.
+  schedule: "30 3-23/4 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   jobTemplate:
