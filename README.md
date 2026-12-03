@@ -455,7 +455,9 @@ and every chart and checks each image and chart against the list (the
 charts from their upstreams as the list pins them); without a list it
 reads the store with `REGISTRY_USER` and `REGISTRY_PASSWORD`, checks
 every reference is in it and renders the charts from it, as
-`config-check` does on every push to main, with `scripts/helmrelease-check`.
+`config-check` does on every push to main, with `scripts/helmrelease-check`
+and `scripts/cronjob-check` (every CronJob sets
+`ttlSecondsAfterFinished`, so its finished runs go by themselves).
 
 Each reference here sits under a marker, a comment line directly above the
 line that holds it: `# pin <name>` names the image or chart line of the

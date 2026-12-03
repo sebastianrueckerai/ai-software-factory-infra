@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+# Every CronJob's finished run goes by itself: without
+# ttlSecondsAfterFinished a failed Job and its pod stay until newer
+# failures pass the history limit, which kept console-oauth's failed runs
+# for 29 days.
+import glob
+import os
+import sys
+
+import yaml
+
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+bad, seen = [], 0
+for path in sorted(glob.glob("k8s/**/*.yaml", recursive=True)):
+    if "/templates/" in path:
+        continue  # a chart's templates, which Helm renders
+    for doc in yaml.safe_load_all(open(path)):
+        if not isinstance(doc, dict) or doc.get("kind") != "CronJob":
+            continue
+        seen += 1
+        ttl = (((doc.get("spec") or {}).get("jobTemplate") or {}).get("spec") or {}).get("ttlSecondsAfterFinished")
+        if not isinstance(ttl, int) or ttl < 1:
+            bad.append("%s %s: jobTemplate.spec.ttlSecondsAfterFinished %s, want seconds" % (path, doc["metadata"]["name"], ttl))
+if not seen:
+    bad.append("no CronJob under k8s/")
+for b in bad:
+    print("cronjob-check:", b, file=sys.stderr)
+if bad:
+    sys.exit(1)
+print("cronjob-check: %d CronJobs delete their finished runs" % seen)
