@@ -45,7 +45,10 @@ version: 1
 budget:
   task_default_eur: 5
   task_max_eur: 15
-  day_eur: 100
+  # Sebastian, 2026-12-03: the GLM plan's calls cost no money per call, so
+  # the day cap must not pause the code map's measure; the GLM plan's own
+  # limit pauses it, and premium_month_eur bounds the pay-per-token spend
+  day_eur: 300
   # Sebastian, 2026-11-20: 800 EUR, a sensible month; a human resets the
   # month's count in the console's status panel when a month needs more
   month_eur: 800
