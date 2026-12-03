@@ -30,7 +30,7 @@ routines:
     title: Update the fixed versions of outside software every week
     why: Outside software held at one version misses its makers' fixes, so each week a program moves it and an agent fixes what the checks find.
     schedule:
-      - cron: "0 6 * * 1"
+      - cron: "0 6 * * 0"
     files: pull-request
     pass: bump
     brief: routines/weekly-bump.md
