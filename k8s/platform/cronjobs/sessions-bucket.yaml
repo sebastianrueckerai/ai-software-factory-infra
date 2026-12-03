@@ -1,0 +1,57 @@
+# The sessions bucket's bounds, which Hetzner's object storage does not set
+# by itself: a lifecycle rule that expires an object under sessions/ (a
+# card's transcripts, timeline and artifacts) 180 days after its last
+# write, set again on every run so a new bucket gets it, and a size check.
+# A timeline is rewritten at each of its card's steps, so it outlives its
+# last step by 180 days. A bucket over its bound fails the run, and the
+# alert "Job failed" files the card.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: sessions-bucket, namespace: factory}
+spec:
+  schedule: "45 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets: [{name: forgejo-registry}]
+          containers:
+            - name: bucket
+              # pin docker.io/amazon/aws-cli
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.42.3@sha256:7de3a12f38e98c0ffee4dff402c9cd82d7e0f524c8e69f3c667d68c6831c5ba9
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration \
+                    '{"Rules":[{"ID":"expire-sessions","Status":"Enabled","Filter":{"Prefix":"sessions/"},"Expiration":{"Days":180},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+                  bytes=$(aws s3api list-objects-v2 --bucket "$BUCKET" --query 'sum(Contents[].Size)' --output json)
+                  [ "$bytes" = null ] && bytes=0
+                  echo "sessions-bucket: $BUCKET holds $((bytes >> 20)) MiB, at most $MAX_GIB GiB"
+                  [ "$bytes" -le $((MAX_GIB << 30)) ]
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: BUCKET, value: aisoftwarefactory-sessions}
+                # 180 days at the 3.8 MiB a day of October and November
+                # hold 0.7 GiB
+                - {name: MAX_GIB, value: "5"}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: factory-s3-creds, key: access-key-id}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: factory-s3-creds, key: secret-access-key}}
+                - {name: AWS_ENDPOINT_URL, value: "https://fsn1.your-objectstorage.com"}
+                - {name: AWS_REGION, value: fsn1}

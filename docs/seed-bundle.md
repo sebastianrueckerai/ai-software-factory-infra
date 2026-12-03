@@ -38,7 +38,8 @@ this bundle.
       admin API before factoryd starts.
 - [x] Object-storage bucket aisoftwarefactory-sessions (fsn1) — session
       records; access keys in secret factory-s3-creds (namespace
-      factory).
+      factory). The CronJob `sessions-bucket` sets its lifecycle rule
+      (expire `sessions/` after 180 days) on every run.
 - [ ] Object-storage bucket signoz-cold (fsn1) — SigNoz's cold tier
       (ClickHouse disk `s3`, prefix `data/`), lifecycle rule: expire
       objects after 31 days; access keys in secret signoz-s3 (key s3.xml,

@@ -23,6 +23,7 @@ resources:
 - signoz
 - k8s-infra
 - cronjobs/forgejo-dump.yaml
+- cronjobs/sessions-bucket.yaml
 - gvisor-runtimeclass.yaml
 - priority-classes.yaml
 - cluster-facts/configmap.yaml
