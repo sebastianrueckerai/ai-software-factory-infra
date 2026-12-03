@@ -74,6 +74,38 @@ token).
 
 Run from this directory, with tofu initialised in the repo root.
 
+A field added to the KubeletConfig document reaches the running nodes the
+same way, as a document that holds that field alone: the whole document
+would also set the 40Gi storage reserve that a node still on the 100 GB
+EPHEMERAL must not take. The kubelet restarts; the pods keep running. For
+`imageMaximumGCAge`, from the repo root:
+
+    cat > /tmp/kubelet-gc.yaml <<'EOF'
+    apiVersion: v1alpha1
+    kind: KubeletConfig
+    config:
+      imageMaximumGCAge: 168h
+    EOF
+    for n in $(tofu output -json node_public_ips | jq -r '.[]'); do
+      talosctl --talosconfig talos/talosconfig -e "$n" -n "$n" patch mc \
+        --mode=no-reboot --patch @/tmp/kubelet-gc.yaml --dry-run 2>&1 |
+        grep -E '^[-+] ' | grep -v -i -E 'password|token'
+    done
+
+The dry run must show one added line, `imageMaximumGCAge: 168h`, per
+node. Then patch one node at a time, without `--dry-run`, each after
+every node is `Ready` again:
+
+    for n in $(tofu output -json node_public_ips | jq -r '.[]'); do
+      talosctl --talosconfig talos/talosconfig -e "$n" -n "$n" patch mc \
+        --mode=no-reboot --patch @/tmp/kubelet-gc.yaml
+      sleep 30; kubectl wait --for=condition=Ready node --all --timeout=5m
+    done
+
+Each node's kubelet then reports it:
+`kubectl get --raw /api/v1/nodes/sf-0/proxy/configz | jq .kubeletconfig.imageMaximumGCAge`
+prints `"168h0m0s"`.
+
 ## Node image
 
 The servers boot a Hetzner snapshot of the Talos Image Factory image for

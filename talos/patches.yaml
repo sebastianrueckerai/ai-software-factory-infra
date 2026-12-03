@@ -104,6 +104,8 @@ config:
   # DiskPressure line; unused images go 10 points before it, not at it
   imageGCHighThresholdPercent: 75
   imageGCLowThresholdPercent: 65
+  # and an image no container used for a week goes whatever the disk holds
+  imageMaximumGCAge: 168h
   # ephemeral-storage: keeps out of allocatable what lives on EPHEMERAL
   # outside any pod (the factory caches, the images in use, the system)
   # and the 5 % between the imagefs and nodefs thresholds; sized for the
