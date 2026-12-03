@@ -23,6 +23,7 @@ patches:
     spec:
       template:
         spec:
+          priorityClassName: factory-platform
           containers:
           - name: local-path-provisioner
             resources:

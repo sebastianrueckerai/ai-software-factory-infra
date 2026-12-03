@@ -225,6 +225,7 @@ spec:
       additionalVolumeMounts:
         - {name: signoz-s3, mountPath: /etc/clickhouse-server/secrets, readOnly: true}
       clickhouseOperator:
+        priorityClassName: factory-platform
         # pin docker.io/altinity/clickhouse-operator
         image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: altinity/clickhouse-operator, tag: "0.21.2@sha256:f972ef4aec9959313a4d4407a83803c75f0be215af4a6811b3f2b890c15ba893"}
         resources:

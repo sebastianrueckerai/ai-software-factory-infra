@@ -35,6 +35,7 @@ patches:
     spec:
       template:
         spec:
+          priorityClassName: factory-platform
           containers:
           - name: barman-cloud
             resources:

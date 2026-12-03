@@ -17,6 +17,16 @@ patches:
     - op: add
       path: /spec/template/spec/containers/0/args/-
       value: --default-service-account=default
+# Flux gives its three reconciling controllers system-cluster-critical and
+# leaves the notification controller out. Here it posts the commit statuses
+# flux/flux-system and flux/platform that the infra project's chain
+# requires, so it takes the same class. factory-platform would refuse its
+# pod at bootstrap until the platform Kustomization creates that class.
+- target: {kind: Deployment, name: notification-controller}
+  patch: |
+    - op: add
+      path: /spec/template/spec/priorityClassName
+      value: system-cluster-critical
 - target: {kind: Kustomization, name: flux-system}
   patch: |
     - op: add
