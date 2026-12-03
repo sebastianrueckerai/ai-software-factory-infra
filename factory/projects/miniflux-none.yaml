@@ -6,7 +6,7 @@ autonomy: autonomous
 objects: factory
 agents: coder
 process: spec
-budget: {month_eur: 180}
+budget: {month_eur: 0}
 cache_gib: 2
 steps:
   planner-spec: {remove_tools: [outline, uses]}
