@@ -416,10 +416,6 @@
       "type": "integer",
       "description": "WorkInProgress is how many of the project's cards hold a work slot at once (running, closing, in review in any gate but the approval's, or queued and admitted); a queued card starts only under it. Absent: the default, 5."
     },
-    "surge": {
-      "type": "integer",
-      "description": "Surge is how many sessions beyond work_in_progress a card back from a wait (an answer, an approval, a dependency, a fund) may start: it starts while the live count is under work_in_progress plus surge, else it waits queued. Absent: the default, 2. 0 allows no overshoot."
-    },
     "model": {
       "type": "string",
       "description": "Model runs a coding card's first session on Models.Stronger instead of the ladder's first rung; the only accepted value is \"stronger\". Absent: a coding card starts on the first rung. The planner and report sessions keep their own rung.",
