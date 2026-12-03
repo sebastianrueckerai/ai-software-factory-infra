@@ -5,6 +5,10 @@ metadata:
   namespace: platform
 spec:
   instances: 3
+  # An update promotes a replica before the old primary stops, so clients
+  # wait seconds. A restart in place refuses new connections for up to 3
+  # minutes, the smart shutdown's wait for open sessions.
+  primaryUpdateMethod: switchover
   priorityClassName: factory-platform
   # Pinned by digest at the upstream (the code repository's
   # upstream-images.txt, bootstrap): Forgejo's database starts before the
