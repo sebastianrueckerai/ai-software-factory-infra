@@ -185,32 +185,37 @@ spec:
               </policies>
             </storage_configuration>
           </clickhouse>
-        # The chart's file, plus three days for the two system log tables
-        # the operator does not write (clickhouseOperator below):
-        # aggregated_zookeeper_log (the image's 30) and
-        # background_schedule_pool_log (none). zookeeper_log, every
-        # ZooKeeper request (1.2 GiB a day), which the operator turns on,
-        # is off: one replica has no use for it.
+        # ClickHouse keeps no log table of its own: nobody read them, and
+        # their merges were most of the server's merge work, almost all of
+        # them failing, and 8 GiB of its disk. The tables written before
+        # this stay until dropped once (docs/clickhouse-system-logs.md).
         config.d/system_log.xml: |
           <clickhouse>
-            <text_log>
-              <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
-            </text_log>
-            <latency_log>
-              <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
-            </latency_log>
-            <error_log>
-              <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
-            </error_log>
-            <query_metric_log>
-              <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
-            </query_metric_log>
-            <aggregated_zookeeper_log>
-              <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
-            </aggregated_zookeeper_log>
-            <background_schedule_pool_log>
-              <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
-            </background_schedule_pool_log>
+            <aggregated_zookeeper_log remove="1"/>
+            <asynchronous_insert_log remove="1"/>
+            <asynchronous_metric_log remove="1"/>
+            <background_schedule_pool_log remove="1"/>
+            <backup_log remove="1"/>
+            <blob_storage_log remove="1"/>
+            <crash_log remove="1"/>
+            <delta_lake_metadata_log remove="1"/>
+            <error_log remove="1"/>
+            <iceberg_metadata_log remove="1"/>
+            <instrumentation_trace_log remove="1"/>
+            <latency_log remove="1"/>
+            <metric_log remove="1"/>
+            <opentelemetry_span_log remove="1"/>
+            <part_log remove="1"/>
+            <processors_profile_log remove="1"/>
+            <query_log remove="1"/>
+            <query_metric_log remove="1"/>
+            <query_thread_log remove="1"/>
+            <query_views_log remove="1"/>
+            <s3queue_log remove="1"/>
+            <session_log remove="1"/>
+            <text_log remove="1"/>
+            <trace_log remove="1"/>
+            <zookeeper_connection_log remove="1"/>
             <zookeeper_log remove="1"/>
           </clickhouse>
       additionalVolumes:
@@ -230,21 +235,6 @@ spec:
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 64Mi}
-        # ClickHouse's system log tables, whose engines the operator writes,
-        # lie on the local disk outside the tiered policy and held 8 GiB
-        # after 37 hours, sixteen times the telemetry. One day for the
-        # profiler's samples (trace_log, up to 3.8 GiB a day, 95 % of it
-        # the memory profiler's, which profiles turns off) and
-        # processors_profile_log (0.5); three for query_log, part_log and
-        # the metric logs; the chart's for the small rest. With zookeeper_log
-        # off they peak near 5 GiB, where the chart's 7 and 30 days settle
-        # near 94.
-        traceLog: {ttl: 1}
-        processorsProfileLog: {ttl: 1}
-        queryLog: {ttl: 3}
-        partLog: {ttl: 3}
-        metricLog: {ttl: 3}
-        asynchronousMetricLog: {ttl: 3}
       zookeeper:
         enabled: true
         # pin docker.io/signoz/zookeeper
