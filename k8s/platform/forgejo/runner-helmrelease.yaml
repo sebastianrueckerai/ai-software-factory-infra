@@ -74,6 +74,11 @@ spec:
         # volume that evening the test job alone held 14.5 GiB). 30 + 13.3
         # leaves 6.7 of the 50.
         maxGiB: 30
+        # A volume no job uses goes past this. main's Go build cache held
+        # 1.9 GiB after one run on a fresh volume and grew 3.4 GB a day
+        # (17.1 GB in Go's 5-day trim window): 8 GiB keeps it warm and
+        # starts it cold about every second day.
+        volumeGiB: 8
     runner:
       pullSecret: forgejo-registry
       config:

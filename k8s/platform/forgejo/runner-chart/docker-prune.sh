@@ -3,7 +3,10 @@
 # and the kubelet evicts the pod once the volume passes its sizeLimit.
 # Every EVERY seconds build cache goes by last use (builder prune's until),
 # stopped containers and unused networks by age, images only when
-# dangling: a base image pulled today may be years old. Every CHECK seconds
+# dangling: a base image pulled today may be years old, and a named volume
+# no container uses once it reaches VOLUME_GIB: Go trims its build cache
+# only of entries unused for 5 days, so main's ci-go-build held 17.1 GB.
+# Every CHECK seconds
 # the volume is measured as the kubelet measures it (blocks on one
 # filesystem, hard links once), and from MAX_GIB on all that no running job
 # needs goes: build cache no build holds, stopped containers older than a
@@ -65,6 +68,11 @@ while :; do
     docker container prune -f --filter "until=$KEEP" >/dev/null &&
     docker network prune -f --filter "until=$KEEP" >/dev/null; then
     dangling | rmi
+    # the daemon refuses a volume a container uses
+    for v in $(docker volume ls -q); do
+      vkb=$(du -skx "/var/lib/docker/volumes/$v" 2>/dev/null | cut -f1)
+      [ "${vkb:-0}" -lt $((VOLUME_GIB * 1048576)) ] || docker volume rm "$v" >/dev/null 2>&1
+    done
     next=$((now + EVERY))
   fi
   if over; then

@@ -156,6 +156,8 @@ spec:
               value: {{ required "dind.prune.checkSeconds: without it the size check would spin" .checkSeconds | quote }}
             - name: MAX_GIB
               value: {{ required "dind.prune.maxGiB: without it the size check would fail open" .maxGiB | quote }}
+            - name: VOLUME_GIB
+              value: {{ required "dind.prune.volumeGiB: without it every named volume would go" .volumeGiB | quote }}
             - name: DOCKER_HOST
               value: tcp://127.0.0.1:2376
             - name: DOCKER_CERT_PATH

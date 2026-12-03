@@ -1,7 +1,7 @@
 #!/bin/sh
 # Offline test of k8s/platform/forgejo/runner-chart/docker-prune.sh against a stub docker, du, date and sleep, in the sidecar's image:
 #   docker run --rm -v "$PWD/scripts/docker-prune-test:/t:ro" -v "$PWD/k8s/platform/forgejo/runner-chart:/s:ro" --entrypoint sh docker:29.5.2-dind@sha256:6b9cd914eb9c6b342c040a49a27a5eb3804453bae6ecc90f7ff96133595a95e8 /t/test.sh
-export PATH="/t/bin:$PATH" KEEP=24h EVERY=3600 CHECK=60 MAX_GIB=24
+export PATH="/t/bin:$PATH" KEEP=24h EVERY=3600 CHECK=60 MAX_GIB=24 VOLUME_GIB=8
 pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "PASS $1"; else fail=$((fail+1)); echo "FAIL $1: $2"; fi; }
 GIB=1048576
@@ -12,7 +12,7 @@ VOLUMES="volume prune -af;"
 new() {
   STATE=$(mktemp -d); export STATE
   echo 100000 > "$STATE/now"; echo 0 > "$STATE/n"; echo "$1" > "$STATE/passes"; echo "$2" > "$STATE/kb"
-  : > "$STATE/images"; : > "$STATE/containers"; : > "$STATE/calls"
+  : > "$STATE/images"; : > "$STATE/containers"; : > "$STATE/calls"; : > "$STATE/volumes"
 }
 run() { out=$(timeout 10 sh /s/docker-prune.sh 2>&1); rc=$?; calls=$(tr '\n' ';' < "$STATE/calls"); }
 images() { cut -d' ' -f1 "$STATE/images" | sort | tr '\n' ' '; }
@@ -97,6 +97,15 @@ ok "a job running: every builder stays" '[ "$calls" = "$AGE-- pass 1;" ]'
 new 2 $((10 * GIB)); touch "$STATE/down"; echo 'rm "$STATE/down"' > "$STATE/hook1"
 echo "cbk sha256:bk running 99000 buildx_buildkit_image-runner0" > "$STATE/containers"; run
 ok "dind down: nothing removed until it answers" '[ "$calls" = "-- pass 1;rm -f buildx_buildkit_image-runner0;volume rm buildx_buildkit_image-runner0_state;$AGE-- pass 2;" ]'
+
+# a named volume no container uses goes with the hourly prune once it
+# reaches VOLUME_GIB; the daemon refuses one a container uses
+new 2 $((10 * GIB))
+printf '%s\n' "ci-go-build $((8 * GIB))" "ci-go-mod $((8 * GIB - 1))" > "$STATE/volumes"; run
+ok "at 8 GiB an unused volume goes with the hourly prune, one KiB under stays" '[ "$calls" = "$AGE""volume rm ci-go-build;-- pass 1;-- pass 2;" ] && [ -z "$out" ]'
+new 1 $((10 * GIB))
+echo "ci-go-build $((9 * GIB)) used" > "$STATE/volumes"; run
+ok "a volume a container uses stays at any size" '[ "$calls" = "$AGE-- pass 1;" ]'
 
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

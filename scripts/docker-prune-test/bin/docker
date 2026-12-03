@@ -1,6 +1,7 @@
 #!/bin/sh
 # stub dind: images "id ref" in $STATE/images, containers "id image state
-# created-seconds [name]" in $STATE/containers; what it changes goes to
+# created-seconds [name]" in $STATE/containers, volumes "name KiB [used]" in
+# $STATE/volumes; what it changes goes to
 # $STATE/calls, and image prune, which fails pulls under way, is no command
 [ -e "$STATE/down" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
 now=$(cat "$STATE/now")
@@ -18,7 +19,10 @@ case "$*" in
   "ps -q --filter name=FORGEJO-ACTIONS-TASK-") awk '$3 == "running" && $5 ~ /^FORGEJO-ACTIONS-TASK-/ { print $1 }' "$STATE/containers" ;;
   "ps -a --filter name=buildx_buildkit_ --format {{.Names}}") awk '$5 ~ /^buildx_buildkit_/ { print $5 }' "$STATE/containers" ;;
   "rm -f "*) echo "$*" >> "$STATE/calls"; keep "\$5 != \"$3\"" containers ;;
-  "volume rm "*) echo "$*" >> "$STATE/calls" ;;
+  "volume ls -q") cut -d' ' -f1 "$STATE/volumes" ;;
+  "volume rm "*)
+    awk -v v="$3" '$1 == v && $3 == "used" { f = 1 } END { exit !f }' "$STATE/volumes" && { echo "volume is in use: $3" >&2; exit 1; }
+    echo "$*" >> "$STATE/calls" ;;
   "image ls -q --no-trunc --filter dangling=true") awk '$2 == "<none>" { print $1 }' "$STATE/images" ;;
   "image rm "*)
     grep -q "^$3 " "$STATE/images" || { echo "No such image: $3" >&2; exit 1; }
