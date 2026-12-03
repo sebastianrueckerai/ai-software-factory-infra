@@ -27,6 +27,8 @@ patches:
           - name: local-path-provisioner
             resources:
               requests: {cpu: 10m, memory: 96Mi}
+            # each probe lists five kinds of objects at the API server
+            readinessProbe: {periodSeconds: 60}
 - patch: |-
     kind: ConfigMap
     apiVersion: v1
