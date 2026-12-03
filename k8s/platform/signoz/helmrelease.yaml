@@ -113,8 +113,8 @@ spec:
       storageClass: local-path
       imagePullSecrets: [forgejo-registry]
     clickhouse:
-      # pin docker.io/clickhouse/clickhouse-server
       priorityClassName: factory-platform
+      # pin docker.io/clickhouse/clickhouse-server
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: clickhouse/clickhouse-server, tag: "25.12.5@sha256:10f54f04de6c61b756c4eaf9f1d17464a4ac3e1f94b5b410e0dec92a24dbeda8"}
       # The histogramQuantile function's binary from the store, the one
       # layer its copy adds to alpine (the list's line pins the archive by
@@ -249,8 +249,8 @@ spec:
           requests: {cpu: 50m, memory: 384Mi}
           limits: {cpu: 500m, memory: 640Mi}
     signoz:
-      # pin docker.io/signoz/signoz
       priorityClassName: factory-platform
+      # pin docker.io/signoz/signoz
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz, tag: "v0.143.0@sha256:c0ffe2e61d8152f87be0637b5e66d775fe155920ffe80f0a2422f48d9c1c1bf6"}
       replicaCount: 1
       env:
@@ -263,8 +263,8 @@ spec:
         requests: {cpu: 50m, memory: 128Mi}
         limits: {cpu: "1", memory: 768Mi}
     otelCollector:
-      # pin docker.io/signoz/signoz-otel-collector
       priorityClassName: factory-platform
+      # pin docker.io/signoz/signoz-otel-collector
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz-otel-collector, tag: "v0.144.11@sha256:c9fe68529e7a035dac786cb755d901049d475347567e3080fa87e8092369fa48"}
       replicaCount: 1
       resources:
