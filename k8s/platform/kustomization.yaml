@@ -24,5 +24,6 @@ resources:
 - k8s-infra
 - cronjobs/forgejo-dump.yaml
 - gvisor-runtimeclass.yaml
+- priority-classes.yaml
 - cluster-facts/configmap.yaml
 - factoryd-reader.yaml

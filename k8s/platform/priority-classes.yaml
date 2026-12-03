@@ -1,0 +1,23 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: factory-platform
+value: 1000000
+description: The factory's platform services, which outlive any session or CI pod.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: factory-session
+value: 1000
+# factoryd creates a session's pod only where it counted room: a pod that
+# finds none waits and removes no other pod
+preemptionPolicy: Never
+description: A coding session's pod, which holds unpushed work.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: factory-ci
+value: 0
+description: A CI job's pod, which can be run again. It ranks with pods that name no class.
