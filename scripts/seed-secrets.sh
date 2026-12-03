@@ -27,7 +27,6 @@ k() { # -n <namespace> create secret <type> <name> ...
   fi
 }
 P=platform
-k -n $P create secret generic sf-cluster-superuser --type=kubernetes.io/basic-auth --from-literal=username=postgres --from-literal=password="$SF_PG_SUPERUSER_PASSWORD"
 k -n $P create secret generic app-secret --type=kubernetes.io/basic-auth --from-literal=username=app --from-literal=password="$SF_PG_APP_PASSWORD"
 for r in forgejo litellm temporal; do
   v=SF_PG_${r^^}_PASSWORD
