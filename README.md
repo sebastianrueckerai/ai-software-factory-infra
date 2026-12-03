@@ -201,7 +201,12 @@ runner (`ubuntu-latest`): this repository is human-only, so the
 privileged runner only ever runs what a human pushed to `main`, the
 same trust as the code repository's main CI. Its `FACTORYD_IMAGE`
 digest follows factoryd: every factoryd roll updates it (and
-`factory/schema/` when the types changed). `day_eur: 0` stops all spend.
+`factory/schema/` when the types changed). Flux applies a push to main
+before that verdict, so the workflow's steps are one script,
+`scripts/config-check`, and `.githooks/pre-push` runs it on the pushed
+commit first (`git config core.hooksPath .githooks`; it needs docker and
+a login at the forge's registry). The hook leaves out the one step that
+reads the store. `day_eur: 0` stops all spend.
 Every activation is an append-only `policy_activations` row, so the
 history of what was in force when stays in Postgres. `GET /policy` on
 factoryd and the console's Policy page show the version in force.

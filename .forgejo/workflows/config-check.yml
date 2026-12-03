@@ -7,6 +7,8 @@
 # from the code repository's image tagged :main, the newest green main's,
 # which the next roll deploys: red means that factoryd refuses (or will
 # refuse) the commit, and the running one keeps its previous version.
+# The steps are scripts/config-check, which .githooks/pre-push also runs
+# before the push, without the store's step.
 name: config-check
 on:
   push:
@@ -23,28 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: LiteLLM's backstop sits behind the month cap
-        run: scripts/budget-backstop-check
       - name: registry login
         run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
-      - name: factoryd from main's newest image
-        # the job's docker is the runner's dind, which cannot see the job's
-        # files: the static binary is copied out instead of the tree in; the
-        # pull takes the newest :main over a copy the runner kept
-        run: |
-          docker pull -q "$FACTORYD_IMAGE" >/dev/null
-          id=$(docker create "$FACTORYD_IMAGE")
-          docker cp "$id:/usr/local/bin/factoryd" ./factoryd
-          docker rm "$id" >/dev/null
-      - run: ./factoryd config check factory
-      - name: every reference has its marker, and each marked value is a line of the lists or behind it
-        run: ./factoryd follow check .
-      - name: every HelmRelease retries and waits its timeout, every CronJob deletes its finished runs, every image and chart is in the store
-        # scripts/upstream-images-test without a list reads the store with
-        # the registry login; the tree goes into the dind on stdin
+      - name: the check, with the store read through the registry login
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-        run: |
-          git ls-files -z | tar -c --null -T - | docker run -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint sh "$CHECK_IMAGE" \
-            -c 'set -e; cd "$(mktemp -d)"; tar -x; ./scripts/helmrelease-check; ./scripts/cronjob-check; sh scripts/upstream-images-test/test.sh'
+        run: scripts/config-check

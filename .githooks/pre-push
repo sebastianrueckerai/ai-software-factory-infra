@@ -1,0 +1,17 @@
+#!/bin/sh
+# Flux applies a push to main before CI's verdict, so the check runs here
+# first, on the pushed commit. Active through
+# `git config core.hooksPath .githooks`.
+while read -r _ sha ref _; do
+	[ "$ref" = refs/heads/main ] || continue
+	case "$sha" in *[!0]*) ;; *) continue ;; esac
+	dir=$(mktemp -d)
+	git worktree add -q --detach "$dir" "$sha" || exit 1
+	(unset GIT_DIR GIT_WORK_TREE; cd "$dir" && scripts/config-check offline </dev/null)
+	status=$?
+	git worktree remove --force "$dir"
+	if [ $status != 0 ]; then
+		echo "pre-push: $sha fails the config check: nothing is pushed" >&2
+		exit 1
+	fi
+done

@@ -1,0 +1,34 @@
+#!/bin/sh
+# The check of this repository, on the tree in the current directory. CI's
+# config-check job runs it whole on every push to main. .githooks/pre-push
+# runs it with "offline" before the push, since Flux applies main before
+# CI's verdict: that leaves out the one step that reads the store with the
+# registry login. The two images are the workflow's, where their pins live.
+set -eu
+workflow=.forgejo/workflows/config-check.yml
+: "${FACTORYD_IMAGE:=$(sed -n 's/^  FACTORYD_IMAGE: //p' $workflow)}"
+: "${CHECK_IMAGE:=$(sed -n 's/^  CHECK_IMAGE: //p' $workflow)}"
+
+echo "config-check: LiteLLM's backstop sits behind the month cap"
+scripts/budget-backstop-check
+
+# factoryd from main's newest image, which the next roll deploys. The
+# docker may be a runner's dind, which cannot see this tree: the static
+# binary is copied out, and the tree goes in on stdin below.
+docker pull -q "$FACTORYD_IMAGE" >/dev/null
+id=$(docker create "$FACTORYD_IMAGE")
+factoryd=$(mktemp)
+trap 'rm -f "$factoryd"' EXIT
+docker cp "$id:/usr/local/bin/factoryd" "$factoryd"
+docker rm "$id" >/dev/null
+
+echo "config-check: factoryd loads factory/"
+"$factoryd" config check factory
+echo "config-check: every reference has its marker, and each marked value is a line of the lists or behind it"
+"$factoryd" follow check .
+
+store='sh scripts/upstream-images-test/test.sh'
+[ "${1:-}" = offline ] && store=:
+echo "config-check: every HelmRelease retries and waits its timeout, every CronJob deletes its finished runs${1:+ (the store is not read)}"
+git ls-files -z | tar -c --null -T - | docker run -q -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint sh "$CHECK_IMAGE" \
+	-c 'set -e; cd "$(mktemp -d)"; tar -x; ./scripts/helmrelease-check; ./scripts/cronjob-check; '"$store"
