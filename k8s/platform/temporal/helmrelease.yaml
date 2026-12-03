@@ -73,18 +73,16 @@ spec:
       useHelmHooks: false
       resources:
         requests: {cpu: 100m, memory: 128Mi}
+    # No UI: nobody opened it. The admin-tools image still runs the chart's
+    # schema and namespace jobs; its Deployment, a shell for hand use, is
+    # off. A human runs the image when needed:
+    # kubectl -n platform run temporal-cli --rm -it --image=<the pin below>
+    #   --env TEMPORAL_ADDRESS=temporal-frontend:7233 -- sh
     web:
-      image:
-        repository: git.aisoftwarefactory.world/upstream/docker.io/temporalio/ui
-        # pin docker.io/temporalio/ui
-        tag: "2.54.1@sha256:1f950ff598c810f371c60f1bf16de742caa6b8f60e0cdba05526a434e09b6d43"
-      resources:
-        requests: {cpu: 50m, memory: 64Mi}
-        limits: {memory: 128Mi}
+      enabled: false
     admintools:
+      enabled: false
       image:
         repository: git.aisoftwarefactory.world/upstream/docker.io/temporalio/admin-tools
         # pin docker.io/temporalio/admin-tools
         tag: "1.32.0@sha256:8bb84e24db4336de48031a66dbda25a7477d300736fe825893e467042135da1f"
-      resources:
-        requests: {cpu: 50m, memory: 128Mi}

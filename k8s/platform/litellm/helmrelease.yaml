@@ -199,6 +199,7 @@ spec:
     service:
       type: ClusterIP
       port: 4000
+    # It holds 908 MiB and reached the 1Gi limit once (2026-12-03).
     resources:
-      requests: {cpu: 200m, memory: 512Mi}
-      limits: {cpu: "1", memory: 1Gi}
+      requests: {cpu: 200m, memory: 1Gi}
+      limits: {cpu: "1", memory: 1536Mi}
