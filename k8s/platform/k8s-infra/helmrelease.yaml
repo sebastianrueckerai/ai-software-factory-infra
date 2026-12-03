@@ -38,6 +38,13 @@ spec:
     # telemetry keeps the namespaces it names
     otelCollectorEndpoint: http://signoz-otel-collector.platform.svc.cluster.local:4319
     presets:
+      # The step of an agent session pod (label factory.ai/step) becomes the
+      # resource attribute factory.step of its metrics, so a step's memory
+      # reads without a join on pod name and time. This label alone: every
+      # label would grow the series.
+      kubernetesAttributes:
+        extractLabels:
+          - {tag_name: factory.step, key: factory.ai/step, from: pod}
       logsCollection:
         blacklist:
           signozLogs: false
