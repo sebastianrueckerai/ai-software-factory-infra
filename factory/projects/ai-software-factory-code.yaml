@@ -49,17 +49,6 @@ autonomy: autonomous
 # the roll's commit status rides the chain: the head is green only when the
 # run is green and the roll succeeded; 24h covers human approval
 chain: {requires: [factory/roll], stall: 24h, test_context: "ci / test (push)"}
-images:
-  chromium:
-    digest: sha256:399bc40661c730ff87452335bec3d566b200e9c2ff4b4d0504aa31afc28dab31
-    key: k-dd9fc2d9fee21201e2e80040
-    tools:
-      - chromium
-      - fonts-liberation
-      - go
-      - node
-    egress:
-      - registry.npmjs.org
 # where a session's commands go, for the metrics page's session time: the
 # first class that matches wins; check and check_changed make the check
 # share, and check holds the full suite's runs, so its median is the full
