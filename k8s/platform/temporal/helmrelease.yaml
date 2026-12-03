@@ -67,9 +67,17 @@ spec:
           namespace:
             - name: default
               retention: 3d
+      # History's working set peaked at 306 MiB over the 10 days to
+      # 2026-12-03, frontend's at 79, matching's at 72 and worker's at 65.
       resources:
         requests: {cpu: 100m, memory: 256Mi}
         limits: {cpu: 500m, memory: 512Mi}
+      frontend:
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      matching:
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+      worker:
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
     schema:
       useHelmHooks: false
       resources:

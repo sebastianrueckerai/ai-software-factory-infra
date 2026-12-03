@@ -30,10 +30,11 @@ spec:
     imagePullSecrets: [{name: forgejo-registry}]
     kubectl:
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: alpine/kubectl, tag: "1.36.1@sha256:2d03606ac3a584cc425218e563f4d1ea109eeccd9229c24e9f2eedaeda8f5c23"}
+    # The runner holds 31 MiB, at most 52 over the 10 days to 2026-12-03.
     resources:
       requests:
         cpu: 100m
-        memory: 128Mi
+        memory: 64Mi
       limits:
         memory: 1536Mi
     dind:
@@ -79,6 +80,12 @@ spec:
         # (17.1 GB in Go's 5-day trim window): 8 GiB keeps it warm and
         # starts it cold about every second day.
         volumeGiB: 8
+        # du's walk of the store charges the sidecar for the kernel's
+        # inode cache: 149 MiB median, 341 at the 95th percentile and 492
+        # at most over the 10 days to 2026-12-03.
+        resources:
+          requests: {cpu: 100m, memory: 384Mi}
+          limits: {memory: 1536Mi}
     runner:
       pullSecret: forgejo-registry
       config:

@@ -46,8 +46,10 @@ spec:
       fullOverride: "code.forgejo.org/forgejo/forgejo:17.0.1-rootless@sha256:b76f32add7267b2a791ea04014a441cf9d086050e7c0250feec9fb7066e9828f"
     priorityClassName: factory-platform
     replicaCount: 1
+    # Over the 10 days to 2026-12-03 Forgejo's working set had a median of
+    # 383 MiB, a 95th percentile of 1,044 MiB and a peak of 1,551 MiB.
     resources:
-      requests: {memory: 768Mi}
+      requests: {memory: 1152Mi}
       limits: {memory: 2560Mi}
     # Talos's OOM controller ranks a pod's cgroup by memory in use unless the
     # cgroup has a memory limit, and the kubelet sets one only when every

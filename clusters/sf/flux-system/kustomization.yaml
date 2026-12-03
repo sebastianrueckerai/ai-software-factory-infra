@@ -27,6 +27,19 @@ patches:
     - op: add
       path: /spec/template/spec/priorityClassName
       value: system-cluster-critical
+# Flux requests 64Mi per controller. Over the 10 days to 2026-12-03 the
+# kustomize controller used 101 MiB at the 95th percentile (182 at most),
+# the helm controller 75 (133 at most).
+- target: {kind: Deployment, name: kustomize-controller}
+  patch: |
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: 128Mi
+- target: {kind: Deployment, name: helm-controller}
+  patch: |
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: 96Mi
 - target: {kind: Kustomization, name: flux-system}
   patch: |
     - op: add

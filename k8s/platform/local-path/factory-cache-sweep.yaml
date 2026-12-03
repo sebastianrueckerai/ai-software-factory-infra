@@ -36,8 +36,10 @@ spec:
           readOnlyRootFilesystem: true
           capabilities: {drop: [ALL]}
         resources:
-          requests: {cpu: 5m, memory: 16Mi}
-          limits: {memory: 64Mi}
+          # 22 MiB median, 35 at the 95th percentile and 61 at most over
+          # the 10 days to 2026-12-03
+          requests: {cpu: 5m, memory: 48Mi}
+          limits: {memory: 128Mi}
         volumeMounts:
         - {name: scripts, mountPath: /scripts, readOnly: true}
         - {name: cache, mountPath: /var/lib/factory-cache}

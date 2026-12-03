@@ -146,7 +146,7 @@ spec:
             - |
               {{- $.Files.Get "docker-prune.sh" | nindent 14 }}
           resources:
-            {{- toYaml $.Values.resources | nindent 12 }}
+            {{- toYaml (required "dind.prune.resources: du's walk of the store charges the sidecar's memory" .resources) | nindent 12 }}
           env:
             - name: KEEP
               value: {{ .keep | quote }}
