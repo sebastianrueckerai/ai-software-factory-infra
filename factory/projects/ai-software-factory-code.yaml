@@ -66,4 +66,3 @@ commands:
 queue_cap: 18
 refill_below: 6
 work_in_progress: 4
-surge: 2
