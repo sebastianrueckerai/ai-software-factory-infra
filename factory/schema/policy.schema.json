@@ -363,8 +363,7 @@
                 "deployment_health",
                 "analyze_image",
                 "digest",
-                "task_costs",
-                "guide"
+                "task_costs"
               ]
             }
           },
@@ -831,7 +830,11 @@
           "items": {
             "type": "string",
             "enum": [
-              "system",
+              "manual",
+              "new_card",
+              "edit",
+              "escalate",
+              "ask",
               "board",
               "find_cards",
               "card",
@@ -864,7 +867,6 @@
               "project_images",
               "promote_resource",
               "release_resource",
-              "new_card",
               "request_image",
               "answer",
               "comment",
@@ -880,7 +882,6 @@
               "github_export",
               "github_sync",
               "close",
-              "edit",
               "give_room",
               "set_dependency",
               "hold_card",
@@ -898,7 +899,6 @@
               "routine_skip",
               "notes_read",
               "notes_write",
-              "escalate",
               "attach_analysis",
               "active_threads",
               "chat_search",
@@ -910,8 +910,7 @@
               "set_timer",
               "analyze_image",
               "read_attachment",
-              "summarize_attachment",
-              "ask"
+              "summarize_attachment"
             ]
           },
           "description": "Confirm are the tools a member must OK: a call proposes, and the member's Do it runs it. The always-confirm set is confirmed at every autonomy level, so an empty list confirms that set only."
