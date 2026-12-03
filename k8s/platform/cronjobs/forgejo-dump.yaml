@@ -66,15 +66,19 @@ spec:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
               command: [/bin/sh, -c]
-              # three tries, so a slow first byte of the bucket costs no new dump
+              # three tries, so a slow first byte of the bucket costs no new dump.
+              # Then the bucket's rule, set on every run so a new bucket gets
+              # it: a dump goes after 14 days. It is the bucket's only rule.
               args:
                 - |
                   key=s3://aisoftwarefactory-backups/forgejo-dumps/forgejo-$(date +%F).zip
                   for try in 1 2 3; do
-                    aws s3 cp /dump/forgejo-dump.zip "$key" && exit 0
+                    aws s3 cp /dump/forgejo-dump.zip "$key" && break
+                    [ $try = 3 ] && exit 1
                     sleep 30
                   done
-                  exit 1
+                  aws s3api put-bucket-lifecycle-configuration --bucket aisoftwarefactory-backups --lifecycle-configuration \
+                    '{"Rules":[{"ID":"expire-forgejo-dumps","Status":"Enabled","Filter":{"Prefix":"forgejo-dumps/"},"Expiration":{"Days":14}}]}'
               env:
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: access-key}}
