@@ -183,6 +183,11 @@ spec:
         # (its holds are the per-task budget), so the budget left here is
         # the proxy-wide max_budget below (user litellm-proxy-budget).
         fail_closed_budget_enforcement: true
+        # LiteLLM deletes its spend log rows (and their tool index rows)
+        # older than 30 days, once a day. factory-gateway reads a call's row
+        # minutes after the call; the budgets keep their spend in the user
+        # and key rows, not in the log.
+        maximum_spend_logs_retention_period: 30d
       litellm_settings:
         # factory-gateway books a stream's cost from its final usage chunk
         include_cost_in_streaming_usage: true
