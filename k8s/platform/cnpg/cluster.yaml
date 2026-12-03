@@ -18,10 +18,16 @@ spec:
   postgresql:
     parameters:
       max_connections: "200"
-  # The limit covers the configured worst case: shared_buffers 128 MiB plus
-  # 200 connections with a 4 MiB work_mem each and their backend overhead.
+  # The request covers what a primary uses. Over the 10 days to 2026-12-03
+  # the primary's working set had a median of 495 MiB, a 95th percentile of
+  # 576 MiB and a peak of 742 MiB; the replicas peaked at 480 and 328 MiB.
+  # Each instance requests the primary's share, since any of them can
+  # become primary, and the kubelet evicts a pod above its request first
+  # under memory pressure. The limit covers the configured worst case:
+  # shared_buffers 128 MiB plus 200 connections with a 4 MiB work_mem each
+  # and their backend overhead.
   resources:
-    requests: {memory: 384Mi}
+    requests: {memory: 768Mi}
     limits: {memory: 1536Mi}
   storage:
     storageClass: local-path
