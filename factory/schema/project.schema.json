@@ -610,6 +610,10 @@
       "description": "QueueCap bounds how many of the project's cards hold no admission stamp, the queued cards a slot has not taken yet; a filing at the cap refuses. Absent: 8.",
       "minimum": 0
     },
+    "cache_gib": {
+      "type": "integer",
+      "description": "CacheGiB caps each of the project's two caches, its CI cache and its agents' cache: every node keeps this much room for each, and infra's prune holds the cache to it. 1 to DefaultCacheGiB; absent: DefaultCacheGiB."
+    },
     "refill_below": {
       "type": "integer",
       "description": "RefillBelow is the queue depth the project's roadmap pull wakes at: when the waiting cards fall below it, one turn reads the doc repository's roadmap and files its ripe items. Absent or 0: no pull wake."
