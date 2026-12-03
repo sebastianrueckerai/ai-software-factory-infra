@@ -8,7 +8,7 @@ pass=0; fail=0
 ok() { if eval "$2"; then pass=$((pass+1)); echo "PASS $1"; else fail=$((fail+1)); echo "FAIL $1: $2"; fi; }
 aged() { touch -d "@$((now - $2 * day))" "$1"; }
 mib2() { dd if=/dev/zero of="$1" bs=1M count=2 2>/dev/null; }
-claim() { VOL_DIR=$1 sh /s/setup.sh -p "$1" -s 1073741824 -m Filesystem -a create; }
+claim() { VOL_DIR=$1 sh /s/setup.sh -p "$1" -s "$(( ${2:-10240} * 1048576 ))" -m Filesystem -a create; }
 fresh() { [ -n "$(find "$1" -mmin -2 2>/dev/null)" ]; }
 
 mkdir -p "$root/.claimed" "$root/cache-old" "$root/cache-young" "$root/cache-legacy" \
@@ -22,13 +22,13 @@ mib2 "$root/cache-me/go-build/aa/new-d"
 mib2 "$root/cache-young/old-d"; aged "$root/cache-young/old-d" 4
 mib2 "$other/pvc-1_ns_data/old"; aged "$other/pvc-1_ns_data/old" 4
 
-FACTORY_CACHE_CAP_MB=1 claim "$other/pvc-1_ns_data"; rc=$?
+claim "$other/pvc-1_ns_data" 1; rc=$?
 ok "another class: exit 0" '[ $rc = 0 ]'
 ok "another class: a sibling claimed 15 days ago under the cache root stays" '[ -e "$root/cache-old/x" ]'
 ok "another class: its own idle file stays above the cap" '[ -e "$other/pvc-1_ns_data/old" ]'
 ok "another class: no stamp" '[ ! -e "$other/.claimed" ] && [ ! -e "$root/.claimed/pvc-1_ns_data" ]'
 
-FACTORY_CACHE_CAP_MB=1 claim "$root/cache-me"; rc=$?
+claim "$root/cache-me" 1; rc=$?
 ok "re-claim: exit 0" '[ $rc = 0 ]'
 ok "a sibling claimed 15 days ago is removed with its stamp" '[ ! -e "$root/cache-old" ] && [ ! -e "$root/.claimed/cache-old" ]'
 ok "a sibling claimed 13 days ago stays" '[ -e "$root/cache-young/old-d" ] && [ -e "$root/.claimed/cache-young" ]'
@@ -40,8 +40,9 @@ ok "above the cap a fresh file stays" '[ -e "$root/cache-me/go-build/aa/new-d" ]
 ok "above the cap the directories stay" '[ -d "$root/cache-me/go-build/aa" ]'
 
 claim "$root/cache-young"; rc=$?
-ok "default cap: exit 0" '[ $rc = 0 ]'
-ok "below the default cap a file idle 4 days stays" '[ -e "$root/cache-young/old-d" ]'
+ok "a 10 GiB claim: exit 0" '[ $rc = 0 ]'
+ok "below a 10 GiB cap a file idle 4 days stays" '[ -e "$root/cache-young/old-d" ]'
+ok "the claim writes its cap in MiB into the stamp" '[ "$(cat "$root/.claimed/cache-young")" = 10240 ]'
 
 claim "$root/cache-new"; rc=$?
 ok "first claim: exit 0" '[ $rc = 0 ]'
@@ -53,17 +54,29 @@ hours() { touch -d "@$((now - $2 * 3600))" "$1"; }
 mkdir -p "$root/cache-busy/go-build/bb" "$root/cache-busy/go/bin" "$root/cache-calm/go-build/cc"
 for f in 30h 3h 1h; do mib2 "$root/cache-busy/go-build/bb/$f-d"; hours "$root/cache-busy/go-build/bb/$f-d" "${f%h}"; done
 mib2 "$root/cache-busy/go/bin/tool"; hours "$root/cache-busy/go/bin/tool" 30
-FACTORY_CACHE_CAP_MB=3 claim "$root/cache-busy"; rc=$?
+claim "$root/cache-busy" 3; rc=$?
 ok "a cache all younger than 3 days above the cap: exit 0" '[ $rc = 0 ]'
 ok "above the cap a build cache file unchanged 30 hours is removed" '[ ! -e "$root/cache-busy/go-build/bb/30h-d" ]'
 ok "still above the cap a build cache file unchanged 3 hours is removed" '[ ! -e "$root/cache-busy/go-build/bb/3h-d" ]'
 ok "a build cache file used within 2 hours stays, though above the cap" '[ -e "$root/cache-busy/go-build/bb/1h-d" ]'
 ok "an installed binary younger than 3 days stays" '[ -e "$root/cache-busy/go/bin/tool" ]'
 for f in 30h 3h 1h; do mib2 "$root/cache-calm/go-build/cc/$f-d"; hours "$root/cache-calm/go-build/cc/$f-d" "${f%h}"; done
-FACTORY_CACHE_CAP_MB=6 claim "$root/cache-calm"; rc=$?
+claim "$root/cache-calm" 6; rc=$?
 ok "a cache 6 MiB plus its directories above a 6 MiB cap: exit 0" '[ $rc = 0 ]'
 ok "the oldest build cache file goes first" '[ ! -e "$root/cache-calm/go-build/cc/30h-d" ]'
 ok "under the cap again, the younger ones stay" '[ -e "$root/cache-calm/go-build/cc/3h-d" ] && [ -e "$root/cache-calm/go-build/cc/1h-d" ]'
+
+# the sweep holds each claimed cache to the cap its claim wrote, and a cache
+# whose stamp names none to FACTORY_CACHE_CAP_MB
+mkdir -p "$root/cache-small" "$root/cache-large" "$root/cache-plain"
+for c in small large plain; do mib2 "$root/cache-$c/old-d"; aged "$root/cache-$c/old-d" 4; done
+claim "$root/cache-small" 1; claim "$root/cache-large" 10240; : > "$root/.claimed/cache-plain"
+for c in small large plain; do mib2 "$root/cache-$c/old-d"; aged "$root/cache-$c/old-d" 4; done
+FACTORY_CACHE_CAP_MB=1 FACTORY_CACHE_SWEEP_SECONDS=1 timeout 3 sh /s/setup.sh sweep
+ok "the sweep prunes a cache claimed at 1 MiB above its cap" '[ ! -e "$root/cache-small/old-d" ]'
+ok "the sweep keeps a cache claimed at 10 GiB under its cap" '[ -e "$root/cache-large/old-d" ]'
+ok "the sweep prunes a cache whose stamp names no cap to FACTORY_CACHE_CAP_MB" '[ ! -e "$root/cache-plain/old-d" ]'
+rm -rf "$root/cache-small" "$root/cache-large" "$root/cache-plain" "$root/.claimed/cache-small" "$root/.claimed/cache-large" "$root/.claimed/cache-plain"
 
 mv "$root/.claimed" /tmp/stamps; : > "$root/.claimed"
 claim "$root/cache-err"; rc=$?
