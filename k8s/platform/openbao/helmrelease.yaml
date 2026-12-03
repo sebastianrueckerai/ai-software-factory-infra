@@ -37,6 +37,7 @@ spec:
     injector:
       enabled: false
     server:
+      priorityClassName: factory-platform
       image:
         registry: git.aisoftwarefactory.world/upstream/quay.io
         repository: openbao/openbao

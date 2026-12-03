@@ -23,6 +23,7 @@ spec:
     # repository's upstream-images.txt, roadmap 203); forgejo-registry reads it.
     imagePullSecrets: [{name: forgejo-registry}]
     server:
+      priorityClassName: factory-platform
       image:
         repository: git.aisoftwarefactory.world/upstream/docker.io/temporalio/server
         # pin docker.io/temporalio/server

@@ -24,6 +24,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: build-cache}
     spec:
+      priorityClassName: factory-platform
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true

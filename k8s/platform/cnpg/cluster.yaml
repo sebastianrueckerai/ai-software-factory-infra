@@ -5,6 +5,7 @@ metadata:
   namespace: platform
 spec:
   instances: 3
+  priorityClassName: factory-platform
   # Pinned by digest at the upstream (the code repository's
   # upstream-images.txt, bootstrap): Forgejo's database starts before the
   # factory's store can serve, and the operator's default names a tag CNPG

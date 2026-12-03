@@ -31,6 +31,13 @@ spec:
     kind: OCIRepository
     name: litellm
     namespace: flux-system
+  # The chart has no value for a priority class.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target: {kind: Deployment, name: litellm}
+            patch: |
+              - {op: add, path: /spec/template/spec/priorityClassName, value: factory-platform}
   values:
     # Every image from the factory's store by its digest (the code
     # repository's upstream-images.txt, roadmap 203); forgejo-registry reads it.
