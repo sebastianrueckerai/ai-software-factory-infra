@@ -168,6 +168,22 @@ spec:
             output_cost_per_token: 0.0000016
             extra_body:
               enable_thinking: false
+        # The load test's model, for the load test only: the keys of the
+        # loadtest project (factory/projects/loadtest.yaml) map every alias
+        # here, and the code repository's cmd/fake-provider answers, an
+        # OpenAI-compatible server behind Service fake-provider in namespace
+        # factory. A trillionth of a euro a token each way: the gateway's
+        # price book refuses a deployment without an input and an output
+        # rate, and LiteLLM bills a call at the rates of the deployment
+        # that answers. The server reads no key.
+        - model_name: scripted
+          litellm_params:
+            model: openai/scripted
+            api_base: http://fake-provider.factory.svc.cluster.local:8080/v1
+            api_key: scripted
+          model_info:
+            input_cost_per_token: 0.000000000001
+            output_cost_per_token: 0.000000000001
       router_settings:
         # a call failing with 408, 409, 429 or 5xx is retried twice on the
         # same deployment after 0.5 s, then 1 s (or the provider's
