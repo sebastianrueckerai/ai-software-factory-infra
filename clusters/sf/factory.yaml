@@ -19,5 +19,16 @@ spec:
   path: ./k8s
   prune: true
   sourceRef: {kind: GitRepository, name: factory-code}
+  # The classes the platform's Kustomization creates: a session's pod holds
+  # unpushed work, a CI job can run again, and both rank under the platform.
+  patches:
+  - target: {kind: Deployment, name: factoryd}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: SESSION_PRIORITY_CLASS, value: factory-session}
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: {name: CI_PRIORITY_CLASS, value: factory-ci}
   dependsOn:
   - name: platform

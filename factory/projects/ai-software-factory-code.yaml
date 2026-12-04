@@ -20,6 +20,21 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 # the factory's document repository: the chat's documents, and what its
 # agent sessions read at /workspace/docs
 chat: {doc_repo: sf/ai-software-factory}
+# What each CI job's runner pod requests, from the jobs' measured peaks
+# (2026-12-03, with debug information in the test build): check builds the
+# tests of internal/factoryd and vet at about 3.9 GiB, and the image jobs
+# only watch a build VM. A job not named requests the default, 1Gi and one
+# CPU.
+ci:
+  jobs:
+    check: {memory: 4400Mi, cpu: "2"}
+    test-race: {memory: 4400Mi, cpu: "2"}
+    job-env-audit: {memory: 256Mi, cpu: "1"}
+    changes: {memory: 256Mi, cpu: "1"}
+    image-build: {memory: 512Mi, cpu: "1"}
+    image: {memory: 512Mi, cpu: "1"}
+    image-sandbox: {memory: 512Mi, cpu: "1"}
+    image-runner: {memory: 512Mi, cpu: "1"}
 routines:
   - name: agent-map
     title: Regenerate the agent context map and the card flow
