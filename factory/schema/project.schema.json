@@ -911,6 +911,35 @@
         "description": "StepChange is one harness step's change in a project: built-in tools taken away, skills added and taken away. A project never adds a tool.",
         "additionalProperties": false
       }
+    },
+    "ci": {
+      "type": "object",
+      "properties": {
+        "jobs": {
+          "type": "object",
+          "description": "Jobs are the requests of the jobs the project sizes, by job name.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "memory": {
+                "type": "string",
+                "description": "Memory is the job's memory request, a quantity such as 4400Mi."
+              },
+              "cpu": {
+                "type": "string",
+                "description": "CPU is the job's CPU request, a quantity such as 2 or 500m."
+              }
+            },
+            "description": "CIJob is what one CI job's runner pod requests: memory and CPU as Kubernetes quantities, each at most the pod's limit (CIPodLimit); one left out is DefaultCIJob's.",
+            "additionalProperties": false
+          }
+        }
+      },
+      "description": "CI sizes the runner pods of the project's CI jobs. Absent: every job requests DefaultCIJob.",
+      "required": [
+        "jobs"
+      ],
+      "additionalProperties": false
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
