@@ -423,6 +423,13 @@
         "stronger"
       ]
     },
+    "model_alias_target": {
+      "type": "string",
+      "description": "ModelAliasTarget is the one model that serves every model call the project's tasks make, whatever alias the call asks for: the gateway maps every alias of their keys to it, and the call stays booked under its alias at the alias's price. The only accepted value is \"scripted\", the load test's provider. Absent: LiteLLM's model map serves each alias.",
+      "enum": [
+        "scripted"
+      ]
+    },
     "chat": {
       "type": "object",
       "properties": {
