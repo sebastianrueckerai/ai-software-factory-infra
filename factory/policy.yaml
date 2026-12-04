@@ -262,7 +262,9 @@ classes:
     models: [small, big]
     session_model: big
     supervisor_model: big
-    # the hold-out drafting beside a confirmation round (roadmap 289)
+    # the hold-out drafting beside a confirmation round (roadmap 289),
+    # and the judgment of the prover's stored proofs against the plan's
+    # cards (step proof-judgment); a bad answer climbs to premium
     review_model: big
     vision_model: vision
     # a plan is a single short answer with no check-in
