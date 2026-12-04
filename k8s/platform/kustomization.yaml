@@ -20,6 +20,7 @@ resources:
 - openbao
 - temporal/helmrelease.yaml
 - litellm/helmrelease.yaml
+- fake-provider
 - signoz
 - k8s-infra
 - cronjobs/forgejo-buckets.yaml

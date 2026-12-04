@@ -419,6 +419,21 @@ cold until a build fills it. The rebuild needs the bucket and secret
 first sandbox image is built: a build that needs a module and cannot
 reach the proxy fails.
 
+## The load test's model
+
+`k8s/platform/fake-provider/` is the load test's model, for the load
+test's duration only: a Deployment and the Service
+`fake-provider.factory.svc.cluster.local:8080` in namespace `factory`.
+The image is the code repository's `cmd/fake-provider` (`sf/fake-provider`,
+built by its main CI): a server without state that answers
+OpenAI-compatible chat completions from its request alone, from twelve
+canned answers. LiteLLM's `scripted` deployment points at it, and
+`factory/projects/loadtest.yaml` maps every alias of that project's keys
+to that deployment. The image comes by its `main` tag until its first
+digest is pinned; no network policy stands between LiteLLM and it. It is
+no platform service of the factory itself: with the load test gone, delete
+the directory, the LiteLLM deployment and the project file.
+
 ## The store of outside images (roadmap 203)
 
 Every image the factory uses and does not build is a line of the code
