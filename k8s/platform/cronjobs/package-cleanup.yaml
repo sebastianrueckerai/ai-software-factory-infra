@@ -1,0 +1,78 @@
+# Forgejo's own clean-up of its image store. A push writes about 8 versions
+# of an image (one tag per digest spelling) and the store grew to 866 GiB in
+# ten weeks. Forgejo has no API for the rule, so this job writes the rule
+# row into its database, as the web page would, and Forgejo's nightly task
+# removes what the rule names. One rule per organisation and package type:
+# running the job again changes nothing. The task looks only at the newest
+# KEEP_COUNT versions of an image and removes those older than REMOVE_DAYS,
+# so the count must reach past the days: the busiest day wrote 258 versions
+# of one image and seven days 392 (measured 2026-12-04). A roll back within
+# seven days pulls a stored image, an older one is built again.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: forgejo-packages, namespace: forgejo}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: forgejo-packages, namespace: platform}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: forgejo-packages, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: forgejo-packages}
+subjects: [{kind: ServiceAccount, name: forgejo-packages, namespace: forgejo}]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: package-cleanup, namespace: forgejo}
+spec:
+  schedule: "15 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          serviceAccountName: forgejo-packages
+          restartPolicy: Never
+          imagePullSecrets: [{name: forgejo-registry}]
+          containers:
+            - name: rule
+              # pin docker.io/alpine/kubectl
+              image: git.aisoftwarefactory.world/upstream/docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  POD=$(kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.currentPrimary}')
+                  kubectl -n platform exec -i "$POD" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -At <<'SQL'
+                  WITH rule AS (SELECT id AS owner_id FROM "user" WHERE lower_name = 'sf')
+                  INSERT INTO package_cleanup_rule
+                    (enabled, owner_id, type, keep_count, keep_pattern, remove_days, remove_pattern, match_full_name, created_unix, updated_unix)
+                  SELECT true, r.owner_id, 'container', 1000, '', 7, '.*', false, extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint
+                  FROM rule r WHERE r.owner_id IS NOT NULL
+                  ON CONFLICT (owner_id, type) DO UPDATE SET
+                    enabled = EXCLUDED.enabled, keep_count = EXCLUDED.keep_count, remove_days = EXCLUDED.remove_days,
+                    remove_pattern = EXCLUDED.remove_pattern, keep_pattern = EXCLUDED.keep_pattern,
+                    match_full_name = EXCLUDED.match_full_name, updated_unix = EXCLUDED.updated_unix;
+                  SELECT 'package-cleanup: rule for owner ' || owner_id || ', keep ' || keep_count || ' of each image, remove those older than ' || remove_days || ' days, enabled ' || enabled
+                  FROM package_cleanup_rule WHERE type = 'container';
+                  SQL
+                  echo "package-cleanup: rule written"

@@ -517,6 +517,20 @@ rebuild without them starts from an empty store: copy into it from a
 workstation before Flux's first platform sync (Rebuild step 6), since
 the trusted runner itself runs from the store.
 
+Every push of a project writes several versions of its images into the
+store, one tag per digest spelling, and nothing removed them: the two
+factory images alone held 866 GiB after ten weeks. `cronjobs/package-cleanup`
+writes Forgejo's clean-up rule into its database once a day (Forgejo has
+no API for it): the newest 1,000 versions of each container image stay,
+and among them every version older than seven days goes. Forgejo's own
+nightly task does the removal, so the first run after a fresh rule frees
+the store in one pass, which took the store's blob bucket from 703 GiB.
+The rule is one row per organisation and package type, so a rebuild that
+restores the rows keeps it and a fresh database gets it at the job's
+next run. The rule must reach past the days: the task looks only at the
+newest `keep_count` versions, and the busiest day wrote 258 versions of
+one image.
+
 ## OpenBao SSH CA
 
 Commissioned servers (task 53) trust one SSH CA in OpenBao, and the

@@ -32,6 +32,7 @@ parts:
     paths:
       - k8s/platform/build-cache/gc.yaml
       - k8s/platform/cronjobs/forgejo-dump.yaml
+      - k8s/platform/cronjobs/package-cleanup.yaml
       - k8s/platform/cronjobs/sessions-bucket.yaml
       - k8s/platform/forgejo/push-mirrors.yaml
       - k8s/platform/forgejo/console-oauth.yaml
