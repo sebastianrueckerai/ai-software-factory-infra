@@ -79,6 +79,14 @@ spec:
             api_key: os.environ/ZAI_CODING_KEY
             drop_params: true
           model_info:
+            # big and small call one provider key, and the provider refused
+            # calls in flight, not calls per minute (first measure run,
+            # 2026-12-03): a call that started with three or fewer others in
+            # flight was refused 0.9 percent of the time, one with five 18.
+            # The gateway reads both keys and holds a call over the bound
+            # until a slot frees.
+            provider_account: zai-coding
+            calls_in_flight: 4
             input_cost_per_token: 0.0000014
             cache_read_input_token_cost: 0.00000026
             output_cost_per_token: 0.0000044
@@ -99,6 +107,9 @@ spec:
             extra_body:
               thinking:
                 type: disabled
+          model_info:
+            provider_account: zai-coding
+            calls_in_flight: 4
         # The premium class (Sebastian, 2026-10-29): a
         # pay-per-token model for the chat and for rung 3 of factoryd's
         # answer ladder, its spend capped apart by
