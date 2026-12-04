@@ -670,11 +670,11 @@
           },
           "brief": {
             "type": "string",
-            "description": "Brief is the path of the card's body in the tree, routines/\u003cname\u003e.md."
+            "description": "Brief is the path of the card's body in the tree, routines/\u003cname\u003e.md: a human or agent routine's card, or a report's text. A pull-request routine and a pass's report read none."
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request is an agent card, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, or agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or bump, a project's own lookup of the newest releases of its pinned outside inputs, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, or agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag.",
             "enum": [
               "template",
               "long-waits",
@@ -707,6 +707,10 @@
               "inbox",
               "quiet"
             ]
+          },
+          "budget_eur": {
+            "type": "number",
+            "description": "BudgetEUR bounds the spend of one run of a bump routine, in EUR: the sum of what the run's cards spent. Once it is passed, the run files no further card that tries a group alone. 0, the default, sets no bound beyond each card's own budget and the run's day."
           }
         },
         "description": "Routine is recurring work the factory does on its own (roadmap 267): what a run files, when, and the rules of a run.",
