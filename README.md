@@ -146,7 +146,14 @@ editing surface, the console shows it read-only.
   the Forgejo site admin factory-admin's login from OpenBao
   (`factory/forgejo-admin`); `factoryd register-project --name <name> --rotate` mints
   its tokens again. The console shows every project and envelope
-  read-only with a link here.
+  read-only with a link here. The load test's project is
+  `projects/loadtest.yaml`, a standing factory project (`loadtest/loadtest`,
+  seeded from `ts-go`) whose `model_alias_target: scripted` maps every
+  model call of its cards to LiteLLM's `scripted` deployment, the fake
+  provider (The load test's model, below): the gateway holds each call at
+  the real alias's price and books LiteLLM's cost of the scripted
+  deployment, a trillionth of a euro a token, so a run costs no model
+  money.
 - `templates/<name>/`: the files registration commits as a new factory
   project's first commit on `main` (stage11-design.md section 6), rendered
   with Go's `text/template` between `[[` and `]]` (so `${{ }}` of Actions

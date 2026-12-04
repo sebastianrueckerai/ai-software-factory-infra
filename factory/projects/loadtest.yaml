@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# The load test's project: the driver script files about 60 cards here, and
+# model_alias_target sends every model call of its cards to LiteLLM's
+# scripted deployment (k8s/platform/fake-provider), so a run costs no model
+# money: the gateway holds each call at the real alias's price and books
+# LiteLLM's cost of the scripted one. It stays registered between runs: a
+# throwaway project would block its own removal on a failed run. Its cards
+# deploy nothing.
+repository: loadtest/loadtest
+objects: factory
+merge_rule: auto
+autonomy: autonomous
+agents: coder
+template: ts-go
+process: spec
+model_alias_target: scripted
+work_in_progress: 12
+cache_gib: 2
+time: {check_in: 0s}
+waits: {queued: 10m}
+budget: {month_eur: 150}
