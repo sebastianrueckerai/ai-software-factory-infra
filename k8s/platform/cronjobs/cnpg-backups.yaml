@@ -1,0 +1,77 @@
+# The database cluster's backup store, which nothing else watches: the
+# backup runs daily at 02:00 and the barman-cloud plugin applies the 30-day
+# recovery window every 30 minutes, but a failed run files no card, because
+# the alert "Job failed" watches a CronJob's run and a Backup is not one.
+# Two things hold here. The store carries one server directory: a major
+# upgrade writes a new one and the plugin prunes only the one it is
+# configured for, so the one before it stays for ever, 196 objects and 1.84
+# GiB of sf-cluster-v15 on 2026-12-07. And its newest base backup is
+# younger than two days, which a run that failed three nights running
+# cannot be. A broken one fails this run, and the alert "Job failed" files
+# the card.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: cnpg-backups, namespace: platform}
+spec:
+  schedule: "45 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets: [{name: forgejo-registry}]
+          containers:
+            - name: backups
+              # pin docker.io/amazon/aws-cli
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.42.3@sha256:7de3a12f38e98c0ffee4dff402c9cd82d7e0f524c8e69f3c667d68c6831c5ba9
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              command: [/bin/sh, -ec]
+              # A listing with a delimiter prints its prefixes per page, so
+              # sort -u reads them once. A base backup's directory is its
+              # start, YYYYMMDDTHHMMSS, which compares as a string.
+              args:
+                - |
+                  dirs=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX/" --delimiter / \
+                    --query 'CommonPrefixes[].Prefix' --output text | tr '\t' '\n' | sed '/^$/d;/^None$/d' | sort -u)
+                  echo "cnpg-backups: $PREFIX/ holds the server directories $(echo $dirs)"
+                  if [ "$(echo "$dirs" | wc -l)" -ne 1 ]; then
+                    echo "cnpg-backups: the store carries more than the cluster's own server directory."
+                    echo "cnpg-backups: the window of the one the cluster left is long past, so delete it:"
+                    echo "cnpg-backups: aws s3 rm --recursive s3://$BUCKET/<the one the cluster left>"
+                    exit 1
+                  fi
+                  newest=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "${dirs}base/" --delimiter / \
+                    --query 'CommonPrefixes[].Prefix' --output text | tr '\t' '\n' | sed "s#.*/base/##; s#/\$##" | sed '/^$/d;/^None$/d' | sort -u | tail -1)
+                  cutoff=$(date -u -d "$MAX_AGE_HOURS hours ago" +%Y%m%dT%H%M%S)
+                  echo "cnpg-backups: the newest base backup is ${newest:-none}, and one after $cutoff is wanted"
+                  [ -n "$newest" ] && [ "$newest" '>' "$cutoff" ] || {
+                    echo "cnpg-backups: no base backup of the last $MAX_AGE_HOURS hours."
+                    echo "cnpg-backups: read the Backup objects of the cluster: kubectl -n platform get backups.postgresql.cnpg.io"
+                    exit 1
+                  }
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: BUCKET, value: aisoftwarefactory-backups}
+                - {name: PREFIX, value: cnpg/sf-cluster}
+                # the backup runs daily, so two nights in a row may fail
+                # before the card says so
+                - {name: MAX_AGE_HOURS, value: "48"}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: cnpg-s3-creds, key: ACCESS_KEY_ID}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: cnpg-s3-creds, key: ACCESS_SECRET_KEY}}
+                - {name: AWS_ENDPOINT_URL, value: "https://fsn1.your-objectstorage.com"}
+                - {name: AWS_REGION, value: fsn1}

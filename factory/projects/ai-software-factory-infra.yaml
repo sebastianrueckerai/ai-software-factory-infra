@@ -31,6 +31,7 @@ parts:
     lane: alone
     paths:
       - k8s/platform/build-cache/gc.yaml
+      - k8s/platform/cronjobs/cnpg-backups.yaml
       - k8s/platform/cronjobs/forgejo-buckets.yaml
       - k8s/platform/cronjobs/forgejo-dump.yaml
       - k8s/platform/cronjobs/package-cleanup.yaml
