@@ -5,8 +5,13 @@
 # whether production is held (a plan open on main): held, skip prod and end
 # green, and the factory runs this again once the hold ends; not held, wait
 # 15 minutes, ask whether an alert fires in staging, and on none roll
-# prod. Every roll is a commit by factory-ci on the deploy branch
-# (.forgejo/roll.sh, pushed with the deploy key); Flux tracks deploy. On a
+# prod, and watch prod 10 minutes for a new alert. A roll that does not hold
+# (staging does not run the image, the smoke test fails, an alert fires in
+# staging after the 15 minutes or in prod after its roll) is reverted: the
+# revert job adds a revert commit on deploy, so Flux runs the earlier image
+# again, and the run ends red. Every roll is a commit by factory-ci on the
+# deploy branch (.forgejo/roll.sh, pushed with the deploy key); Flux tracks
+# deploy. On a
 # repository without a Dockerfile every job after the checks skips.
 # Registration seeded this file from the template ts-go; agents cannot
 # change .forgejo/.
@@ -166,7 +171,10 @@ jobs:
     needs: [checks, image, staging, smoke]
     if: needs.checks.outputs.prod == 'true'
     runs-on: pr-untrusted
-    timeout-minutes: 30
+    timeout-minutes: 45
+    outputs:
+      staging_alerted: ${{ steps.staging_alerts.outputs.alerted }}
+      prod_alerted: ${{ steps.prod_alerts.outputs.alerted }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -197,6 +205,7 @@ jobs:
         if: steps.release.outputs.held == 'false'
         run: sleep 900
       - name: ask the factory whether an alert fires in [[index .Namespaces "deploy/staging"]]
+        id: staging_alerts
         if: steps.release.outputs.held == 'false'
         env:
           FACTORY_READ_TOKEN: ${{ secrets.FACTORY_READ_TOKEN }}
@@ -212,8 +221,17 @@ jobs:
           body=$(tr -d ' \n\r\t' < alerts.json)
           case "$body" in
             ""|"[]"|"null") echo "no alert fires in staging" ;;
-            *) echo "alerts fire in staging, prod stays:"; cat alerts.json; echo; exit 1 ;;
+            *) echo "alerts fire in staging, prod stays:"; cat alerts.json; echo; echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1 ;;
           esac
+      - name: note the alerts of [[index .Namespaces "deploy/prod"]] before the roll
+        if: steps.release.outputs.held == 'false'
+        env:
+          FACTORY_READ_TOKEN: ${{ secrets.FACTORY_READ_TOKEN }}
+        run: |
+          set -uo pipefail
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
+          code=$(curl -sS -m 30 -o prod-before.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
+          if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 prod-before.json; echo; exit 1; fi
       - name: roll prod
         if: steps.release.outputs.held == 'false'
         env:
@@ -221,3 +239,53 @@ jobs:
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
           ROLL_NOTE: 15 minutes on staging without an alert
         run: bash .forgejo/roll.sh prod "${{ needs.image.outputs.digest }}"
+      - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes for a new alert
+        id: prod_alerts
+        if: steps.release.outputs.held == 'false'
+        env:
+          FACTORY_READ_TOKEN: ${{ secrets.FACTORY_READ_TOKEN }}
+        run: |
+          set -uo pipefail
+          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
+          names='const f = (p) => (JSON.parse(require("fs").readFileSync(p, "utf8")) || []).map((a) => a.name);'
+          deadline=$(( $(date +%s) + 600 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            sleep 30
+            code=$(curl -sS -m 30 -o prod-now.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
+            if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; the watch reads again"; continue; fi
+            new=$(node -e "$names const before = new Set(f('prod-before.json')); for (const a of JSON.parse(require('fs').readFileSync('prod-now.json', 'utf8')) || []) if (!before.has(a.name)) console.log(a.name + ': ' + a.summary)")
+            if [ -n "$new" ]; then
+              echo "an alert fires in prod that did not before its roll:"; echo "$new"
+              echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1
+            fi
+          done
+          echo "no new alert fired in prod in 10 minutes"
+  revert:
+    # a roll that does not hold is taken back on deploy, so Flux runs the
+    # earlier image again; the run stays red for the failure it names
+    needs: [image, staging, smoke, promote]
+    if: >-
+      always() && needs.image.outputs.digest != '' && (
+      needs.staging.result == 'failure' || needs.smoke.result == 'failure' ||
+      needs.promote.outputs.staging_alerted == 'true' || needs.promote.outputs.prod_alerted == 'true')
+    runs-on: pr-untrusted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: revert prod
+        if: needs.promote.outputs.prod_alerted == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          ROLL_NOTE: a new alert fired in prod in the 10 minutes after its roll
+        run: bash .forgejo/roll.sh revert prod "${{ needs.image.outputs.digest }}"
+      - name: revert staging
+        if: needs.staging.result == 'failure' || needs.smoke.result == 'failure' || needs.promote.outputs.staging_alerted == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          ROLL_NOTE: ${{ needs.smoke.result == 'failure' && 'the smoke test failed' || needs.staging.result == 'failure' && 'staging did not run the image' || 'an alert fired in staging after the 15 minutes' }}
+        run: bash .forgejo/roll.sh revert staging "${{ needs.image.outputs.digest }}"
+      - name: the run stays red
+        run: echo "the roll did not hold; the revert step above says what was returned"; exit 1

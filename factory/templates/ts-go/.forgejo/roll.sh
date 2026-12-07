@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# roll.sh revert staging|prod DIGEST: when deploy/<env> still runs DIGEST,
+# factory-ci adds a revert of the commit that rolled it on the deploy branch,
+# so Flux runs the digest before it again; a newer roll of <env> leaves it
+# alone. Used by ci.yml when a roll's smoke test or alerts fail.
 # roll.sh staging|prod DIGEST: factory-ci copies deploy/<env> and deploy/base
 # of the commit this run built (GITHUB_SHA) onto the deploy branch as a
 # self-contained deploy/<env> (its base inside it), sets DIGEST there, leaves
@@ -13,6 +17,8 @@
 # API writes mode 100644): ci.yml calls it as bash .forgejo/roll.sh. The
 # image is named by GIT_SSH_REPO, the project's repository.
 set -euo pipefail
+revert=
+if [ "${1:-}" = revert ]; then revert=1; shift; fi
 env=$1 digest=$2
 : "${DEPLOY_KEY:?}" "${FACTORY_SSH_HOST_KEY:?}" "${GIT_SSH_HOST:?}" "${GIT_SSH_PORT:?}" "${GIT_SSH_REPO:?}" "${GITHUB_SHA:?}"
 echo "$digest" | grep -qxE 'sha256:[0-9a-f]{64}' || { echo "not an image digest: $digest"; exit 1; }
@@ -46,6 +52,22 @@ git -C "$d" config user.name factory-ci
 git -C "$d" config user.email factory-ci@aisoftwarefactory.world
 digest_of() { sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p' "$d/deploy/$1/kustomization.yaml" 2>/dev/null || true; }
 set_digest() { sed -i -E "s/^( *digest: )sha256:[0-9a-f]{64}$/\1$2/" "$d/deploy/$1/kustomization.yaml"; }
+if [ -n "$revert" ]; then
+  for attempt in 1 2 3; do
+    git -C "$d" fetch -q "$url" deploy || { echo "no deploy branch: nothing to revert"; exit 0; }
+    git -C "$d" checkout -q -f -B deploy FETCH_HEAD
+    if [ "$(digest_of "$env")" != "$digest" ]; then echo "$env no longer runs $digest; nothing to revert"; exit 0; fi
+    rolled=$(git -C "$d" log -1 --format=%H -- "deploy/$env")
+    case "$(git -C "$d" log -1 --format=%s "$rolled")" in "Revert the roll of "*) echo "$env's newest commit already reverts a roll; nothing to revert"; exit 0 ;; esac
+    if ! git -C "$d" rev-parse -q --verify "$rolled^" >/dev/null; then
+      echo "$env's roll to $digest is the first commit of deploy: there is no earlier digest to return to; a human reverts it"; exit 1
+    fi
+    git -C "$d" revert --no-commit "$rolled" || { echo "the revert of $env's roll ${rolled::7} conflicts on deploy; a human reverts it"; exit 1; }
+    git -C "$d" commit -qm "Revert the roll of $env to ${GITHUB_SHA::7}" -m "deploy/$env of main ${GITHUB_SHA} did not hold${ROLL_NOTE:+: $ROLL_NOTE}; $image@$digest runs no more"
+    if git -C "$d" push -q "$url" HEAD:refs/heads/deploy; then echo "$env returned from $digest on deploy"; exit 0; fi
+  done
+  echo "push to deploy refused three times"; exit 1
+fi
 for attempt in 1 2 3; do
   git -C "$d" fetch -q "$url" main
   if [ "$env" = staging ] && [ "$(git -C "$d" rev-list --count "$GITHUB_SHA..FETCH_HEAD" 2>/dev/null)" != 0 ]; then
