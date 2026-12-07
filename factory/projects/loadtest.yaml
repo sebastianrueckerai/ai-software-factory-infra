@@ -6,6 +6,10 @@
 # LiteLLM's cost of the scripted one. It stays registered between runs: a
 # throwaway project would block its own removal on a failed run. Its cards
 # deploy nothing.
+# The driver files its cards as a writer who is also an assignee of the
+# repository. factoryd makes sebastian both when it creates the project, so a
+# re-seed needs no step of its own, and the driver's FORGEJO_TOKEN is an
+# access token of his with read:user, write:repository and write:issue.
 repository: loadtest/loadtest
 objects: factory
 merge_rule: auto
