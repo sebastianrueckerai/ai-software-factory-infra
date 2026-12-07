@@ -129,14 +129,16 @@ spec:
         storageClass: local-path
         size: 20Gi
       resources:
-        # Resident runs at 2.9 GiB at steady state; background merges of
-        # still-hot old parts spike past 4 GiB and the cgroup kill (exit
-        # 137, restarts every few minutes) took the query API down with
-        # them. 6 GiB holds the spikes; once the TTL mover catches up
-        # (its CronJob runs green once the pod stops dying) the old parts
-        # go cold and the merge pressure falls.
-        requests: {cpu: 250m, memory: 3Gi}
-        limits: {cpu: "2", memory: 6Gi}
+        # Its own log tables are off and it keeps none, so the 23 tables
+        # whose merges once spiked past 4 GiB are gone. It holds 3.57 GiB
+        # of data, and over 4.5 hours its cgroup held 0.83 GiB with a peak
+        # of 1.73 GiB, which the request covers. ClickHouse caps its server
+        # memory at 0.8 of the container's limit, so 3 GiB gives it
+        # 2.4 GiB, and the query that decides that cap, 30 days of raw
+        # samples of k8s.pod.memory.working_set grouped by series,
+        # 4,531,682 rows over 5,050 series, peaks at 90 MiB.
+        requests: {cpu: 250m, memory: 2Gi}
+        limits: {cpu: "2", memory: 3Gi}
       # No memory profiler, neither the queries' (the profile of users
       # admin and default) nor the server's, which samples each query too:
       # their stacks, one per 4 MiB allocated, were 95 % of trace_log's
