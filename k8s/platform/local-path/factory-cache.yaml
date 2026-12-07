@@ -1,8 +1,10 @@
 # The per-project caches (Go build cache, go install, npm) of agent
-# sessions and CI runs: a claim cache-agent-<project> or cache-ci-<project>
-# in each short-lived namespace lands in the same node directory, which
-# Retain keeps when the namespace goes. Only factoryd may claim the class
-# (code k8s/factoryd.yaml, policy factory-cache-claims). Its node path is
+# sessions: a claim cache-agent-<project> in each short-lived namespace
+# lands in the same node directory, which Retain keeps when the namespace
+# goes. A CI job has no claim: one job of a project must not write what the
+# next job's gate reads, so its caches are its own pod's emptyDir. Only
+# factoryd may claim the class (code k8s/factoryd.yaml, policy
+# factory-cache-claims). Its node path is
 # /var/lib/factory-cache (kustomization.yaml, storageClassConfigs), on
 # EPHEMERAL: the user volume is mounted noexec, and gVisor turns an exec from
 # a noexec mount into SIGSEGV, which a warm `go run` does from GOCACHE.
