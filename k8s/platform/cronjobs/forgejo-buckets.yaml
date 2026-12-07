@@ -1,0 +1,67 @@
+# The two buckets of the forge, whose size Hetzner's object storage does not
+# bound by itself. The backups bucket holds the database cluster's base
+# backups and archived write-ahead log under cnpg/, with a 30-day recovery
+# window, and the forge's own dumps under forgejo-dumps/, which the dump job
+# expires after 14 days. The store bucket holds the forge's image store,
+# whose versions the rule of package-cleanup removes. A bucket over its
+# bound fails the run, and the alert "Job failed" files the card.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: forgejo-buckets, namespace: forgejo}
+spec:
+  schedule: "15 4 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          imagePullSecrets: [{name: forgejo-registry}]
+          containers:
+            - name: buckets
+              # pin docker.io/amazon/aws-cli
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.42.3@sha256:7de3a12f38e98c0ffee4dff402c9cd82d7e0f524c8e69f3c667d68c6831c5ba9
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              command: [/bin/sh, -ec]
+              # Both buckets hold more than the 1,000 keys of one listing
+              # page, and the client prints one sum for each page, so awk
+              # adds the pages up. An empty bucket prints None, which awk
+              # reads as a zero.
+              args:
+                - |
+                  over=
+                  for pair in "$BACKUPS_BUCKET $BACKUPS_MAX_GIB" "$STORE_BUCKET $STORE_MAX_GIB"; do
+                    set -- $pair
+                    bytes=$(aws s3api list-objects-v2 --bucket "$1" --query 'sum(Contents[].Size)' --output text | awk '{s+=$1} END {printf "%.0f\n", s}')
+                    echo "forgejo-buckets: $1 holds $((bytes >> 30)) GiB, at most $2 GiB"
+                    [ "$bytes" -le $(($2 << 30)) ] || over="$over $1"
+                  done
+                  [ -z "$over" ] || { echo "forgejo-buckets: over the bound:$over"; exit 1; }
+              env:
+                - {name: HOME, value: /tmp}
+                - {name: BACKUPS_BUCKET, value: aisoftwarefactory-backups}
+                # 87 GiB on 2026-12-07: 70 under cnpg/ for the 30-day
+                # window, 17 for 14 dumps of 1.2 GiB each
+                - {name: BACKUPS_MAX_GIB, value: "150"}
+                - {name: STORE_BUCKET, value: aisoftwarefactory-forgejo}
+                # 450 GiB on 2026-12-07, all of it the image store, after
+                # the version rule took it down from 703 GiB
+                - {name: STORE_MAX_GIB, value: "600"}
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: access-key}}
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: secret-key}}
+                - {name: AWS_ENDPOINT_URL, value: "https://fsn1.your-objectstorage.com"}
+                - {name: AWS_REGION, value: fsn1}

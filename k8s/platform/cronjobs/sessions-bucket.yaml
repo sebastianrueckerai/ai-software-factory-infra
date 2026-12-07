@@ -39,8 +39,10 @@ spec:
                 - |
                   aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration \
                     '{"Rules":[{"ID":"expire-sessions","Status":"Enabled","Filter":{"Prefix":"sessions/"},"Expiration":{"Days":180},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
-                  bytes=$(aws s3api list-objects-v2 --bucket "$BUCKET" --query 'sum(Contents[].Size)' --output json)
-                  [ "$bytes" = null ] && bytes=0
+                  # The client prints one sum for each listing page of
+                  # 1,000 keys, so awk adds the pages up. An empty bucket
+                  # prints None, which awk reads as a zero.
+                  bytes=$(aws s3api list-objects-v2 --bucket "$BUCKET" --query 'sum(Contents[].Size)' --output text | awk '{s+=$1} END {printf "%.0f\n", s}')
                   echo "sessions-bucket: $BUCKET holds $((bytes >> 20)) MiB, at most $MAX_GIB GiB"
                   [ "$bytes" -le $((MAX_GIB << 30)) ]
               env:
