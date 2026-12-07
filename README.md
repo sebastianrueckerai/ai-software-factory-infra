@@ -854,6 +854,17 @@ then `apk add sqlite && sqlite3 /proc/1/root/var/lib/signoz/signoz.db
   stays Pending, so a CI run or a session does not start. It is a platform
   rule like `Job failed` and clears by itself 15 minutes after the last
   event.
+- Alert rule `A node is not ready or gone`: fewer than the cluster's three
+  nodes report themselves ready for five minutes, read as
+  `k8s.node.condition_ready` summed over the nodes against the formula
+  `3 - A`. A node that says it is not ready counts 0 and a node whose
+  machine is gone reports nothing, so one rule carries both. Measured on
+  2026-12-07 with three ready nodes: the sum is 3 and the formula 0, and
+  the rule stands inactive. A new node in the cluster moves the 3 in the
+  formula. Cards whose session pod needs room wait in the board's queued
+  column meanwhile, with their reason on their face, and no card is blamed
+  for the wait. A cluster that is wholly gone cannot report itself, since
+  SigNoz runs in it.
 - Alert rules `Node disk above 80 %` and `Local-path volume above 80 %`,
   one per filesystem of a node: they read what no namespace holds, so no
   bound rule can; the label `namespace: platform` in their files routes

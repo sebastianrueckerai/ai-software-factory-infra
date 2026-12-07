@@ -1,0 +1,81 @@
+{
+  "alert": "A node is not ready or gone",
+  "alertType": "METRIC_BASED_ALERT",
+  "annotations": {
+    "summary": "nodes the cluster is missing, of its three",
+    "value": "{{$value}}"
+  },
+  "condition": {
+    "compositeQuery": {
+      "panelType": "graph",
+      "queries": [
+        {
+          "spec": {
+            "aggregations": [
+              {
+                "metricName": "k8s.node.condition_ready",
+                "spaceAggregation": "sum",
+                "temporality": "",
+                "timeAggregation": "latest"
+              }
+            ],
+            "disabled": false,
+            "groupBy": [],
+            "legend": "",
+            "name": "A",
+            "signal": "metrics",
+            "source": "",
+            "stepInterval": 60
+          },
+          "type": "builder_query"
+        },
+        {
+          "spec": {
+            "disabled": false,
+            "expression": "3 - A",
+            "legend": "",
+            "name": "F1"
+          },
+          "type": "builder_formula"
+        }
+      ],
+      "queryType": "builder"
+    },
+    "selectedQueryName": "F1",
+    "thresholds": {
+      "kind": "basic",
+      "spec": [
+        {
+          "channels": [
+            "factoryd"
+          ],
+          "matchType": "3",
+          "name": "critical",
+          "op": "1",
+          "recoveryTarget": null,
+          "target": 0,
+          "targetUnit": ""
+        }
+      ]
+    }
+  },
+  "description": "Fewer than the cluster's three nodes report themselves ready, for five minutes (k8s.node.condition_ready, summed over the nodes). A node that says it is not ready counts 0, and a node whose machine is gone reports nothing at all, so both show here. Cards whose session pod needs room wait in the queued column meanwhile, with their reason on their face, and no card is blamed for it. Look at the node: kubectl get nodes, then its kubelet. A new node in the cluster moves the 3 in this rule's formula. A cluster that is wholly gone cannot report itself: SigNoz runs in it.",
+  "disabled": false,
+  "evaluation": {
+    "kind": "rolling",
+    "spec": {
+      "evalWindow": "5m",
+      "frequency": "1m"
+    }
+  },
+  "labels": {
+    "namespace": "platform",
+    "severity": "critical"
+  },
+  "notificationSettings": {
+    "usePolicy": false
+  },
+  "ruleType": "threshold_rule",
+  "schemaVersion": "v2alpha1",
+  "version": "v5"
+}
