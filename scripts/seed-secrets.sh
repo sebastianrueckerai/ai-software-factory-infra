@@ -245,19 +245,23 @@ else
     done
   }
   # The code repository's main CI pushes its images with factory-admin's
-  # token factory-registry (write:package) in the Actions secrets
-  # REGISTRY_USER and REGISTRY_PASSWORD. No copy is kept, so it is minted
-  # and PUT only when it or one of the two secrets is missing (after a
-  # SECRET_KEY change: delete one, run again); a failed PUT revokes it, so
-  # the next run mints again.
+  # token factory-registry in the Actions secrets REGISTRY_USER and
+  # REGISTRY_PASSWORD. It carries write:package for the images and
+  # read:repository for the one repository main's check reads besides its
+  # own, the infra repository's factory tree at INFRA_COMMIT: git over
+  # HTTPS answers 403 to a token without it. No copy is kept, so it is
+  # minted and PUT only when it, one of its two scopes or one of the two
+  # secrets is missing (after a SECRET_KEY change: delete one, run again);
+  # a failed PUT revokes it, so the next run mints again.
   CR=sf/ai-software-factory-code
   have=$(fj "$FJ/repos/$CR/actions/secrets?limit=50" | jq -r '.[].name')
-  if fj "$FJ/users/factory-admin/tokens" | jq -e 'any(.[]; .name == "factory-registry")' >/dev/null &&
+  if fj "$FJ/users/factory-admin/tokens" |
+    jq -e 'any(.[]; .name == "factory-registry" and (.scopes | index("write:package")) and (.scopes | index("read:repository")))' >/dev/null &&
     grep -qx REGISTRY_USER <<<"$have" && grep -qx REGISTRY_PASSWORD <<<"$have"; then
     echo "$CR registry Actions secrets: exist"
   else
     revoke factory-registry
-    tok=$(fj -X POST "$FJ/users/factory-admin/tokens" -d '{"name":"factory-registry","scopes":["write:package"]}' | jq -r '.sha1 // empty' || true)
+    tok=$(fj -X POST "$FJ/users/factory-admin/tokens" -d '{"name":"factory-registry","scopes":["write:package","read:repository"]}' | jq -r '.sha1 // empty' || true)
     [ -n "$tok" ] || { echo "$CR registry Actions secrets: mint failed, nothing written"; exit 1; }
     if ! { put_secret $CR REGISTRY_USER factory-admin && put_secret $CR REGISTRY_PASSWORD "$tok"; }; then
       revoke factory-registry
