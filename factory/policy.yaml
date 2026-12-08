@@ -320,6 +320,9 @@ labels:
   sizing: {bound: 0.7, label_bounds: {small: 0.9}}
   answer-screener: {bound: 0.7, label_bounds: {"true": 0.9}}
   thin-issue: {bound: 0.7}
+  # Text facts the code asks Jev alone: no model reads below a bound.
+  asked-question: {}
+  several-asks: {}
 
 # Tool prices no provider API reports (USD prices booked 1:1 as EUR, as
 # LiteLLM's are). fal's prices come from its pricing API per endpoint.

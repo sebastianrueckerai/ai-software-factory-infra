@@ -1119,7 +1119,9 @@
         "enum": [
           "sizing",
           "answer-screener",
-          "thin-issue"
+          "thin-issue",
+          "asked-question",
+          "several-asks"
         ]
       }
     }
