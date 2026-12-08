@@ -43,11 +43,11 @@ routines:
     pass: agentdoc
   - name: weekly-bump
     title: Update the fixed versions of outside software every week
-    why: Outside software held at one version misses its makers' fixes, so each week a program moves it, and the checks decide which group lands.
+    why: Outside software held at one version misses its makers' fixes, so each week the factory runs the repository's update, and the checks decide which unit lands.
     schedule:
       - cron: "0 6 * * 0"
     files: pull-request
-    pass: bump
+    pass: update
     while_open: hold
     missed: file-once
     tell: inbox

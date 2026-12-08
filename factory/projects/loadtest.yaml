@@ -32,3 +32,13 @@ images:
       - node
     egress:
       - registry.npmjs.org
+# The template's update (factory/update.yaml of ts-go) runs here on "Run
+# now" alone: a weekly run would file its card into a load test's drain.
+routines:
+  - name: update
+    title: Update the Go modules and npm packages
+    why: Modules and packages held at one version miss their makers' fixes, so the factory runs the repository's update, and the checks decide which unit lands.
+    files: pull-request
+    pass: update
+    while_open: hold
+    tell: inbox

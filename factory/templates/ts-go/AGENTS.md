@@ -87,6 +87,12 @@ you changed a proof: the review compares it with the original.
   `deploy/` fills `authenticated_write` with the spec's write and reads its
   token from the environment, where the project's Secrets arrive as
   `KEY=value` lines.
+- `factory/update.yaml` names the update's two commands, which the factory
+  runs with no model to move the Go modules and npm packages to newer
+  versions: `node scripts/update.mjs list` and `node scripts/update.mjs
+  apply [unit...]`. Extend them when the app pins something more. A unit
+  is `go <module>` or `npm <package>`. On a card that adapts the code to
+  such a move, a push that changes a file of its `pins` is refused.
 
 ## What the checks run
 
