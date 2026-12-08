@@ -681,13 +681,14 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, or agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main.",
             "enum": [
               "template",
               "long-waits",
               "update",
               "follow",
               "agentdoc",
+              "scan",
               "bump"
             ]
           },
