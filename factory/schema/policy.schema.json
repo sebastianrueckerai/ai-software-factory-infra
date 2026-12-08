@@ -1046,8 +1046,7 @@
               "update",
               "follow",
               "agentdoc",
-              "scan",
-              "bump"
+              "scan"
             ]
           },
           "while_open": {
