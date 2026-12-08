@@ -78,7 +78,7 @@ budget:
 # credits are 5 EUR, 500 scrapes at 1 credit 2.50 EUR.
 chat:
   # the one judgment budget (Sebastian, 2026-11-11): it pays rung 2, rung
-  # 1, the check-in's judgment, the brief writer and the human's own turns
+  # 1, the check-in's judgment, the card editor and the human's own turns
   monthly_eur: 150
   # premium for a member's own turns only; a turn an MCP client asks for
   # on a chat token and one the chat starts itself, a wake or a fund's
