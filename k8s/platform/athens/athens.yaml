@@ -57,9 +57,13 @@ spec:
             - name: AWS_SECRET_ACCESS_KEY
               valueFrom: {secretKeyRef: {name: athens-s3-creds, key: ACCESS_SECRET_KEY}}
           ports: [{name: http, containerPort: 3000}]
-          # /readyz checks the S3 backend, so the proxy only serves once the cache answers
+          # /readyz lists the S3 backend, so the proxy only serves once the cache answers.
+          # That list can take seconds while the store itself answers fast, and a 1 s
+          # bound then takes the proxy out of the Service: every download fails.
           readinessProbe:
             httpGet: {path: /readyz, port: http}
+            timeoutSeconds: 10
+            periodSeconds: 15
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 1Gi}
