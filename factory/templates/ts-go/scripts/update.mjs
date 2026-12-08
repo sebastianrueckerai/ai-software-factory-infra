@@ -1,7 +1,7 @@
 // The factory's update of this repository (factory/update.yaml).
 //
 //   node scripts/update.mjs list           moves every unit, prints each unit that moved
-//                                          as one JSON line {"name", "from", "to"}
+//                                          as one JSON line {"name", "from", "to", "packages"}
 //   node scripts/update.mjs apply [unit…]  moves the named units, every unit when it
 //                                          names none, and prints the pull request's text
 //
@@ -9,6 +9,8 @@
 // newest version of the same major, or "npm <package>", a package of
 // web/package.json, which moves to the newest version its range allows.
 // A unit that cannot move stays as it was, and the text names it with why.
+// packages names the package a unit moves as OSV names it, so the factory's
+// daily scan starts apply for the unit when it finds a vulnerability there.
 // The project keeps no pin in the factory's store, so UPDATE_REFUSED names none.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,7 +30,7 @@ function moveGo(names, failed) {
     try {
       run("go", ["get", `${path}@${to}`]);
       run("go", ["mod", "tidy"]);
-      moved.push({ name: `go ${path}`, from, to });
+      moved.push({ name: `go ${path}`, from, to, packages: [{ ecosystem: "Go", name: path }] });
     } catch (err) {
       writeFileSync("go.mod", kept.mod);
       if (kept.sum) writeFileSync("go.sum", kept.sum);
@@ -55,7 +57,7 @@ function moveNpm(names, failed) {
   }
   const after = npmVersions();
   return Object.keys(after).filter((n) => before[n] && after[n] && before[n] !== after[n])
-    .map((n) => ({ name: `npm ${n}`, from: before[n], to: after[n] }));
+    .map((n) => ({ name: `npm ${n}`, from: before[n], to: after[n], packages: [{ ecosystem: "npm", name: n }] }));
 }
 
 const [command, ...units] = process.argv.slice(2);

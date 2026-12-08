@@ -513,3 +513,13 @@ routines:
     pass: template
     while_open: fold
     tell: quiet
+  # osv-scanner over main of every project against the store's dated copy
+  # of OSV's database: a finding with a fixed version starts the project's
+  # update for the unit that moves it, every other finding files a card
+  - name: vulnerability-scan
+    title: Scan main of every project for known vulnerabilities
+    why: A vulnerability becomes known after its version merged, so only a daily scan of main finds it.
+    schedule:
+      - cron: "30 4 * * *"
+    files: report
+    pass: scan
