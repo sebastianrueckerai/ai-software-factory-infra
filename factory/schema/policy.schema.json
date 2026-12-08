@@ -823,7 +823,7 @@
         },
         "monthly_eur": {
           "type": "number",
-          "description": "MonthlyEUR is the budget of the project's chat task each UTC month, the judgment budget that pays the chat, rung 1, the check-in's judgment and the brief writer; absent or 0: the policy's, in code 10.",
+          "description": "MonthlyEUR is the budget of the project's chat task each UTC month, the judgment budget that pays the chat, rung 1, the check-in's judgment and the card editor; absent or 0: the policy's, in code 10.",
           "minimum": 0
         },
         "confirm": {
