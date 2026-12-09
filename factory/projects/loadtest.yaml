@@ -12,8 +12,8 @@
 # access token of his with read:user, write:repository and write:issue.
 repository: loadtest/loadtest
 objects: factory
-merge_rule: auto
-autonomy: autonomous
+merge_rule: human
+autonomy: manual
 agents: coder
 template: ts-go
 process: spec
