@@ -1,20 +1,19 @@
-# main: bash check as in pr.yml; with a Dockerfile, build and push the
-# image by digest, roll staging, wait until staging runs it and run
-# deploy/smoke.sh against it on the project's smoke runner, the one runner
-# staging admits; with deploy/prod/kustomization.yaml, first ask the factory
-# whether production is held (a plan open on main): held, skip prod and end
-# green, and the factory runs this again once the hold ends; not held, wait
-# 15 minutes, ask whether an alert fires in staging, and on none roll
-# prod, and watch prod 10 minutes for a new alert. A roll that does not hold
-# (staging does not run the image, the smoke test fails, an alert fires in
-# staging after the 15 minutes or in prod after its roll) is reverted: the
-# revert job adds a revert commit on deploy, so Flux runs the earlier image
-# again, and the run ends red. Every roll is a commit by factory-ci on the
-# deploy branch (.forgejo/roll.sh, pushed with the deploy key); Flux tracks
-# deploy. On a
-# repository without a Dockerfile every job after the checks skips.
-# Registration seeded this file from the template ts-go; agents cannot
-# change .forgejo/.
+# main: bash check as in pr.yml. A project whose project file registers
+# deploy/staging also builds and pushes the image by digest, rolls staging,
+# waits until staging runs it and runs deploy/smoke.sh against it on the
+# project's smoke runner, the one runner staging admits; one that registers
+# deploy/prod as well first asks the factory whether production is held (a
+# plan open on main): held, skip prod and end green, and the factory runs
+# this again once the hold ends; not held, wait 15 minutes, ask whether an
+# alert fires in staging, and on none roll prod, and watch prod 10 minutes
+# for a new alert. A roll that does not hold (staging does not run the
+# image, the smoke test fails, an alert fires in staging after the 15
+# minutes or in prod after its roll) is reverted: the revert job adds a
+# revert commit on deploy, so Flux runs the earlier image again, and the run
+# ends red. Every roll is a commit by factory-ci on the deploy branch
+# (.forgejo/roll.sh, pushed with the deploy key); Flux tracks deploy.
+# Registration seeded this file from the template ts-go and renders it again
+# when the project file changes; agents cannot change .forgejo/.
 name: ci
 on:
   push:
@@ -40,25 +39,14 @@ jobs:
   checks:
     if: github.event.head_commit.author.name != 'factory-ci' || github.event.head_commit.author.email != 'factory-ci@aisoftwarefactory.world'
     runs-on: pr-untrusted
-    outputs:
-      image: ${{ steps.deploy.outputs.image }}
-      prod: ${{ steps.deploy.outputs.prod }}
     steps:
       - uses: actions/checkout@v4
       - name: bash check
         run: bash check
-      - name: what main deploys
-        id: deploy
-        run: |
-          set -euo pipefail
-          if [ -f Dockerfile ]; then echo "image=true" >> "$GITHUB_OUTPUT"; else echo "no Dockerfile: no image"; fi
-          if [ -f deploy/prod/kustomization.yaml ]; then echo "prod=true" >> "$GITHUB_OUTPUT"; else echo "no deploy/prod/kustomization.yaml: staging only"; fi
+[[- if index .Namespaces "deploy/staging"]]
   image:
-    # Forgejo hands a job to a runner before its `if` is evaluated, so the
-    # label carries the same test: without a Dockerfile no build VM is made.
     needs: checks
-    if: needs.checks.outputs.image == 'true'
-    runs-on: ${{ needs.checks.outputs.image == 'true' && 'pr-untrusted-build' || 'pr-untrusted' }}
+    runs-on: pr-untrusted-build
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
@@ -105,7 +93,6 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
   staging:
     needs: image
-    if: needs.image.outputs.digest != ''
     runs-on: pr-untrusted
     outputs:
       superseded: ${{ steps.roll.outputs.superseded }}
@@ -146,9 +133,10 @@ jobs:
             sleep 10
           done
   smoke:
-    # a superseded run did not wait for its digest; the newer run smoke-tests
+    # a superseded run did not wait for its digest; the newer run smoke-tests.
+    # Forgejo reads an if without a status function as always(), not success()
     needs: [staging]
-    if: needs.staging.outputs.superseded != 'true'
+    if: success() && needs.staging.outputs.superseded != 'true'
     # factoryd serves this label only to a push to main: once the runner took
     # the job, it reads the job's run and only then opens staging to it
     runs-on: [[.Name]]-smoke
@@ -167,9 +155,9 @@ jobs:
             sleep 5
           done
           bash deploy/smoke.sh "$STAGING_URL"
+[[- if index .Namespaces "deploy/prod"]]
   promote:
-    needs: [checks, image, staging, smoke]
-    if: needs.checks.outputs.prod == 'true'
+    needs: [image, staging, smoke]
     runs-on: pr-untrusted
     timeout-minutes: 45
     outputs:
@@ -260,19 +248,21 @@ jobs:
             fi
           done
           echo "no new alert fired in prod in 10 minutes"
+[[- end]]
   revert:
     # a roll that does not hold is taken back on deploy, so Flux runs the
     # earlier image again; the run stays red for the failure it names
-    needs: [image, staging, smoke, promote]
+    needs: [image, staging, smoke[[if index .Namespaces "deploy/prod"]], promote[[end]]]
     if: >-
       always() && needs.image.outputs.digest != '' && (
-      needs.staging.result == 'failure' || needs.smoke.result == 'failure' ||
-      needs.promote.outputs.staging_alerted == 'true' || needs.promote.outputs.prod_alerted == 'true')
+      needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] ||
+      needs.promote.outputs.staging_alerted == 'true' || needs.promote.outputs.prod_alerted == 'true'[[end]])
     runs-on: pr-untrusted
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+[[- if index .Namespaces "deploy/prod"]]
       - name: revert prod
         if: needs.promote.outputs.prod_alerted == 'true'
         env:
@@ -280,8 +270,9 @@ jobs:
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
           ROLL_NOTE: a new alert fired in prod in the 10 minutes after its roll
         run: bash .forgejo/roll.sh revert prod "${{ needs.image.outputs.digest }}"
+[[- end]]
       - name: revert staging
-        if: needs.staging.result == 'failure' || needs.smoke.result == 'failure' || needs.promote.outputs.staging_alerted == 'true'
+        if: needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_alerted == 'true'[[end]]
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
@@ -289,3 +280,4 @@ jobs:
         run: bash .forgejo/roll.sh revert staging "${{ needs.image.outputs.digest }}"
       - name: the run stays red
         run: echo "the roll did not hold; the revert step above says what was returned"; exit 1
+[[- end]]
