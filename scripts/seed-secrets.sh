@@ -248,7 +248,7 @@ else
   # token factory-registry in the Actions secrets REGISTRY_USER and
   # REGISTRY_PASSWORD. It carries write:package for the images and
   # read:repository for the one repository main's check reads besides its
-  # own, the infra repository's factory tree at INFRA_COMMIT: git over
+  # own, the infra repository's factory tree at its head: git over
   # HTTPS answers 403 to a token without it. No copy is kept, so it is
   # minted and PUT only when it, one of its two scopes or one of the two
   # secrets is missing (after a SECRET_KEY change: delete one, run again);

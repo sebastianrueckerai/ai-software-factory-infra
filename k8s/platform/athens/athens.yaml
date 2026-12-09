@@ -11,10 +11,6 @@ data:
   # everything unset keeps Athens's built-in defaults
   config.toml: |
     StorageType = "s3"
-    # an old and a new pod share the bucket during a roll: a lock object
-    # per module version, written with If-None-Match, lets one of them
-    # fetch and save it
-    SingleFlightType = "s3"
     # the sumdb rides the proxy: Go fetches it from proxy.golang.org
     GoBinaryEnvVars = ["GOPROXY=https://proxy.golang.org", "GOSUMDB=sum.golang.org"]
 
