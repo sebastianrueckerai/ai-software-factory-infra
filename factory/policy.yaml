@@ -6,11 +6,11 @@
 # Unknown keys are rejected; `factoryd config check factory/` shows why.
 version: 1
 
-# EUR caps. A card's budget follows its size: small 4, medium 5,
-# large 10 EUR from its plan row or the size field of its card block, or the
-# card block's budget_eur; a card without either gets task_default_eur.
-# The result is held to the project's budget.task_max_eur when set (else to
-# the large size) and always to task_max_eur. day_eur caps all tasks together per
+# EUR caps. A card's budget follows its track: task_default_eur for a
+# direct card and every card the code files, plan_eur for a plan card and
+# for a direct card the track step or a human turns plan-track, unless its
+# card block's budget_eur asks for its own. The result is held to the
+# project's budget.task_max_eur when set and always to task_max_eur. day_eur caps all tasks together per
 # UTC day and month_eur per UTC calendar month, over the cost ledger (model
 # calls, paid tools, commissioned servers); 0 stops all spend. factoryd
 # alerts at 50 and 80 percent of month_eur and files a human issue at the
@@ -44,6 +44,7 @@ version: 1
 # day needs more.
 budget:
   task_default_eur: 5
+  plan_eur: 5
   task_max_eur: 15
   # Sebastian, 2026-12-03: the GLM plan's calls cost no money per call, so
   # the day cap must not pause the code map's measure; the GLM plan's own
@@ -125,9 +126,9 @@ limits:
   check_in: 45m
   supervisor_calls: 6
   supervisor_timeout: 10m
-  # 3, the session cap: a stage's returning findings never climb the tier
-  # (a medium or large card's limit is 1); retry_stronger climbs it, from
-  # the cheap cap or the stuck rule (Stage 17 plan 4.1)
+  # 3, the session cap: a stage's returning findings never climb the tier;
+  # retry_stronger climbs it, from the cheap cap or the stuck rule (Stage
+  # 17 plan 4.1)
   stronger_after: 3
   steps: 1500
   nudge_after: 3
@@ -241,8 +242,8 @@ classes:
   # a report session: the screening of an outsider's issue on
   # big, the presort of an improvement; it reads
   # and writes one comment, changes no code and commissions nothing. Its
-  # trips and half-way check-in call the supervisor model. The sizing is
-  # no session: factoryd asks the label model on the card's account.
+  # trips and half-way check-in call the supervisor model. The track step
+  # is no session: factoryd asks the label model on the card's account.
   analyzer:
     session: report
     provider: zai
@@ -311,14 +312,22 @@ classes:
       file_proofs: {}
       manual: {}
 
+# The values a card's track gives it beside its budget. direct.line_bound:
+# the changed lines, added plus deleted, a direct card plans at most, plus
+# its opened proofs' lines; past it the supervisor's size trip asks the
+# check-in once whether the card goes on or is replanned. 600 lines (card
+# #2621's real fix was 325).
+tracks:
+  direct: {line_bound: 600}
+
 # The label model (alias label: Jev, TypeSafe AI's, which the gateway
 # calls itself, outside LiteLLM) for the steps whose answer is a label
 # alone. Each step's label stands at its bound or above; below it the
 # class's review model answers the same question. A label that skips a
 # safeguard stands only at 0.9: the screener's yes ("true", quoted as a
-# key) lets an outsider's answer reach the agent without a human, and a
-# small size skips the planner (the medium card the use-case test
-# measured scored 0.54 against 0.40 for small). The thin-issue check skips
+# key) lets an outsider's answer reach the agent without a human, and the
+# track step's direct skips the planner. The track step runs only for an
+# issue filed with no track label. The thin-issue check skips
 # no safeguard: a thin issue's author is asked before any session. Its 36
 # hand-labelled issues, 252 calls of the request the code sends, agree in
 # 248: no other issue rose above 0.13, and the 4 misses, two thin issues
@@ -326,7 +335,7 @@ classes:
 # standing labels agree, and 12 calls on thin issues go to the review
 # model.
 labels:
-  sizing: {bound: 0.7, label_bounds: {small: 0.9}}
+  track: {bound: 0.7, label_bounds: {direct: 0.9}}
   answer-screener: {bound: 0.7, label_bounds: {"true": 0.9}}
   thin-issue: {bound: 0.7}
   # Text facts the code asks Jev alone: no model reads below a bound.
