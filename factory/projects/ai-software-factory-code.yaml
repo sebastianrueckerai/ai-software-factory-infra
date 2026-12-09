@@ -6,7 +6,7 @@
 # It works like any build project (roadmap 160, Stage 18 item 3.4): a spec
 # card runs on the plan track, its planned cards on the direct track.
 repository: sf/ai-software-factory-code
-merge_rule: auto
+merge_rule: human
 objects: seed
 agents: coder
 process: spec
@@ -60,7 +60,7 @@ routines:
     files: report
     pass: long-waits
     tell: inbox
-autonomy: autonomous
+autonomy: manual
 # the roll's commit status rides the chain: the head is green only when the
 # run is green and the roll succeeded; 24h covers human approval
 chain: {requires: [factory/roll], stall: 24h, test_context: "ci / check (push)"}
