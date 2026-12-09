@@ -275,7 +275,7 @@ classes:
     # cards (step proof-judgment); a bad answer climbs to premium
     review_model: big
     vision_model: vision
-    # a plan is a single short answer with no check-in
+    # no check-in; each planner session's time is tracks.plan.session_time
     time: {agent_time: 30m, check_in: 0s}
     tools:
       web_scrape: {max_requests: 30, max_eur: 0.20}
@@ -316,9 +316,12 @@ classes:
 # the changed lines, added plus deleted, a direct card plans at most, plus
 # its opened proofs' lines; past it the supervisor's size trip asks the
 # check-in once whether the card goes on or is replanned. 600 lines (card
-# #2621's real fix was 325).
+# #2621's real fix was 325). plan.session_time: the agent time of each
+# planner session, the repo map, the spec, the criteria and the cards
+# each; #2621's planner sessions ran about 14 minutes each.
 tracks:
   direct: {line_bound: 600}
+  plan: {session_time: 20m}
 
 # The label model (alias label: Jev, TypeSafe AI's, which the gateway
 # calls itself, outside LiteLLM) for the steps whose answer is a label
