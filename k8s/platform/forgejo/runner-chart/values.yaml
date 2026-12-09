@@ -56,7 +56,7 @@ runner:
         file: ".runner"
         # -- Execute how many tasks concurrently at the same time.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
-        capacity: 1
+        capacity: 4
         # -- Extra environment variables to run jobs.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
         envs:
