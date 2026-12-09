@@ -7,8 +7,9 @@ spec:
   # A failed install is uninstalled and installed again, a failed upgrade
   # rolled back and tried again, three times each: without retries a failed
   # release stalls for good. The config job runs before each upgrade, and
-  # the runner waits for dind.
-  timeout: 10m
+  # the runner waits for dind. An upgrade waits for the old pod, which
+  # finishes its jobs within the runner's shutdown_timeout of an hour.
+  timeout: 70m
   install: {remediation: {retries: 3}}
   upgrade: {remediation: {retries: 3}}
   targetNamespace: forgejo

@@ -71,6 +71,9 @@ runner:
         # So the job could be stopped by the Forgejo instance if it's timeout is shorter than this.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
         timeout: 3h
+        # -- How long a stopping runner waits for its running jobs. The pod's
+        # terminationGracePeriodSeconds is this and a minute.
+        shutdown_timeout: 1h
         # -- Whether skip verifying the TLS certificate of the Forgejo instance.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
         insecure: false
@@ -291,3 +294,6 @@ extraEnvVars: []
 
 # -- priorityClassName : k8s scheduler priority class name for the runner
 priorityClassName: ""
+
+# -- runner.config.file.runner.shutdown_timeout and a minute
+terminationGracePeriodSeconds: 3660

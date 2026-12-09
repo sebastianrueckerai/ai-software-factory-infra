@@ -14,8 +14,9 @@ spec:
       {{- include "forgejo-runner.selectorLabels" . | nindent 6 }}
   # No surge pod: it cannot schedule beside this one (the volume's request
   # fills the node) and both would poll one runner UUID from the shared
-  # config. A rollout still kills an in-flight run; apply runner changes
-  # between runs.
+  # config. A rollout waits for the jobs in flight: the runner finishes them
+  # within shutdown_timeout, and dind and docker-prune are sidecars, which
+  # the kubelet stops after the runner.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -44,6 +45,7 @@ spec:
       serviceAccountName: {{ include "forgejo-runner.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ required "terminationGracePeriodSeconds: the runner's shutdown_timeout and a minute" .Values.terminationGracePeriodSeconds }}
       {{- with .Values.dnsConfig }}
       dnsConfig:
         {{- toYaml . | nindent 8 }}
@@ -62,6 +64,73 @@ spec:
               mountPath: /data
             - name: runner-config
               mountPath: /etc/runner
+        - name: dind
+          restartPolicy: Always
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          {{- with .Values.dind.image }}
+          image: "{{ coalesce $.Values.global.image.registry .registry }}/{{ .repository }}:{{ .tag }}"
+          imagePullPolicy: {{ coalesce $.Values.global.image.pullPolicy .pullPolicy }}
+          {{- end }}
+          resources:
+            {{- with .Values.dind.resources }}
+            {{- toYaml . | nindent 12 }}
+            {{- else }}
+            {{- toYaml .Values.resources | nindent 12 }}
+            {{- end }}
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: /certs
+          volumeMounts:
+            - name: docker-certs
+              mountPath: /certs
+            {{- with .Values.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with .Values.dind.prune }}
+        - name: docker-prune
+          restartPolicy: Always
+          {{- with $.Values.dind.image }}
+          image: "{{ coalesce $.Values.global.image.registry .registry }}/{{ .repository }}:{{ .tag }}"
+          imagePullPolicy: {{ coalesce $.Values.global.image.pullPolicy .pullPolicy }}
+          {{- end }}
+          # docker-prune.sh says what goes when
+          command:
+            - "sh"
+            - "-c"
+            - |
+              {{- $.Files.Get "docker-prune.sh" | nindent 14 }}
+          resources:
+            {{- toYaml (required "dind.prune.resources: du's walk of the store charges the sidecar's memory" .resources) | nindent 12 }}
+          env:
+            - name: KEEP
+              value: {{ .keep | quote }}
+            - name: EVERY
+              value: {{ .everySeconds | quote }}
+            - name: CHECK
+              value: {{ required "dind.prune.checkSeconds: without it the size check would spin" .checkSeconds | quote }}
+            - name: MAX_GIB
+              value: {{ required "dind.prune.maxGiB: without it the size check would fail open" .maxGiB | quote }}
+            - name: VOLUME_GIB
+              value: {{ required "dind.prune.volumeGiB: without it every named volume would go" .volumeGiB | quote }}
+            - name: DOCKER_HOST
+              value: tcp://127.0.0.1:2376
+            - name: DOCKER_CERT_PATH
+              value: /certs/client
+            - name: DOCKER_TLS_VERIFY
+              value: "1"
+          volumeMounts:
+            - name: docker-certs
+              mountPath: /certs
+            # the size check walks dind's store, as the kubelet does
+            {{- $store := "" }}
+            {{- range $.Values.volumeMounts }}
+            {{- if eq .mountPath "/var/lib/docker" }}{{ $store = .name }}{{ end }}
+            {{- end }}
+            - name: {{ required "dind.prune: mount dind's /var/lib/docker from a volume (volumeMounts), the size check measures it" $store }}
+              mountPath: /var/lib/docker
+              readOnly: true
+        {{- end }}
       containers:
         - name: runner
           securityContext:
@@ -111,71 +180,6 @@ spec:
               mountPath: /etc/docker-pull
               readOnly: true
             {{- end }}
-        - name: dind
-          securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
-          {{- with .Values.dind.image }}
-          image: "{{ coalesce $.Values.global.image.registry .registry }}/{{ .repository }}:{{ .tag }}"
-          imagePullPolicy: {{ coalesce $.Values.global.image.pullPolicy .pullPolicy }}
-          {{- end }}
-          resources:
-            {{- with .Values.dind.resources }}
-            {{- toYaml . | nindent 12 }}
-            {{- else }}
-            {{- toYaml .Values.resources | nindent 12 }}
-            {{- end }}
-          env:
-            - name: DOCKER_TLS_CERTDIR
-              value: /certs
-          volumeMounts:
-            - name: docker-certs
-              mountPath: /certs
-            {{- with .Values.volumeMounts }}
-            {{- toYaml . | nindent 12 }}
-            {{- end }}
-        {{- with .Values.dind.prune }}
-        - name: docker-prune
-          {{- with $.Values.dind.image }}
-          image: "{{ coalesce $.Values.global.image.registry .registry }}/{{ .repository }}:{{ .tag }}"
-          imagePullPolicy: {{ coalesce $.Values.global.image.pullPolicy .pullPolicy }}
-          {{- end }}
-          # docker-prune.sh says what goes when
-          command:
-            - "sh"
-            - "-c"
-            - |
-              {{- $.Files.Get "docker-prune.sh" | nindent 14 }}
-          resources:
-            {{- toYaml (required "dind.prune.resources: du's walk of the store charges the sidecar's memory" .resources) | nindent 12 }}
-          env:
-            - name: KEEP
-              value: {{ .keep | quote }}
-            - name: EVERY
-              value: {{ .everySeconds | quote }}
-            - name: CHECK
-              value: {{ required "dind.prune.checkSeconds: without it the size check would spin" .checkSeconds | quote }}
-            - name: MAX_GIB
-              value: {{ required "dind.prune.maxGiB: without it the size check would fail open" .maxGiB | quote }}
-            - name: VOLUME_GIB
-              value: {{ required "dind.prune.volumeGiB: without it every named volume would go" .volumeGiB | quote }}
-            - name: DOCKER_HOST
-              value: tcp://127.0.0.1:2376
-            - name: DOCKER_CERT_PATH
-              value: /certs/client
-            - name: DOCKER_TLS_VERIFY
-              value: "1"
-          volumeMounts:
-            - name: docker-certs
-              mountPath: /certs
-            # the size check walks dind's store, as the kubelet does
-            {{- $store := "" }}
-            {{- range $.Values.volumeMounts }}
-            {{- if eq .mountPath "/var/lib/docker" }}{{ $store = .name }}{{ end }}
-            {{- end }}
-            - name: {{ required "dind.prune: mount dind's /var/lib/docker from a volume (volumeMounts), the size check measures it" $store }}
-              mountPath: /var/lib/docker
-              readOnly: true
-        {{- end }}
       volumes:
         - name: docker-certs
           emptyDir: {}
