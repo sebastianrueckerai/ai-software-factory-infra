@@ -102,7 +102,9 @@ chat:
 # specific wins field by field; the spend caps above stay the bound
 # regardless. supervisor_calls: supervisor model calls per session; the next
 # trip escalates without one. supervisor_timeout: one supervisor or review
-# call, at most 15m. stronger_after: returns from the same stage that keep
+# call, at most 15m; a review or audit call may write 18432 tokens, which
+# takes about 400 s at the 48 tokens a second big gave on 2026-12-09.
+# stronger_after: returns from the same stage that keep
 # the model; the next takes the stronger rung. steps: model turns per agent
 # session (opencode's agent steps); at the cap opencode asks the model to
 # summarise and stop. 1500 outlasts the agent time even at 5s a turn (125m
@@ -122,7 +124,7 @@ limits:
   agent_time: 2h
   check_in: 45m
   supervisor_calls: 6
-  supervisor_timeout: 6m
+  supervisor_timeout: 10m
   # 3, the session cap: a stage's returning findings never climb the tier
   # (a medium or large card's limit is 1); retry_stronger climbs it, from
   # the cheap cap or the stuck rule (Stage 17 plan 4.1)
@@ -485,7 +487,7 @@ bounds:
   GateReproduction: 1800
   # ModelReview and GateAudit take no bound here: the code derives theirs
   # from supervisor_timeout, three of them and two minutes until the diff
-  # is read (20 m at 6 m), then one for each wave of four calls on its
+  # is read (32 m at 10 m), then one for each wave of four calls on its
   # parts and two minutes, at most 5 h 50 m: ten minutes under the six
   # hours of their attempt.
 
