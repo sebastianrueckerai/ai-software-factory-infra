@@ -230,6 +230,8 @@ classes:
       # the session's reproduction for the reproduction gate: the command of
       # a card an alert filed, or the fault fixed without one; free
       file_repro: {}
+      # an addition to the card's code memory: free
+      remember: {}
       cloud_prices: {}
       commission_server: {}
       list_resources: {}
@@ -285,6 +287,8 @@ classes:
       file_replan: {}
       file_revert: {}
       file_map: {}
+      # a planner step's addition to the card's code memory: free
+      remember: {}
       escalate: {}
       manual: {}
       analyze_image: {}
