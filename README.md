@@ -165,7 +165,8 @@ editing surface, the console shows it read-only.
   data. `ts-go` is a TypeScript single-page frontend and a Go API in one
   image: a minimal app that passes `bash check` (the repository's one
   check, which CI and the agents run), builds its image and deploys to
-  staging as seeded; its `AGENTS.md` names the layout its CI relies on.
+  staging as seeded. Its `AGENTS.md` holds the conventions no check
+  enforces, and `bash check --help` prints the check's usage.
 - `schema/`: the JSON Schemas `factoryd schema --out factory/schema
   --commit <sha>` generates from factoryd's Go types, and `commit`, the
   code commit they come from, which factoryd orders the copies by

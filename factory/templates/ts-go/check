@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 # The repository's checks: CI runs `bash check` on every pull request and on
-# main. An agent runs `bash check changed` before it ends: the same checks,
-# the Go tests only of the packages the change since origin/HEAD reaches
-# (scripts/affected-packages.sh), without the race detector and two at a
-# time, and no Go test when nothing changed. `CHECK_REPORT=<file> bash check test <suite> [<name>]` runs one suite,
-# or the one named test in it, and writes a JUnit report to the file: the
-# criteria gate's runner reads it. A suite of web or under web/ is a file
-# or directory vitest runs; any other is a Go package pattern gotestsum
-# runs, after the web build the Go tests of /app/ serve.
-# The agents own this file: extend it with what the app needs checked.
+# main. `bash check --help` prints the usage.
 set -euo pipefail
 cd "$(dirname "$0")"
+
+if [ "${1:-}" = --help ]; then
+  cat <<'EOF'
+bash check
+  The repository's checks, as CI runs them on every pull request and on main:
+  the web lint, tests and build, go vet, gofmt, gosec and go test -race ./...
+bash check changed
+  The same checks, with the Go tests of only the packages the change since
+  origin/HEAD reaches, without -race, and no Go test when nothing changed.
+CHECK_REPORT=<file> bash check test <suite> [<name>]
+  Runs one suite, or the one named test in it, and writes a JUnit report to
+  <file>. A suite is web or a path under it, such as
+  web/src/proofs/size_bound.test.ts, which vitest runs, or a Go package
+  pattern such as ./proofs/size_bound. A vitest test is named by a test at
+  the top level of its file.
+
+Extend check with what the app needs checked.
+EOF
+  exit
+fi
 
 if [ "${1:-}" = test ]; then
   : "${2:?usage: bash check test <suite> [<name>]}" "${CHECK_REPORT:?bash check test writes its JUnit report to the file CHECK_REPORT names}"
