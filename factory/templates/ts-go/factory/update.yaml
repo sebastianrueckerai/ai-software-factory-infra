@@ -1,10 +1,10 @@
 # The factory's update of this repository (a routine of pass update in the
-# project file): scripts/update.mjs moves the Go modules go.mod requires
+# project file): factory/update.mjs moves the Go modules go.mod requires
 # directly to their newest version of the same major, and the npm packages
 # of web/package.json to the newest version their ranges allow. The agents
 # own this file and the script: extend them with what else the app pins.
-list: [node, scripts/update.mjs, list]
-apply: [node, scripts/update.mjs, apply]
+list: [node, factory/update.mjs, list]
+apply: [node, factory/update.mjs, apply]
 # Go modules come through the factory's module proxy, which the update pod
 # reaches without a host here.
 egress: [registry.npmjs.org]

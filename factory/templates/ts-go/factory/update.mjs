@@ -1,8 +1,8 @@
 // The factory's update of this repository (factory/update.yaml).
 //
-//   node scripts/update.mjs list           moves every unit, prints each unit that moved
+//   node factory/update.mjs list           moves every unit, prints each unit that moved
 //                                          as one JSON line {"name", "from", "to", "packages"}
-//   node scripts/update.mjs apply [unit…]  moves the named units, every unit when it
+//   node factory/update.mjs apply [unit…]  moves the named units, every unit when it
 //                                          names none, and prints the pull request's text
 //
 // A unit is "go <module>", a module go.mod requires directly, which moves to its
@@ -62,7 +62,7 @@ function moveNpm(names, failed) {
 
 const [command, ...units] = process.argv.slice(2);
 if ((command !== "list" && command !== "apply") || (command === "list" && units.length > 0)) {
-  console.error("usage: node scripts/update.mjs list | apply [unit…]");
+  console.error("usage: node factory/update.mjs list | apply [unit…]");
   process.exit(2);
 }
 const of = (kind) => (units.length === 0 ? null : units.filter((u) => u.startsWith(kind + " ")).map((u) => u.slice(kind.length + 1)));
