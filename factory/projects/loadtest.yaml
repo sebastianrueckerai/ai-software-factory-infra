@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=../schema/project.schema.json
 # The load test's project: the driver script files about 60 cards here, and
 # model_alias_target sends every model call of its cards to LiteLLM's
-# scripted deployment (k8s/platform/fake-provider), so a run costs no model
-# money: the gateway holds each call at the real alias's price and books
-# LiteLLM's cost of the scripted one. It stays registered between runs: a
-# throwaway project would block its own removal on a failed run. Its cards
-# deploy nothing.
+# scripted deployment (the code repository's k8s/fake-provider.yaml), so a
+# run costs no model money: the gateway holds each call at the real alias's
+# price and books LiteLLM's cost of the scripted one. It stays registered
+# between runs: a throwaway project would block its own removal on a failed
+# run. Its cards deploy nothing.
 # The driver files its cards as a writer who is also an assignee of the
 # repository. factoryd makes sebastian both when it creates the project, so a
 # re-seed needs no step of its own, and the driver's FORGEJO_TOKEN is an

@@ -428,18 +428,18 @@ reach the proxy fails.
 
 ## The load test's model
 
-`k8s/platform/fake-provider/` is the load test's model, for the load
-test's duration only: a Deployment and the Service
-`fake-provider.factory.svc.cluster.local:8080` in namespace `factory`.
-The image is the code repository's `cmd/fake-provider` (`sf/fake-provider`,
+The load test's model is the Service
+`fake-provider.factory.svc.cluster.local:8080` in namespace `factory`, a
+Deployment of the code repository's `cmd/fake-provider` (`sf/fake-provider`,
 built by its main CI): a server without state that answers
-OpenAI-compatible chat completions from its request alone, from twelve
-canned answers. LiteLLM's `scripted` deployment points at it, and
+OpenAI-compatible chat completions from its request alone, from canned
+answers. Its manifest is the code repository's `k8s/fake-provider.yaml`,
+which the Kustomization `factory` applies and the roller rolls like the
+factory's other images. LiteLLM's `scripted` deployment points at it, and
 `factory/projects/loadtest.yaml` maps every alias of that project's keys
-to that deployment. The image comes by its `main` tag until its first
-digest is pinned; no network policy stands between LiteLLM and it. It is
-no platform service of the factory itself: with the load test gone, delete
-the directory, the LiteLLM deployment and the project file.
+to that deployment; no network policy stands between LiteLLM and it. With
+the load test gone, delete the code repository's manifest, the LiteLLM
+deployment and the project file.
 
 ## The store of outside images (roadmap 203)
 
