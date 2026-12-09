@@ -400,9 +400,10 @@ risk:
     - {name: forbidden, outcome: forbidden}
     - {name: migration, outcome: requires_approval, migration: true}
     - {name: runner, outcome: requires_approval}
-    # the policy tree itself: rung 2 must not approve a change to the
-    # factory's own policy tree, so human keeps a person on its merge at full
-    # auto, and no merge on a passed audit as class high has; factoryd's own
+    # the policy tree itself and every agent instruction file: rung 2 must
+    # not approve a change to the factory's own policy tree or to what an
+    # agent is told, so human keeps a person on its merge at full auto, and
+    # no merge on a passed audit as class high has; factoryd's own
     # mechanical pull requests (schema copy, template update, revert, roll)
     # carry code reviewed in the code repository and stay automatic
     - {name: policy, outcome: requires_approval, human: true}
@@ -420,10 +421,10 @@ risk:
     # which reports each proof's outcome: a change to them needs a person,
     # with no merge on a passed audit as class high has
     - {class: runner, paths: ["check", "scripts/pg-test.sh"]}
-    - {class: policy, paths: ["factory/**"]}
+    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
-    # protected files: manifests and lockfiles of every common ecosystem,
-    # agent instruction files and CODEOWNERS at any depth, and every
+    # protected files: manifests and lockfiles of every common ecosystem
+    # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay
     # forbidden above)
     - class: high
@@ -435,7 +436,7 @@ risk:
         "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
         "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
         "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
-        "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/CODEOWNERS",
+        "**/CODEOWNERS",
         ".*/**"]
   default: normal
   # a pull request over this many changed lines is class large
