@@ -56,7 +56,11 @@ runner:
         file: ".runner"
         # -- Execute how many tasks concurrently at the same time.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
-        capacity: 4
+        # Two: with four, main's four image builds at once drove sf-1 into
+        # memory pressure on 2026-12-10 (memory PSI full 27% over a minute at
+        # 21:17, the runner pod at 7.1 GiB), and the node's own services
+        # stalled for two minutes.
+        capacity: 2
         # -- Extra environment variables to run jobs.
         # @section -- Configuration yaml of runner (see: https://code.forgejo.org/forgejo/runner/src/branch/main/internal/pkg/config/config.example.yaml)
         envs:

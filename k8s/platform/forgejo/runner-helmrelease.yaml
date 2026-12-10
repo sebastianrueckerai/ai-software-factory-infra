@@ -91,7 +91,7 @@ spec:
         # per image job (roadmap 242) added 10.0 GiB warm, by du of the
         # volume. The ci-main rule lets one main run go at a time and pull
         # requests build elsewhere, so one run is the peak, its jobs side
-        # by side in the runner's four slots. 2026-10-19: hourly rolls
+        # by side in the runner's two slots. 2026-10-19: hourly rolls
         # left the floor near 30 GiB — cache and images the emergency
         # prune could not reach before the next run started — and 22 + a
         # run crossed 40 mid-test and evicted the runner (on a fresh
