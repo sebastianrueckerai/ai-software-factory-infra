@@ -45,7 +45,7 @@ path "auth/kubernetes/role/factory-gateway" {
 path "auth/kubernetes/role/factoryd" {
   capabilities = ["read", "create", "update"]
   allowed_parameters = {
-    "bound_service_account_names" = ["factoryd"]
+    "bound_service_account_names" = ["factoryd,factoryd-remove"]
     "bound_service_account_namespaces" = ["factory"]
     "audience" = ["openbao"]
     "token_policies" = ["factoryd-forgejo-admin"]

@@ -64,6 +64,8 @@ fi
 put auth/kubernetes/config kubernetes_host="https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT"
 put auth/kubernetes/role/factory-gateway bound_service_account_names=factory-gateway \
   bound_service_account_namespaces=factory audience=openbao token_policies=factory-gateway-ssh token_ttl=1h token_max_ttl=1h
-put auth/kubernetes/role/factoryd bound_service_account_names=factoryd \
+# factoryd-remove: the code repository's k8s/remove-project.yaml Job,
+# which deletes a removed project's Forgejo objects as the site admin
+put auth/kubernetes/role/factoryd bound_service_account_names=factoryd,factoryd-remove \
   bound_service_account_namespaces=factory audience=openbao token_policies=factoryd-forgejo-admin token_ttl=1h token_max_ttl=1h
 if [ -n "$changed" ]; then echo "openbao-config: wrote$changed"; else echo "openbao-config: no change"; fi

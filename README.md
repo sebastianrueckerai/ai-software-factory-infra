@@ -564,8 +564,8 @@ up idempotently: the `ssh-client-signer` engine and its CA if missing,
 role `factory-agent`, policy `factory-gateway-ssh`, the kv-v2 engine
 `factory` if missing, policy `factoryd-forgejo-admin` (read of
 `factory/data/forgejo-admin` only), `auth/kubernetes/config`, role
-`factory-gateway` and role `factoryd` (ServiceAccount `factoryd` in
-`factory`, audience `openbao`, policy `factoryd-forgejo-admin`, tokens of
+`factory-gateway` and role `factoryd` (ServiceAccounts `factoryd` and
+`factoryd-remove`, the project removal's Job, in `factory`, audience `openbao`, policy `factoryd-forgejo-admin`, tokens of
 1h). CronJob `openbao-config` in `platform` runs it
 every 10 minutes and logs one line, `openbao-config: wrote <paths>` or
 `openbao-config: no change`; a run while OpenBao is sealed fails and the
