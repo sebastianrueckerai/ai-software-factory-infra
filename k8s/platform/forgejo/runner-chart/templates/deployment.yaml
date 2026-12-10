@@ -72,6 +72,12 @@ spec:
           image: "{{ coalesce $.Values.global.image.registry .registry }}/{{ .repository }}:{{ .tag }}"
           imagePullPolicy: {{ coalesce $.Values.global.image.pullPolicy .pullPolicy }}
           {{- end }}
+          # a privileged container shares the host's cgroup namespace, so
+          # dockerd would put the containers of its builds in /docker, outside
+          # this pod's memory limit: their parent is this pod's cgroup instead
+          command: ["/bin/sh", "-c"]
+          args:
+            - exec dockerd-entrypoint.sh --cgroup-parent="$(dirname "$(sed -n 's/^0:://p' /proc/self/cgroup)")"
           resources:
             {{- with .Values.dind.resources }}
             {{- toYaml . | nindent 12 }}
