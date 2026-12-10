@@ -28,6 +28,19 @@ spec:
     # forgejo-registry reads it.
     image: {registry: git.aisoftwarefactory.world/upstream/code.forgejo.org, repository: forgejo/runner, tag: "12.7.3@sha256:4b0d1075b1ef22f9180776734d4a9f8f5f52eea836a28eec4c9c74429e4d6b2a"}
     priorityClassName: factory-platform
+    # Main's runs take every CPU of their node, and factoryd requests 50m
+    # beside dind's 500m: on one node on 2026-12-10 factoryd's S3 probe
+    # rose from 0.1 s to 6.6 s during a run, and a roll's watch reverted
+    # a sound deploy. The scheduler keeps the runner off factoryd's node
+    # where another node has room.
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              namespaces: [factory]
+              labelSelector: {matchLabels: {app: factoryd}}
     imagePullSecrets: [{name: forgejo-registry}]
     kubectl:
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: alpine/kubectl, tag: "1.36.1@sha256:2d03606ac3a584cc425218e563f4d1ea109eeccd9229c24e9f2eedaeda8f5c23"}
