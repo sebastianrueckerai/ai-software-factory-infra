@@ -90,7 +90,9 @@ cilium install --version 1.20.0 \
   --set envoy.resources.requests.memory=512Mi \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi
+  --set operator.resources.requests.memory=320Mi \
+  --set resources.requests.memory=256Mi \
+  --set resources.limits.memory=1Gi
 cilium status --wait
 ```
 
@@ -99,7 +101,12 @@ operator's requests (twice its 160 MiB peak of 2026-11-12) move it out of
 BestEffort. Without them both run BestEffort, the class Talos's OOM
 controller kills first under node memory pressure, and while cilium-envoy
 restarts, the edge's port 443 refuses connections
-(git.aisoftwarefactory.world, 2026-11-10).
+(git.aisoftwarefactory.world, 2026-11-10). The agent's memory limit (1Gi,
+against a peak of 570 MiB on each node on 2026-12-10) ranks it 0 in the
+OOM controller's ranking of talos/patches.yaml, which kills no pod with a
+limit: without it the controller killed the agent of sf-0 and of sf-1 five
+times on 2026-12-10, and each kill took the node's network and its API
+server down for about two minutes.
 
 On a running cluster, apply the same resource values with the KubePrism pin:
 
@@ -111,6 +118,8 @@ cilium upgrade --version 1.20.0 --reuse-values \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
   --set operator.resources.requests.memory=320Mi \
+  --set resources.requests.memory=256Mi \
+  --set resources.limits.memory=1Gi \
   --set k8sServiceHost=localhost \
   --set k8sServicePort=7445
 ```
@@ -118,7 +127,7 @@ cilium upgrade --version 1.20.0 --reuse-values \
 The last two values are needed: without them the CLI replaces the KubePrism
 loopback with the API address of the kubeconfig. Run the line first with
 `--dry-run-helm-values` and compare with `helm -n kube-system get values
-cilium`: only the envoy and operator resources may differ, and the dry run's
+cilium`: only the envoy, operator and agent resources may differ, and the dry run's
 last line is a restart warning that the stored values lack. The upgrade
 restarts cilium-envoy one node at a time, and each node's port 443 refuses
 connections for those seconds.
