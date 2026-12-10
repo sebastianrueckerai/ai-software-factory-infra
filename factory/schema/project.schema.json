@@ -326,7 +326,7 @@
               "minimum": 0
             }
           },
-          "description": "CardDraw is the most the code and the check-in may draw from the pool for one medium card over its whole life: a small card half of it, a large one one and a half times, sessions rounded up. At most the pool in each part. Absent or 0: the part takes policy.yaml's figure, and in policy.yaml 2 sessions, 1h, 4 EUR.",
+          "description": "CardDraw is the most the code and the check-in may draw from the pool for one card over its whole life. At most the pool in each part. Absent or 0: the part takes policy.yaml's figure, and in policy.yaml 2 sessions, 1h, 4 EUR.",
           "additionalProperties": false
         },
         "judgment": {

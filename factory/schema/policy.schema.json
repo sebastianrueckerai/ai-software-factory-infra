@@ -13,7 +13,11 @@
       "properties": {
         "task_default_eur": {
           "type": "number",
-          "description": "TaskDefaultEUR is a task's budget when its intake asks for none."
+          "description": "TaskDefaultEUR is a direct card's budget when its filer asks for none, and every card's the code files."
+        },
+        "plan_eur": {
+          "type": "number",
+          "description": "PlanEUR is a plan card's budget when its filer asks for none, and what a direct card turned plan-track is topped up to. Absent or 0: task_default_eur."
         },
         "task_max_eur": {
           "type": "number",
@@ -204,7 +208,7 @@
               "minimum": 0
             }
           },
-          "description": "CardDraw is the most the code and the check-in may draw from the pool for one medium card over its whole life: a small card half of it, a large one one and a half times, sessions rounded up. At most the pool in each part. Absent or 0: the part takes policy.yaml's figure, and in policy.yaml 2 sessions, 1h, 4 EUR.",
+          "description": "CardDraw is the most the code and the check-in may draw from the pool for one card over its whole life. At most the pool in each part. Absent or 0: the part takes policy.yaml's figure, and in policy.yaml 2 sessions, 1h, 4 EUR.",
           "additionalProperties": false
         },
         "judgment": {
@@ -353,6 +357,7 @@
                 "file_proofs",
                 "file_screening",
                 "file_map",
+                "remember",
                 "file_repro",
                 "delegate",
                 "cloud_prices",
@@ -1108,7 +1113,7 @@
           },
           "label_bounds": {
             "type": "object",
-            "description": "LabelBounds are the bounds of single labels of the step (LabelChoices), each above 0 and at most 1, over Bound: a small size, which skips the planner, or the screener's yes, which skips the safeguard, stands only higher.",
+            "description": "LabelBounds are the bounds of single labels of the step (LabelChoices), each above 0 and at most 1, over Bound: the direct track, which skips the planner, or the screener's yes, which skips the safeguard, stands only higher.",
             "additionalProperties": {
               "type": "number"
             }
@@ -1119,13 +1124,50 @@
       },
       "propertyNames": {
         "enum": [
-          "sizing",
+          "track",
           "answer-screener",
           "thin-issue",
           "asked-question",
-          "several-asks"
+          "several-asks",
+          "sizing"
         ]
       }
+    },
+    "tracks": {
+      "type": "object",
+      "properties": {
+        "direct": {
+          "type": "object",
+          "properties": {
+            "line_bound": {
+              "type": "integer",
+              "description": "LineBound is the changed lines, added plus deleted, a direct card plans at most: past it the supervisor's size trip asks the check-in whether the card goes on or is replanned."
+            }
+          },
+          "description": "Direct is the direct track's values.",
+          "required": [
+            "line_bound"
+          ],
+          "additionalProperties": false
+        },
+        "plan": {
+          "type": "object",
+          "properties": {
+            "session_time": {
+              "type": "string",
+              "description": "SessionTime is the agent time of each planner session. Absent or 0: DefaultTrackValues'.",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            }
+          },
+          "description": "Plan is the plan track's values. Absent: DefaultTrackValues'.",
+          "additionalProperties": false
+        }
+      },
+      "description": "Tracks are the values a card's track gives it beside its budget: the direct line bound and the planner session time. Absent: DefaultTrackValues.",
+      "required": [
+        "direct"
+      ],
+      "additionalProperties": false
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
