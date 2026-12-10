@@ -92,7 +92,9 @@ cilium install --version 1.20.0 \
   --set operator.resources.requests.cpu=50m \
   --set operator.resources.requests.memory=320Mi \
   --set resources.requests.memory=256Mi \
-  --set resources.limits.memory=1Gi
+  --set resources.limits.memory=1Gi \
+  --set initResources.requests.memory=16Mi \
+  --set initResources.limits.memory=256Mi
 cilium status --wait
 ```
 
@@ -106,7 +108,10 @@ against a peak of 570 MiB on each node on 2026-12-10) ranks it 0 in the
 OOM controller's ranking of talos/patches.yaml, which kills no pod with a
 limit: without it the controller killed the agent of sf-0 and of sf-1 five
 times on 2026-12-10, and each kill took the node's network and its API
-server down for about two minutes.
+server down for about two minutes. The init containers need a limit too:
+Kubernetes sets the pod's memory.max only when every container has one,
+and the controller reads the pod's cgroup (it killed the agent of sf-1 once
+more at 20:58 with only the agent limited).
 
 On a running cluster, apply the same resource values with the KubePrism pin:
 
@@ -120,6 +125,8 @@ cilium upgrade --version 1.20.0 --reuse-values \
   --set operator.resources.requests.memory=320Mi \
   --set resources.requests.memory=256Mi \
   --set resources.limits.memory=1Gi \
+  --set initResources.requests.memory=16Mi \
+  --set initResources.limits.memory=256Mi \
   --set k8sServiceHost=localhost \
   --set k8sServicePort=7445
 ```
