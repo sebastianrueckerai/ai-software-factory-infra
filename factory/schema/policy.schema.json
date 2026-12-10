@@ -17,7 +17,7 @@
         },
         "plan_eur": {
           "type": "number",
-          "description": "PlanEUR is a plan card's budget when its filer asks for none, and what a direct card turned plan-track is topped up to. Absent or 0: task_default_eur."
+          "description": "PlanEUR is a plan card's budget when its filer asks for none, and what a direct card turned plan-track is topped up to."
         },
         "task_max_eur": {
           "type": "number",
@@ -47,6 +47,7 @@
       "description": "Budget caps spend in EUR per task and per UTC day.",
       "required": [
         "task_default_eur",
+        "plan_eur",
         "task_max_eur",
         "day_eur",
         "month_eur"
@@ -1128,8 +1129,7 @@
           "answer-screener",
           "thin-issue",
           "asked-question",
-          "several-asks",
-          "sizing"
+          "several-asks"
         ]
       }
     },
@@ -1155,17 +1155,21 @@
           "properties": {
             "session_time": {
               "type": "string",
-              "description": "SessionTime is the agent time of each planner session. Absent or 0: DefaultTrackValues'.",
+              "description": "SessionTime is the agent time of each planner session.",
               "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
             }
           },
-          "description": "Plan is the plan track's values. Absent: DefaultTrackValues'.",
+          "description": "Plan is the plan track's values.",
+          "required": [
+            "session_time"
+          ],
           "additionalProperties": false
         }
       },
-      "description": "Tracks are the values a card's track gives it beside its budget: the direct line bound and the planner session time. Absent: DefaultTrackValues.",
+      "description": "Tracks are the values a card's track gives it beside its budget: the direct line bound and the planner session time.",
       "required": [
-        "direct"
+        "direct",
+        "plan"
       ],
       "additionalProperties": false
     }
@@ -1179,7 +1183,8 @@
     "limits",
     "classes",
     "risk",
-    "envelope_default"
+    "envelope_default",
+    "tracks"
   ],
   "additionalProperties": false
 }
