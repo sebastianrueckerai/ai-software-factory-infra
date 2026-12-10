@@ -46,14 +46,22 @@ spec:
       # DiskPressure the kubelet evicts pods past their requests first.
       # It must stay under sf-1's EPHEMERAL 93 GiB less the 40Gi
       # systemReserved of talos/patches.yaml: 53 GiB allocatable once
-      # that applies, 83.5 GiB until it does
+      # that applies, 83.5 GiB until it does.
+      # Memory: the pod peaked at 6.45 GiB (cgroup memory.peak over 25
+      # hours of 2026-12-10, nine main runs among them). With a request of
+      # 1Gi and a limit of 12Gi the runner sat on sf-0 beside 5.7 GiB of
+      # platform requests, and four main runs ran the node out of memory:
+      # Talos's guard killed cilium, and the API server and the network of
+      # sf-0 went down for two minutes each time. The request reserves the
+      # peak, so the scheduler places the runner where it fits, and the
+      # limit ends a larger run inside dind, failing a job and not a node.
       resources:
         requests:
           cpu: 500m
-          memory: 1Gi
+          memory: 7Gi
           ephemeral-storage: 50Gi
         limits:
-          memory: 12Gi
+          memory: 8Gi
       # a docker-prune sidecar keeps the build cache to a day's use and the
       # docker-data volume under maxGiB: unpruned, dind filled its 40Gi
       # volume and got evicted; checked hourly on images and build cache
