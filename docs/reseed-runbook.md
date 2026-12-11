@@ -90,8 +90,8 @@ cilium install --version 1.20.0 \
   --set envoy.resources.requests.memory=512Mi \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi
-  --set operator.resources.limits.memory=1Gi \ \
+  --set operator.resources.requests.memory=320Mi \
+  --set operator.resources.limits.memory=1Gi
   --set resources.requests.memory=256Mi \
   --set resources.limits.memory=1Gi \
   --set initResources.requests.memory=16Mi \
@@ -127,8 +127,8 @@ cilium upgrade --version 1.20.0 --reuse-values \
   --set envoy.resources.requests.memory=512Mi \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi
-  --set operator.resources.limits.memory=1Gi \ \
+  --set operator.resources.requests.memory=320Mi \
+  --set operator.resources.limits.memory=1Gi \
   --set resources.requests.memory=256Mi \
   --set resources.limits.memory=1Gi \
   --set initResources.requests.memory=16Mi \
