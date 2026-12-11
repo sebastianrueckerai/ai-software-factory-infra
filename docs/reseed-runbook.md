@@ -90,7 +90,8 @@ cilium install --version 1.20.0 \
   --set envoy.resources.requests.memory=512Mi \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi \
+  --set operator.resources.requests.memory=320Mi
+  --set operator.resources.limits.memory=1Gi \ \
   --set resources.requests.memory=256Mi \
   --set resources.limits.memory=1Gi \
   --set initResources.requests.memory=16Mi \
@@ -112,6 +113,10 @@ server down for about two minutes. The init containers need a limit too:
 Kubernetes sets the pod's memory.max only when every container has one,
 and the controller reads the pod's cgroup (it killed the agent of sf-1 once
 more at 20:58 with only the agent limited).
+The operator needs a limit for the same ranking (1Gi against its 180 MiB
+peak): without one it was the largest unlimited Burstable pod of sf-1, and
+the controller killed it every 30 seconds for an hour on 2026-12-11 while a
+CI job sat at its own pod's limit.
 
 On a running cluster, apply the same resource values with the KubePrism pin:
 
@@ -122,7 +127,8 @@ cilium upgrade --version 1.20.0 --reuse-values \
   --set envoy.resources.requests.memory=512Mi \
   --set envoy.resources.limits.memory=512Mi \
   --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi \
+  --set operator.resources.requests.memory=320Mi
+  --set operator.resources.limits.memory=1Gi \ \
   --set resources.requests.memory=256Mi \
   --set resources.limits.memory=1Gi \
   --set initResources.requests.memory=16Mi \
