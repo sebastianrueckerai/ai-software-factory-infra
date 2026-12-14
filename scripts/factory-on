@@ -5,12 +5,13 @@
 # dynamic-DNS records keep working because no address changes. Once the
 # nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
 # with the seed env's key, waits for Forgejo and restarts every pod whose
-# image pull backed off while Forgejo's registry was down. tofu state is stale after this: the next
+# image pull backed off while Forgejo's registry was down, then resumes the
+# CronJobs factory-off held. tofu state is stale after this: the next
 # tofu apply is only ever part of a full re-seed (README "Rebuild"), never
 # of a switch-on. Run from the repo: scripts/factory-on
 import json, subprocess, sys, time
 
-from factory_switch import NODES, PREFIX, api, run, unseal_openbao, wait_action
+from factory_switch import NODES, PREFIX, SUSPENDED, api, run, unseal_openbao, wait_action
 
 SERVER_TYPE = 'cpx42'
 LOCATION = 'fsn1'
@@ -93,4 +94,10 @@ for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['item
         m = pod['metadata']
         run(['kubectl', '-n', m['namespace'], 'delete', 'pod', m['name'], '--ignore-not-found', '--wait=false'])
         print(f"pulls again: {m['namespace']}/{m['name']}", flush=True)
+for cj in json.loads(run(['kubectl', 'get', 'cronjob', '-A', '-o', 'json']))['items']:
+    m = cj['metadata']
+    if m.get('annotations', {}).get(SUSPENDED) == 'true':
+        run(['kubectl', '-n', m['namespace'], 'patch', 'cronjob', m['name'], '-p', '{"spec":{"suspend":false}}'])
+        run(['kubectl', '-n', m['namespace'], 'annotate', 'cronjob', m['name'], f'{SUSPENDED}-'])
+        print(f"resumed cronjob {m['namespace']}/{m['name']}", flush=True)
 print('on')

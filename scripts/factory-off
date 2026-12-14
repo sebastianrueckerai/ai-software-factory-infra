@@ -7,10 +7,10 @@
 # scripts/factory-on rebuilds the nodes from the snapshots with the same
 # addresses. A stopped server still bills in full, so the delete is what
 # saves the EUR 9.55 a day. Run from the repo: scripts/factory-off
-import os, sys, time
+import json, os, sys, time
 from datetime import datetime, timezone
 
-from factory_switch import NODES, PREFIX, SEED, api, env_file_vars, run, unseal_openbao, wait_action
+from factory_switch import NODES, PREFIX, SEED, SUSPENDED, api, env_file_vars, run, unseal_openbao, wait_action
 
 BUCKET = 'aisoftwarefactory-backups'
 RUNS_WAIT = 5400  # the longest CI run of the week to 2026-11-18 took 71 minutes
@@ -101,6 +101,15 @@ run(['kubectl', '-n', 'platform', 'exec', primary(), '-c', 'postgres', '--',
      'psql', '-U', 'postgres', '-tAc', 'SELECT pg_switch_wal()'])
 time.sleep(45)  # let the archiver ship the switched WAL to S3
 print('WAL switched', flush=True)
+
+# The CronJobs wait out the switch-on: started before Forgejo, a job fails and
+# files a "Job failed" alert card. factory-on resumes the ones marked here.
+for cj in json.loads(run(['kubectl', 'get', 'cronjob', '-A', '-o', 'json']))['items']:
+    m = cj['metadata']
+    if not cj['spec'].get('suspend'):
+        run(['kubectl', '-n', m['namespace'], 'annotate', '--overwrite', 'cronjob', m['name'], f'{SUSPENDED}=true'])
+        run(['kubectl', '-n', m['namespace'], 'patch', 'cronjob', m['name'], '-p', '{"spec":{"suspend":true}}'])
+print('CronJobs suspended', flush=True)
 
 # --- substrate: shut down, snapshot, delete only the servers
 

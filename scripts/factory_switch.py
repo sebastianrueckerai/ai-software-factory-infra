@@ -8,6 +8,8 @@ from pathlib import Path
 API = 'https://api.hetzner.cloud/v1'
 ROOT = Path(__file__).resolve().parent.parent
 SEED = Path.home() / 'repos/ai-software-factory'
+SUSPENDED = 'factory.aisoftwarefactory.world/suspended-by-factory-off'  # a CronJob factory-off held
+
 NODES = {'sf-0': '10.0.1.10', 'sf-1': '10.0.1.11', 'sf-2': '10.0.1.12'}
 PREFIX = 'factory-off-'  # factory-on takes the newest snapshot per node
 
