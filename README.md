@@ -72,7 +72,7 @@ editing surface, the console shows it read-only.
 - `policy.yaml`: per-task default and maximum budget and the per-day cap
   over all tasks (UTC day); `limits` (`sessions`, the round cap;
   `agent_time`, the agent's working time across a task's sessions;
-  `supervisor_calls` per session; `supervisor_timeout` per supervisor or
+  `supervisor_timeout` per supervisor or
   review call, at most 15m; `stronger_after`, the returns from one stage
   that keep the model; `steps`, the model turns per agent session, 200
   when absent; `nudge_after` and `nudges`, the loop nudge: that many
@@ -185,7 +185,7 @@ the gateway enforces the new version from Postgres within 30 s more and
 names it in every audit row. A task pins the version its workflow
 started under: its session cap, agent time and stronger rung, and in
 every session, gate-supervisor call and model review the agent time,
-`steps`, the loop nudge, `supervisor_calls`, `supervisor_timeout` and the `no_write` detector
+`steps`, the loop nudge, `supervisor_timeout` and the `no_write` detector
 come from that version, and so do the activity bounds of those three.
 Everything else is read from the version in force when used: the risk
 rules, the factoryd model aliases, what the gateway enforces (classes,

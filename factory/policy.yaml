@@ -101,8 +101,7 @@ chat:
 # the supervisor; 0 for no check-in. A class below, or a process or
 # project's own file, may set its own agent_time and check_in, most
 # specific wins field by field; the spend caps above stay the bound
-# regardless. supervisor_calls: supervisor model calls per session; the next
-# trip escalates without one. supervisor_timeout: one supervisor or review
+# regardless. supervisor_timeout: one supervisor or review
 # call, at most 15m; a review or audit call may write 18432 tokens, which
 # takes about 400 s at the 48 tokens a second big gave on 2026-12-09.
 # stronger_after: returns from the same stage that keep
@@ -124,7 +123,6 @@ limits:
   sessions: 3
   agent_time: 2h
   check_in: 45m
-  supervisor_calls: 6
   supervisor_timeout: 10m
   # 3, the session cap: a stage's returning findings never climb the tier;
   # retry_stronger climbs it, from the cheap cap or the stuck rule (Stage
