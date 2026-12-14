@@ -73,7 +73,7 @@
         },
         "supervisor_calls": {
           "type": "integer",
-          "description": "SupervisorCalls is how many supervisor model calls one session may make; the next trip escalates without one."
+          "description": "SupervisorCalls is read by no code: the in-session check-in replaced the supervisor's call. It goes once no policy file sets it."
         },
         "supervisor_timeout": {
           "type": "string",
@@ -159,7 +159,6 @@
       "required": [
         "sessions",
         "agent_time",
-        "supervisor_calls",
         "supervisor_timeout",
         "stronger_after"
       ],
