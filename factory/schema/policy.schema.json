@@ -71,10 +71,6 @@
           "description": "CheckIn is how long a session runs before it must check in with the supervisor, at least 10m, or 0 for no check-in. Absent: 0. A class, process or project may set its own (Time), the most specific wins.",
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
         },
-        "supervisor_calls": {
-          "type": "integer",
-          "description": "SupervisorCalls is read by no code: the in-session check-in replaced the supervisor's call. It goes once no policy file sets it."
-        },
         "supervisor_timeout": {
           "type": "string",
           "description": "SupervisorTimeout bounds one supervisor or review model call, such as 6m.",
