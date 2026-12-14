@@ -3,8 +3,9 @@
 # factory-off snapshot, created off, given its old private address and its
 # old primary IPv4, then powered on. kubeconfig, talosconfig and the
 # dynamic-DNS records keep working because no address changes. Once the
-# nodes are Ready it deletes the shutdown's leftover pods and unseals
-# OpenBao with the seed env's key. tofu state is stale after this: the next
+# nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
+# with the seed env's key, waits for Forgejo and restarts every pod whose
+# image pull backed off while Forgejo's registry was down. tofu state is stale after this: the next
 # tofu apply is only ever part of a full re-seed (README "Rebuild"), never
 # of a switch-on. Run from the repo: scripts/factory-on
 import json, subprocess, sys, time
@@ -72,4 +73,24 @@ for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['item
         run(['kubectl', '-n', m['namespace'], 'delete', 'pod', m['name'], '--ignore-not-found'])
         print(f"deleted leftover pod {m['namespace']}/{m['name']}", flush=True)
 unseal_openbao(600)
+
+# Every image comes from Forgejo's registry: a pod that started before Forgejo
+# backs off up to five minutes per pull. Once Forgejo runs, those pull again.
+t0 = time.time()
+while time.time() - t0 < 900:
+    phases = run(['kubectl', '-n', 'forgejo', 'get', 'pods', '-l', 'app.kubernetes.io/name=forgejo',
+                  '-o', 'jsonpath={.items[*].status.containerStatuses[*].ready}']).split()
+    if phases and all(p == 'true' for p in phases):
+        print('Forgejo ready', flush=True)
+        break
+    time.sleep(15)
+else:
+    sys.exit('Forgejo not ready within 15 minutes: kubectl -n forgejo describe pod -l app.kubernetes.io/name=forgejo')
+for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['items']:
+    waits = [c.get('state', {}).get('waiting', {}).get('reason') for c in
+             pod['status'].get('initContainerStatuses', []) + pod['status'].get('containerStatuses', [])]
+    if {'ImagePullBackOff', 'ErrImagePull'} & set(waits):
+        m = pod['metadata']
+        run(['kubectl', '-n', m['namespace'], 'delete', 'pod', m['name'], '--ignore-not-found', '--wait=false'])
+        print(f"pulls again: {m['namespace']}/{m['name']}", flush=True)
 print('on')
