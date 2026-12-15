@@ -51,13 +51,13 @@ spec:
         name: barman-cloud.cloudnative-pg.io
         parameters:
           barmanObjectName: sf-cluster-objectstore
-          serverName: sf-cluster-v15
+          serverName: sf-cluster-v16
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
       parameters:
         barmanObjectName: sf-cluster-objectstore
-        serverName: sf-cluster-v16
+        serverName: sf-cluster-v17
   managed:
     roles:
       - name: forgejo
