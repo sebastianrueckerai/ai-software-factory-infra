@@ -1,0 +1,31 @@
+# Egress of the controller: DNS, the API server, Let's Encrypt's ACME API,
+# Cloudflare's API for the TXT record of the proof over DNS, and Cloudflare's
+# authoritative nameservers, which the controller asks directly on port 53
+# whether the record is there before it lets Let's Encrypt look. It holds the
+# DNS token, so it reaches nothing else. Ingress is not restricted here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: cert-manager, namespace: platform}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: cert-manager, app.kubernetes.io/component: controller}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities: [kube-apiserver]
+    - toFQDNs:
+        - matchName: acme-v02.api.letsencrypt.org
+        - matchName: api.cloudflare.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toFQDNs:
+        - matchPattern: "*.ns.cloudflare.com"
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
