@@ -156,7 +156,7 @@ kubectl -n local-path-storage wait --for=condition=Available deployment/local-pa
 # serve before Forgejo runs
 digest=$(sed -n 's/^  ref: {digest: "\(sha256:[0-9a-f]*\)"}.*/\1/p' k8s/platform/cert-manager/helmrelease.yaml)
 helm install cert-manager oci://quay.io/jetstack/charts/cert-manager@$digest -n platform \
-  --set crds.enabled=true --set config.gatewayAPI.enabled=true
+  --set crds.enabled=true
 kubectl -n platform wait --for=condition=Available deployment/cert-manager --timeout=300s
 kubectl -n platform wait --for=condition=Available deployment/cert-manager-webhook --timeout=300s
 kubectl create -f /tmp/<restore-dir>/edge-tls-*.yaml   # create, never apply (README step 3)
