@@ -1,0 +1,17 @@
+#!/bin/sh
+# Points the A records of git, console and signoz at <ip> through
+# Cloudflare's API, DNS only (not proxied). The token is CLOUDFLARE_DNS_TOKEN
+# in .env.tools (Edit zone DNS, this zone only); never printed.
+# Usage: scripts/dns-address <ip>
+set -eu
+ip=${1:?usage: scripts/dns-address <ip>}
+set -a; . "${TOOLS_ENV:-$HOME/repos/ai-software-factory/.env.tools}"; set +a
+api=https://api.cloudflare.com/client/v4
+cf() { curl -sS --fail-with-body -H "Authorization: Bearer $CLOUDFLARE_DNS_TOKEN" -H 'Content-Type: application/json' "$@"; }
+zone=$(cf "$api/zones?name=aisoftwarefactory.world" | jq -er '.result[0].id')
+for h in git console signoz; do
+  name=$h.aisoftwarefactory.world
+  id=$(cf "$api/zones/$zone/dns_records?type=A&name=$name" | jq -er '.result[0].id')
+  cf -X PATCH "$api/zones/$zone/dns_records/$id" \
+    -d "{\"content\":\"$ip\",\"proxied\":false}" | jq -r '"\(.result.name) \(.result.content) proxied=\(.result.proxied)"'
+done

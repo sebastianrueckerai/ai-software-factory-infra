@@ -7,8 +7,13 @@ this bundle.
 - [ ] Hetzner Cloud API token (lives in terraform.tfvars on the seed
       machine, never in Git)
 - [x] Hetzner Object Storage access keys (S3)
-- [ ] Namecheap account access, registrar and DNS for
-      aisoftwarefactory.world
+- [ ] Namecheap account access, the registrar of aisoftwarefactory.world
+- [x] Cloudflare account access, the DNS of aisoftwarefactory.world, and
+      its token (`CLOUDFLARE_DNS_TOKEN` in `.env.tools`: Edit zone DNS, this
+      zone only). `scripts/seed-secrets.sh` creates the secret
+      cloudflare-dns-token (key api-token, namespace platform) from it for
+      cert-manager's proof over DNS; `scripts/dns-address` sets the three
+      A records with it
 - [ ] Model provider key: Alibaba (Model Studio, `ALIBABA_CLOUD_KEY`)
 - [ ] Tool provider keys: Replicate, Firecrawl, fal.ai, and TypeSafe AI
       (`TYPESAFE_AI_KEY`, the label model Jev's), all in secret

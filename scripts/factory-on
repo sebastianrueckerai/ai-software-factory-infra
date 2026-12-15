@@ -2,7 +2,7 @@
 # Switches the factory back on: one server per node from its newest
 # factory-off snapshot, created off, given its old private address and its
 # old primary IPv4, then powered on. kubeconfig, talosconfig and the
-# dynamic-DNS records keep working because no address changes. Once the
+# DNS records keep working because no address changes. Once the
 # nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
 # with the seed env's key, waits for Forgejo and restarts every pod whose
 # image pull backed off while Forgejo's registry was down, then resumes the

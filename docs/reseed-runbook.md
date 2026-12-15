@@ -16,11 +16,7 @@ secrets env is `~/repos/ai-software-factory/.env.tools` and `.env.seed`
 ```sh
 tofu apply -target=hcloud_primary_ip.node -auto-approve   # reserves 3 IPs
 tofu output api_endpoint_ip                               # new node-0 address
-# DDNS: point git, console, signoz at it (x10.mx is dead; see README step 1)
-set -a; . ~/repos/ai-software-factory/.env.tools; set +a
-for h in git console signoz; do
-  curl -sS "https://dynamicdns.park-your-domain.com/update?domain=aisoftwarefactory.world&password=$NAMECHEAP_DDNS_PASSWORD&host=$h&ip=<new-ip>"
-done   # each answers ErrCount 0 / Done true / the IP
+scripts/dns-address <new-ip>   # A records of git, console, signoz at Cloudflare
 ```
 
 ```sh
