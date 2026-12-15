@@ -50,7 +50,7 @@ nodes are Ready. In order:
 Rebuilds one server per node from its newest `factory-off-` snapshot,
 created powered off, given its old primary IPv4 at create time, attached to
 the network with its old static private address, then powered on. No
-address changes, so kubeconfig, talosconfig and the DDNS records keep
+address changes, so kubeconfig, talosconfig and the DNS records keep
 pointing correctly. Once the three nodes are Ready it deletes the
 shutdown's leftover pods and prints each as `namespace/name`: every pod in
 phase `Succeeded` or `Failed` that no Job owns. The pods that ran at the

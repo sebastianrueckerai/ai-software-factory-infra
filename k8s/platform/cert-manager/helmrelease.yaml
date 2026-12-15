@@ -56,4 +56,3 @@ spec:
       resources:
         requests: {memory: 32Mi}
         limits: {memory: 128Mi}
-    config: {gatewayAPI: {enabled: true}}

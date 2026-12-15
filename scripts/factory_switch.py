@@ -76,3 +76,42 @@ def unseal_openbao(timeout):
     if json.loads(out)['sealed']:
         sys.exit('OpenBao is still sealed after the unseal')
     print('OpenBao unsealed', flush=True)
+
+BASE_MARKER = 's3://aisoftwarefactory-backups/active-base'
+
+
+def s3_env():
+    tools = env_file_vars(SEED / '.env.tools')
+    return {'AWS_ACCESS_KEY_ID': tools['HETZNER_S3_ACCESS_KEY_ID'],
+            'AWS_SECRET_ACCESS_KEY': tools['HETZNER_S3_SECRET_ACCESS_KEY']}
+
+
+def s3(*args, **kw):
+    import os
+    return subprocess.run(['aws', '--endpoint-url', 'https://fsn1.your-objectstorage.com',
+                           '--region', 'fsn1', 's3', *args], env={**os.environ, **s3_env()},
+                          text=True, capture_output=True, **kw)
+
+
+def claim_base(base, resume):
+    """Marks base as the one the factory runs on, or exits when it may not.
+    The marker reads "<base> on" or "<base> off". Two bases at once would write
+    the same backups and answer the same bots. A resume restarts a base from
+    its own snapshots, which are stale once another base has run: that base
+    comes back by a reseed from the backups instead."""
+    r = s3('cp', BASE_MARKER, '-')
+    held, state = (r.stdout.split() + ['', ''])[:2] if r.returncode == 0 else ('', '')
+    if state == 'on' and held != base:
+        sys.exit(f'the factory runs on base {held!r}: stop it there first')
+    if resume and held and held != base:
+        sys.exit(f'the factory last ran on base {held!r}: this base\'s snapshots are older '
+                 'than the backups it wrote, so reseed from the backups instead of resuming')
+    r = s3('cp', '-', BASE_MARKER, input=f'{base} on\n')
+    if r.returncode != 0:
+        sys.exit(f'cannot write {BASE_MARKER}: {r.stderr.strip()}')
+
+
+def release_base(base):
+    r = s3('cp', BASE_MARKER, '-')
+    if r.returncode == 0 and r.stdout.split()[:1] == [base]:
+        s3('cp', '-', BASE_MARKER, input=f'{base} off\n')

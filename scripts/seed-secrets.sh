@@ -91,6 +91,7 @@ k -n $F create secret generic forgejo-db-creds --from-literal=password="$SF_PG_F
 # so a rotation is verified by a write-shaped probe: a throwaway pull request,
 # opened and closed (roadmap 190). A read-only token never passes. Runs at
 # creation only: to replace the token, delete the secret and run again.
+github_mirror() {
 if [ -n "${GITHUB_MIRROR_PAT:-}" ]; then
   if kubectl -n $F get secret github-mirror >/dev/null 2>&1; then
     echo "$F/github-mirror: exists"
@@ -99,7 +100,7 @@ if [ -n "${GITHUB_MIRROR_PAT:-}" ]; then
     gh() { curl -sS -H "Authorization: Bearer $GITHUB_MIRROR_PAT" -H 'Accept: application/vnd.github+json' "$@"; }
     body=$(mktemp)
     code=$(gh -o "$body" -w '%{http_code}' "https://api.github.com/repos/$GR")
-    [ "$code" = 200 ] || { echo "github-mirror: GITHUB_MIRROR_PAT cannot read $GR (HTTP $code): the write probe cannot run; not stored"; rm -f "$body"; exit 1; }
+    [ "$code" = 200 ] || { echo "github-mirror: GITHUB_MIRROR_PAT cannot read $GR (HTTP $code): the write probe cannot run; not stored"; rm -f "$body"; return 1; }
     db=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("default_branch", "main"))' "$body")
     rm -f "$body"
     # the first branch without an open pull request (such a head answers 422)
@@ -117,18 +118,18 @@ try: print(len(json.load(sys.stdin)))
 except ValueError: print(0)')
       [ "$open" = 0 ] && { hb=$b; break; }
     done
-    [ -n "$hb" ] || { echo "github-mirror: no branch on $GR without an open pull request to probe from; not stored"; exit 1; }
+    [ -n "$hb" ] || { echo "github-mirror: no branch on $GR without an open pull request to probe from; not stored"; return 1; }
     body=$(mktemp)
     code=$(gh -o "$body" -w '%{http_code}' -X POST -d "{\"title\":\"throwaway token probe (seed-secrets)\",\"head\":\"$hb\",\"base\":\"$db\"}" "https://api.github.com/repos/$GR/pulls")
     if [ "$code" != 201 ]; then
       rm -f "$body"
       echo "github-mirror: GITHUB_MIRROR_PAT cannot open a pull request on $GR (HTTP $code): a token with a write duty is verified by a write; not stored"
-      exit 1
+      return 1
     fi
     n=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["number"])' "$body")
     rm -f "$body"
     code=$(gh -o /dev/null -w '%{http_code}' -X PATCH -d '{"state":"closed"}' "https://api.github.com/repos/$GR/pulls/$n")
-    [ "$code" = 200 ] || { echo "github-mirror: throwaway pull request #$n opened but would not close (HTTP $code); not stored"; exit 1; }
+    [ "$code" = 200 ] || { echo "github-mirror: throwaway pull request #$n opened but would not close (HTTP $code); not stored"; return 1; }
     echo "github-mirror: probe passed (throwaway pull request #$n on $GR opened and closed)"
     k -n $F create secret generic github-mirror --from-literal=token="$GITHUB_MIRROR_PAT"
     unset db hb b open body code n
@@ -136,6 +137,8 @@ except ValueError: print(0)')
 else
   echo "github-mirror: skipped, GITHUB_MIRROR_PAT is not in .env.tools (CronJob push-mirrors waits for it)"
 fi
+}
+github_mirror || echo "github-mirror: not stored; the rest of the seed goes on (CronJob push-mirrors waits for it)"
 k -n $F create secret generic hetzner-s3-creds --from-literal=access-key="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-key="$HETZNER_S3_SECRET_ACCESS_KEY"
 A=factory
 k -n $A create secret generic factory-db-creds --from-literal=username=gateway --from-literal=password="$SF_PG_GATEWAY_PASSWORD"
@@ -163,6 +166,7 @@ fi
 # ClickHouse reads the cold-storage key pair as XML through include_from (config.d/storage.xml in the SigNoz HelmRelease).
 k -n $P create secret generic signoz-s3 --from-literal=s3.xml="<clickhouse><signoz_s3_access_key_id>$HETZNER_S3_ACCESS_KEY_ID</signoz_s3_access_key_id><signoz_s3_secret_access_key>$HETZNER_S3_SECRET_ACCESS_KEY</signoz_s3_secret_access_key></clickhouse>"
 k -n $P create secret generic signoz-root --from-literal=email=mail@sebastianruecker.com --from-literal=password="$SIGNOZ_ADMIN_PASSWORD"
+k -n $P create secret generic cloudflare-dns-token --from-literal=api-token="$CLOUDFLARE_DNS_TOKEN"
 # ClickHouse's user admin, as which SigNoz's server, collector and schema migrator log in (the SigNoz HelmRelease's
 # post-renderer points their env and the installation at it); hex, since it stands in their DSNs.
 k -n $P create secret generic signoz-clickhouse --from-literal=password="$(openssl rand -hex 32)"

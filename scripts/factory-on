@@ -2,57 +2,72 @@
 # Switches the factory back on: one server per node from its newest
 # factory-off snapshot, created off, given its old private address and its
 # old primary IPv4, then powered on. kubeconfig, talosconfig and the
-# dynamic-DNS records keep working because no address changes. Once the
+# DNS records keep working because no address changes. Once the
 # nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
 # with the seed env's key, waits for Forgejo and restarts every pod whose
 # image pull backed off while Forgejo's registry was down, then resumes the
 # CronJobs factory-off held. tofu state is stale after this: the next
 # tofu apply is only ever part of a full re-seed (README "Rebuild"), never
-# of a switch-on. Run from the repo: scripts/factory-on
-import json, subprocess, sys, time
+# of a switch-on. On the local base (bases/local) it starts the machines'
+# container instead; their disks kept everything. Run from the repo:
+# scripts/factory-on [hetzner|local]
+import json, os, subprocess, sys, time
+from pathlib import Path
 
-from factory_switch import NODES, PREFIX, SUSPENDED, api, run, unseal_openbao, wait_action
+from factory_switch import NODES, PREFIX, SUSPENDED, api, claim_base, run, unseal_openbao, wait_action
 
-SERVER_TYPE = 'cpx42'
-LOCATION = 'fsn1'
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'hetzner'
+if BASE not in ('hetzner', 'local'):
+    sys.exit(f'usage: scripts/factory-on [hetzner|local], not {BASE!r}')
+claim_base(BASE, resume=True)
+
+if BASE == 'local':
+    # the machines boot from their own disks: nothing to rebuild
+    os.environ.setdefault('KUBECONFIG', str(Path.home() / 'factory-local/kubeconfig'))
+    subprocess.run(['docker', 'start', 'factory-local'], check=True)
+    print('factory-local: started', flush=True)
+else:
+
+    SERVER_TYPE = 'cpx42'
+    LOCATION = 'fsn1'
 
 
-net = next(n for n in api('GET', '/networks')['networks'] if n['name'] == 'sf')
-fw = next((f['id'] for f in api('GET', '/firewalls')['firewalls'] if f['name'] == 'sf'), None)
-pips = {p['name']: p for p in api('GET', '/primary_ips')['primary_ips'] if p['type'] == 'ipv4'}
-imgs = api('GET', '/images?type=snapshot')['images']
-sv = {s['name']: s for s in api('GET', '/servers')['servers']}
+    net = next(n for n in api('GET', '/networks')['networks'] if n['name'] == 'sf')
+    fw = next((f['id'] for f in api('GET', '/firewalls')['firewalls'] if f['name'] == 'sf'), None)
+    pips = {p['name']: p for p in api('GET', '/primary_ips')['primary_ips'] if p['type'] == 'ipv4'}
+    imgs = api('GET', '/images?type=snapshot')['images']
+    sv = {s['name']: s for s in api('GET', '/servers')['servers']}
 
-for name, ip in sorted(NODES.items()):
-    if name in sv:
-        s = api('GET', f"/servers/{sv[name]['id']}")['server']
-        if net['id'] not in {p['network'] for p in s['private_net']}:
-            wait_action(api('POST', f"/servers/{s['id']}/actions/attach_to_network",
-                            {'network': net['id'], 'ip': ip})['action'], 300)
-        if s['status'] != 'running':
-            wait_action(api('POST', f"/servers/{s['id']}/actions/poweron")['action'], 300)
-        print(f'{name}: exists, network {ip} and power ensured', flush=True)
-        continue
-    mine = [i for i in imgs if i['description'] and i['description'].startswith(
-        f'{PREFIX}{name}-') and i['status'] == 'available']
-    if not mine:
-        sys.exit(f'no switch-off snapshot for {name}, this is a re-seed, not a switch-on')
-    if name not in pips:
-        sys.exit(f'primary IPv4 for {name} is gone, this is a re-seed, not a switch-on')
-    image = max(mine, key=lambda i: i['created'])
-    body = {'name': name, 'server_type': SERVER_TYPE, 'location': LOCATION,
-            'image': image['id'], 'start_after_create': False,
-            'public_net': {'ipv4': pips[name]['id'], 'enable_ipv6': False}}
-    if fw:
-        body['firewalls'] = [{'firewall': fw}]
-    r = api('POST', '/servers', body)
-    server = r['server']
-    wait_action(r['action'], 1800)  # the disk copy from the snapshot; attach and poweron queue behind it
-    wait_action(api('POST', f"/servers/{server['id']}/actions/attach_to_network",
-                    {'network': net['id'], 'ip': ip})['action'], 300)
-    wait_action(api('POST', f"/servers/{server['id']}/actions/poweron")['action'], 300)
-    print(f"{name}: server {server['id']} from {image['description']}, "
-          f"{pips[name]['ip']} / {ip}", flush=True)
+    for name, ip in sorted(NODES.items()):
+        if name in sv:
+            s = api('GET', f"/servers/{sv[name]['id']}")['server']
+            if net['id'] not in {p['network'] for p in s['private_net']}:
+                wait_action(api('POST', f"/servers/{s['id']}/actions/attach_to_network",
+                                {'network': net['id'], 'ip': ip})['action'], 300)
+            if s['status'] != 'running':
+                wait_action(api('POST', f"/servers/{s['id']}/actions/poweron")['action'], 300)
+            print(f'{name}: exists, network {ip} and power ensured', flush=True)
+            continue
+        mine = [i for i in imgs if i['description'] and i['description'].startswith(
+            f'{PREFIX}{name}-') and i['status'] == 'available']
+        if not mine:
+            sys.exit(f'no switch-off snapshot for {name}, this is a re-seed, not a switch-on')
+        if name not in pips:
+            sys.exit(f'primary IPv4 for {name} is gone, this is a re-seed, not a switch-on')
+        image = max(mine, key=lambda i: i['created'])
+        body = {'name': name, 'server_type': SERVER_TYPE, 'location': LOCATION,
+                'image': image['id'], 'start_after_create': False,
+                'public_net': {'ipv4': pips[name]['id'], 'enable_ipv6': False}}
+        if fw:
+            body['firewalls'] = [{'firewall': fw}]
+        r = api('POST', '/servers', body)
+        server = r['server']
+        wait_action(r['action'], 1800)  # the disk copy from the snapshot; attach and poweron queue behind it
+        wait_action(api('POST', f"/servers/{server['id']}/actions/attach_to_network",
+                        {'network': net['id'], 'ip': ip})['action'], 300)
+        wait_action(api('POST', f"/servers/{server['id']}/actions/poweron")['action'], 300)
+        print(f"{name}: server {server['id']} from {image['description']}, "
+              f"{pips[name]['ip']} / {ip}", flush=True)
 
 t0 = time.time()
 while time.time() - t0 < 1200:  # etcd needs all three nodes before any turns Ready
@@ -71,8 +86,14 @@ for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['item
     m = pod['metadata']  # the shutdown's leftovers; a Job's pods keep their logs as evidence
     if pod['status'].get('phase') in ('Succeeded', 'Failed') and not any(
             o['kind'] == 'Job' for o in m.get('ownerReferences', [])):
-        run(['kubectl', '-n', m['namespace'], 'delete', 'pod', m['name'], '--ignore-not-found'])
-        print(f"deleted leftover pod {m['namespace']}/{m['name']}", flush=True)
+        # by UID: an operator recreates a pod under the same name (CNPG's
+        # instances do), and a delete by name would kill the new one
+        r = subprocess.run(['kubectl', 'delete', '--raw',
+                            f"/api/v1/namespaces/{m['namespace']}/pods/{m['name']}", '-f', '-'],
+                           input=json.dumps({'preconditions': {'uid': m['uid']}}),
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            print(f"deleted leftover pod {m['namespace']}/{m['name']}", flush=True)
 unseal_openbao(600)
 
 # Every image comes from Forgejo's registry: a pod that started before Forgejo
@@ -90,7 +111,9 @@ else:
 for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['items']:
     waits = [c.get('state', {}).get('waiting', {}).get('reason') for c in
              pod['status'].get('initContainerStatuses', []) + pod['status'].get('containerStatuses', [])]
-    if {'ImagePullBackOff', 'ErrImagePull'} & set(waits):
+    # pods that failed while Forgejo or the database were down: a pull
+    # from the store, or a start that needed a service still starting
+    if {'ImagePullBackOff', 'ErrImagePull', 'CrashLoopBackOff'} & set(waits):
         m = pod['metadata']
         run(['kubectl', '-n', m['namespace'], 'delete', 'pod', m['name'], '--ignore-not-found', '--wait=false'])
         print(f"pulls again: {m['namespace']}/{m['name']}", flush=True)
@@ -100,4 +123,8 @@ for cj in json.loads(run(['kubectl', 'get', 'cronjob', '-A', '-o', 'json']))['it
         run(['kubectl', '-n', m['namespace'], 'patch', 'cronjob', m['name'], '-p', '{"spec":{"suspend":false}}'])
         run(['kubectl', '-n', m['namespace'], 'annotate', 'cronjob', m['name'], f'{SUSPENDED}-'])
         print(f"resumed cronjob {m['namespace']}/{m['name']}", flush=True)
+# Flux's last try of the charts and the platform fell in the outage too
+run(['flux', 'reconcile', 'source', 'helm', 'upstream', '-n', 'flux-system'])
+run(['flux', 'reconcile', 'kustomization', 'platform', '--timeout=15m'])
+run(['flux', 'reconcile', 'kustomization', 'factory', '--timeout=10m'])
 print('on')

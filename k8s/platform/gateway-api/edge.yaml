@@ -92,14 +92,16 @@ spec:
     server: https://acme-v02.api.letsencrypt.org/directory
     privateKeySecretRef:
       name: letsencrypt-production-account-key
+    # The proof over DNS: cert-manager writes the TXT record through
+    # Cloudflare's API, so no base needs a port open to the internet. The
+    # token (Edit zone DNS, this zone only) sits in cert-manager's namespace;
+    # scripts/seed-secrets.sh creates it.
     solvers:
-      - http01:
-          gatewayHTTPRoute:
-            parentRefs:
-              - name: edge-gateway
-                namespace: forgejo
-                kind: Gateway
-            serviceType: ClusterIP
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-dns-token
+              key: api-token
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate

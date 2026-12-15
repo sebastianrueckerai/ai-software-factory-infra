@@ -1,0 +1,4 @@
+# The local base reaches the Talos API on published ports of 127.0.0.1.
+machine:
+  certSANs:
+    - 127.0.0.1
