@@ -10,7 +10,7 @@
 import json, os, sys, time
 from datetime import datetime, timezone
 
-from factory_switch import NODES, PREFIX, SEED, SUSPENDED, api, env_file_vars, run, unseal_openbao, wait_action
+from factory_switch import NODES, PREFIX, SEED, SUSPENDED, api, env_file_vars, release_base, run, unseal_openbao, wait_action
 
 BUCKET = 'aisoftwarefactory-backups'
 RUNS_WAIT = 5400  # the longest CI run of the week to 2026-11-18 took 71 minutes
@@ -158,5 +158,7 @@ for name in NODES:  # the snapshot this run made replaces the older ones
         api('DELETE', f"/images/{imgs[d]['id']}")
 
 left = sorted(s['name'] for s in api('GET', '/servers')['servers'])
+if not left:
+    release_base('hetzner')
 print(f'off. servers left: {left or "none"}')
 print('back on with: scripts/factory-on')

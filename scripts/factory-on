@@ -11,7 +11,9 @@
 # of a switch-on. Run from the repo: scripts/factory-on
 import json, subprocess, sys, time
 
-from factory_switch import NODES, PREFIX, SUSPENDED, api, run, unseal_openbao, wait_action
+from factory_switch import NODES, PREFIX, SUSPENDED, api, claim_base, run, unseal_openbao, wait_action
+
+claim_base('hetzner', resume=True)
 
 SERVER_TYPE = 'cpx42'
 LOCATION = 'fsn1'

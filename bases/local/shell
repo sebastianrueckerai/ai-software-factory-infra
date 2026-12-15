@@ -1,0 +1,17 @@
+#!/bin/sh
+# A shell inside the local base's network: the factory's names resolve to
+# its gateway node there, as they do for the pods. It runs as the calling
+# user with the home directory and the host's own tools, so the runbook's
+# host-side commands work unchanged. Usage: bases/local/shell [command...]
+set -eu
+docker exec factory-local sh -c 'grep -q aisoftwarefactory /etc/hosts || echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts'
+tty=""; [ -t 0 ] && tty="-t"
+exec docker run --rm -i $tty --network container:factory-local \
+  --user "$(id -u):$(id -g)" -e HOME="$HOME" -w "$PWD" \
+  -e KUBECONFIG="$HOME/factory-local/kubeconfig.inside" -e TALOSCONFIG="$HOME/factory-local/talos/talosconfig" \
+  -e PATH="$HOME/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  -v "$HOME:$HOME" -v /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro -v /usr/bin/helm:/usr/local/bin/helm:ro \
+  -v /usr/local/go:/usr/local/go:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock -v /usr/bin/docker:/usr/local/bin/docker:ro \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  factory-local-tools:1 "${@:-bash}"
