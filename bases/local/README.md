@@ -40,3 +40,10 @@ image-build` with "buildkitd did not answer within 4 minutes", and an
 agent server refuses the gateway's SSH, until
 `scripts/cluster-facts local` writes the new address and restarts factoryd
 and the gateway.
+
+The build machines also fetch buildkit and every base image from the
+store at `git.aisoftwarefactory.world`. Public DNS names the Hetzner base
+there, and this base serves nothing to the internet, so on this base `pr /
+image-build` still fails with that message even with the right address: the
+build machine's firewall lets the CI pod in (the error reads "connection
+refused", not "i/o timeout"), but buildkitd never installs.
