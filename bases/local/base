@@ -155,6 +155,15 @@ start() {
   docker start "$box" >/dev/null
   api_up
   t 0 health --wait-timeout 15m --control-plane-nodes "$all" >/dev/null
+  # the stop's leftovers: pods its shutdown ended, which a check counts as
+  # failed. A Job's pods keep their logs as evidence. By UID, since an
+  # operator recreates a pod under the same name (CNPG's instances do)
+  kubectl get pods -A -o json | jq -r '.items[] | select(.status.phase == "Succeeded" or .status.phase == "Failed")
+    | select(all(.metadata.ownerReferences[]?; .kind != "Job")) | "\(.metadata.namespace) \(.metadata.name) \(.metadata.uid)"' |
+    while read -r ns pod uid; do
+      printf '{"preconditions": {"uid": "%s"}}' "$uid" | kubectl delete --raw "/api/v1/namespaces/$ns/pods/$pod" -f - >/dev/null 2>&1 &&
+        echo "deleted leftover pod $ns/$pod" || true
+    done
   wake
   check
 }
