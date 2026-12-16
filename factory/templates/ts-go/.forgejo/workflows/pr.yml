@@ -134,6 +134,10 @@ jobs:
       - name: wait for the build VM's buildkitd
         run: |
           set -u
+          if [ -z "${BUILDKIT_HOST:-}" ]; then
+            echo "No image built: this base has no build machines, and this project's image builds nowhere else."
+            exit 1
+          fi
           echo "buildkitd at $BUILDKIT_HOST, mTLS, server name $BUILDKIT_TLS_SERVERNAME"
           deadline=$(( $(date +%s) + 180 ))
           until buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" debug workers; do

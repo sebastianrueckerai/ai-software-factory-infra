@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# Writes the base's addresses into ConfigMap factory/cluster-facts and
-# restarts factoryd and the gateway when they changed (factory_switch.py
-# says which addresses). factory-on runs it; run it alone after a rebuild's
-# first tofu apply, or on the local base after the home address changed.
+# Writes the base's addresses and build machines into ConfigMap
+# factory/cluster-facts and restarts factoryd and the gateway when they
+# changed (factory_switch.py says which). factory-on runs it; run it alone
+# after a rebuild's first tofu apply, or on the local base after the home
+# address changed.
 # Run from the repo: scripts/cluster-facts [hetzner|local]
 import os, sys
 from pathlib import Path

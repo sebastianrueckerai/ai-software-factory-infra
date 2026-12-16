@@ -30,20 +30,20 @@ After a start, OpenBao is sealed: unseal it with `OPENBAO_UNSEAL_KEY`.
 Each machine has 16 GB: the trusted CI runner alone asks for 7 GiB, so a
 smaller node cannot hold it.
 
-CI's image builds and the agent servers run at Hetzner, behind firewalls
-that admit only the addresses in ConfigMap `factory/cluster-facts`. On this
-base that is the address the home connection leaves through, which
-`scripts/factory-on local` measures and writes (it never enters the
-repository). When the home address changes while the factory runs (a
-reconnect), every pull request that changes a Dockerfile fails `pr /
-image-build` with "buildkitd did not answer within 4 minutes", and an
-agent server refuses the gateway's SSH, until
-`scripts/cluster-facts local` writes the new address and restarts factoryd
-and the gateway.
+The agent servers run at Hetzner, behind firewalls that admit only the
+addresses in ConfigMap `factory/cluster-facts`. On this base that is the
+address the home connection leaves through, which `scripts/factory-on
+local` measures and writes (it never enters the repository). When the
+home address changes while the factory runs (a reconnect), an agent server
+refuses the gateway's SSH until `scripts/cluster-facts local` writes the
+new address and restarts factoryd and the gateway.
 
-The build machines also fetch buildkit and every base image from the
-store at `git.aisoftwarefactory.world`. Public DNS names the Hetzner base
-there, and this base serves nothing to the internet, so on this base `pr /
-image-build` still fails with that message even with the right address: the
-build machine's firewall lets the CI pod in (the error reads "connection
-refused", not "i/o timeout"), but buildkitd never installs.
+This base has no build machines: `cluster-facts` says `build_machines:
+none`. A rented build machine would fetch buildkit and every base image
+from the store at `git.aisoftwarefactory.world`, which this base does not
+serve to the internet. factoryd rents none, and a pull request's `pr /
+image-build` ends green with the line "No image built: this base has no
+build machines." Main's image jobs build every image on the trusted runner
+after the merge, and a failed build there stops the deploy. A project
+seeded from the template `ts-go` builds its image only on a build machine,
+so on this base its image jobs fail at once with a line that says so.
