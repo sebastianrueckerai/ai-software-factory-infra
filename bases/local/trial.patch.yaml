@@ -1,6 +1,7 @@
 # The trial's one 12 GiB node holds the factory and one coding session (a
 # 4 GiB request): it keeps 1536Mi, not the live nodes' 2560Mi, for
-# containerd, the kubelet and apid. trial3's three 3 GiB nodes keep as much.
+# containerd, the kubelet and apid. trial3's three 4 GiB nodes keep as much:
+# 3 GiB leaves too little for the control plane's own pods beside Cilium.
 apiVersion: v1alpha1
 kind: KubeletConfig
 config:

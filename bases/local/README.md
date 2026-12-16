@@ -11,7 +11,7 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   three nodes of 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
   node of 12 GB and 6 cores beside it (container `factory-trial` capped at
   13 GB, state in `~/factory-trial`, each port 10000 higher), or `trial3`,
-  three nodes of 3 GB with the node layer only, to rehearse what only
+  three nodes of 4 GB with the node layer only, to rehearse what only
   several nodes do (each port 15000 higher). Every port is bound on
   127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
@@ -90,7 +90,21 @@ Rehearse on the trial first, then on `trial3` for what several nodes do:
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
-TIMINGS
+On the trial, 2026-12-16 (17 GiB of state, on ext4, so a plain sparse
+copy): `up` 12 minutes, `card` 3. `round v1.14.8 v1.37.4` took 14
+minutes: `save` 4.5 (stop 45 s, copy 1 minute, start until healthy 3),
+the Talos upgrade 4, the Kubernetes upgrade 3.5, `check` 10 s, `card` 2.
+`restore` took 4.5 (stop 40 s, copy back 25 s, start until healthy 3.5);
+then the trial ran v1.14.1 and v1.37.0 again, and a card merged.
+FAILURE_PATH
+
+What the trial does not prove: the drain by eviction, the order of
+several nodes and the etcd rejoin run on `trial3` only, which has no
+factory parts, so no disruption budget of the factory holds a drain
+there; the live seed file's key is read, never used. A restore rewinds
+everything the instance holds, but not what it wrote outside itself in
+between: the database's write-ahead log in the bucket, the push mirrors,
+the issues on GitHub. Run the round while no card runs.
 
 ## The trial's factory
 

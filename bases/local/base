@@ -24,7 +24,7 @@ name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget o
 case $name in
   local) COUNT=3 MEM=16384 CPUS=8 OFFSET=0 RUN="--restart unless-stopped" ;;
   trial) COUNT=1 MEM=12288 CPUS=6 OFFSET=10000 RUN="--memory 13g" ;;
-  trial3) COUNT=3 MEM=3072 CPUS=2 OFFSET=15000 RUN="--memory 10g" ;;
+  trial3) COUNT=3 MEM=4096 CPUS=2 OFFSET=15000 RUN="--memory 13g" ;;
   *) echo "no instance $name: local, trial or trial3" >&2; exit 1 ;;
 esac
 box=factory-$name
@@ -137,6 +137,15 @@ wake() {
 # the reboot path's stop, as scripts/factory-off stops the live base: every
 # node powers down by ACPI, Talos stops its pods and etcd, the container
 # exits 0; past docker's 300 seconds it kills them and exits 137
+# the host reaches the Kubernetes API through sf-0 alone, so it is away
+# while sf-0 reboots
+api_up() {
+  tries=0
+  until kubectl get --raw /readyz >/dev/null 2>&1; do
+    tries=$((tries + 1)); [ "$tries" -lt 180 ] || { echo "the Kubernetes API of $name is not back within 15 minutes" >&2; exit 1; }
+    sleep 5
+  done
+}
 stop() {
   say "stop $box: the nodes power down"
   docker stop "$box" >/dev/null
@@ -144,11 +153,7 @@ stop() {
 start() {
   say "start $box"
   docker start "$box" >/dev/null
-  tries=0
-  until kubectl get --raw /readyz >/dev/null 2>&1; do
-    tries=$((tries + 1)); [ "$tries" -lt 180 ] || { echo "the Kubernetes API of $name is not back within 15 minutes" >&2; exit 1; }
-    sleep 5
-  done
+  api_up
   t 0 health --wait-timeout 15m --control-plane-nodes "$all" >/dev/null
   wake
   check
@@ -259,6 +264,7 @@ upgrade)
     kubectl drain "sf-$i" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
       --pod-selector 'app.kubernetes.io/name!=openbao'
     t "$i" upgrade --image "factory.talos.dev/installer/$schematic:$talos" --drain=false --progress plain
+    api_up
     kubectl uncordon "sf-$i"
     # every etcd member back and agreeing, every node Ready
     step="health after sf-$i"
