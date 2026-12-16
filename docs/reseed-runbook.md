@@ -33,8 +33,6 @@ done
 
 ```sh
 cd .. && tofu apply -auto-approve    # network, firewall, 3 servers (~4 min)
-tofu output node_public_ips
-# edit k8s/platform/cluster-facts/configmap.yaml ONLY if the set changed; commit then
 # BEFORE the CNPG step: check cluster.yaml's recovery pair (origin = generation
 # of the newest completed base backup in the bucket, archive = next sibling).
 # The close's edit is easy to miss; verify with:
@@ -162,6 +160,10 @@ kubectl -n platform wait --for=condition=Available deployment/cert-manager-webho
 kubectl create -f /tmp/<restore-dir>/edge-tls-*.yaml   # create, never apply (README step 3)
 set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a
 bash scripts/seed-secrets.sh     # pass 1: cnpg-s3-creds must exist before cluster recovery
+# ConfigMap factory/cluster-facts: the nodes' public addresses, the only
+# sources the CI build servers' and agent servers' firewalls admit (stale:
+# every PR image build times out). On the local base: scripts/cluster-facts local
+scripts/cluster-facts hetzner
 ```
 
 Seed pass 1 ends with `platform: 15 secrets / forgejo: 8 / factory: 12`; the

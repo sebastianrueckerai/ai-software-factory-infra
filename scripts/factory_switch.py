@@ -2,7 +2,7 @@
 # scripts/factory-on share. The Hetzner token comes from terraform.tfvars,
 # the OpenBao key from ~/repos/ai-software-factory/.env.seed; neither is
 # ever printed.
-import json, re, subprocess, sys, time, urllib.error, urllib.request
+import ipaddress, json, re, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 API = 'https://api.hetzner.cloud/v1'
@@ -115,3 +115,43 @@ def release_base(base):
     r = s3('cp', BASE_MARKER, '-')
     if r.returncode == 0 and r.stdout.split()[:1] == [base]:
         s3('cp', '-', BASE_MARKER, input=f'{base} off\n')
+
+
+def write_cluster_facts(base):
+    # ConfigMap factory/cluster-facts, key node_public_ips: the sources the
+    # firewalls of the CI build servers and the agent servers admit, and the
+    # addresses the cloud collectors refuse to touch. They are the cluster
+    # project's reserved node addresses (on the local base they guard the
+    # switched-off Hetzner base), and on the local base also the address the
+    # home connection leaves through, as Cloudflare sees it over IPv4.
+    # factoryd and the gateway read it at start: a change restarts both.
+    ips = sorted(p['ip'] for p in api('GET', '/primary_ips')['primary_ips']
+                 if p['type'] == 'ipv4' and p['name'] in NODES)
+    if base == 'local':
+        with urllib.request.urlopen('https://1.1.1.1/cdn-cgi/trace', timeout=15) as r:
+            trace = dict(l.split('=', 1) for l in r.read().decode().splitlines() if '=' in l)
+        home = ipaddress.ip_address(trace.get('ip', ''))
+        if home.version != 4 or not home.is_global:
+            sys.exit('cluster-facts: the measured address is no public IPv4')
+        ips.append(str(home))
+    if not ips:
+        sys.exit('cluster-facts: no address to write')
+    value = ','.join(ips)
+    old = subprocess.run(['kubectl', '-n', 'factory', 'get', 'configmap', 'cluster-facts',
+                          '-o', 'jsonpath={.data.node_public_ips}'], capture_output=True, text=True)
+    if old.returncode != 0 and 'NotFound' not in old.stderr:
+        sys.exit(f'cluster-facts: cannot read the ConfigMap: {old.stderr.strip()[:300]}')
+    if old.returncode == 0 and old.stdout == value:
+        print('cluster-facts: unchanged', flush=True)
+        return
+    run(['kubectl', 'apply', '--server-side', '--force-conflicts', '--field-manager=cluster-facts', '-f', '-'],
+        input=json.dumps({'apiVersion': 'v1', 'kind': 'ConfigMap',
+                          'metadata': {'name': 'cluster-facts', 'namespace': 'factory'},
+                          'data': {'node_public_ips': value}}))
+    print(f'cluster-facts: {len(ips)} addresses written', flush=True)
+    if old.returncode == 0:
+        deploys = ['deployment/factoryd', 'deployment/factory-gateway']
+        run(['kubectl', '-n', 'factory', 'rollout', 'restart', *deploys])
+        for d in deploys:
+            run(['kubectl', '-n', 'factory', 'rollout', 'status', d, '--timeout=10m'])
+        print('cluster-facts: factoryd and the gateway restarted', flush=True)

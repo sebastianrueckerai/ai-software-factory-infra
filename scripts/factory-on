@@ -6,15 +6,18 @@
 # nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
 # with the seed env's key, waits for Forgejo and restarts every pod whose
 # image pull backed off while Forgejo's registry was down, then resumes the
-# CronJobs factory-off held. tofu state is stale after this: the next
-# tofu apply is only ever part of a full re-seed (README "Rebuild"), never
-# of a switch-on. On the local base (bases/local) it starts the machines'
-# container instead; their disks kept everything. Run from the repo:
+# CronJobs factory-off held, and writes the base's addresses into
+# cluster-facts (scripts/cluster-facts). tofu state is stale after this:
+# the next tofu apply is only ever part of a full re-seed (README
+# "Rebuild"), never of a switch-on. On the local base (bases/local) it
+# starts the machines' container instead; their disks kept everything. Run
+# from the repo:
 # scripts/factory-on [hetzner|local]
 import json, os, subprocess, sys, time
 from pathlib import Path
 
-from factory_switch import NODES, PREFIX, SUSPENDED, api, claim_base, run, unseal_openbao, wait_action
+from factory_switch import (NODES, PREFIX, SUSPENDED, api, claim_base, run, unseal_openbao, wait_action,
+                            write_cluster_facts)
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'hetzner'
 if BASE not in ('hetzner', 'local'):
@@ -127,4 +130,5 @@ for cj in json.loads(run(['kubectl', 'get', 'cronjob', '-A', '-o', 'json']))['it
 run(['flux', 'reconcile', 'source', 'helm', 'upstream', '-n', 'flux-system'])
 run(['flux', 'reconcile', 'kustomization', 'platform', '--timeout=15m'])
 run(['flux', 'reconcile', 'kustomization', 'factory', '--timeout=10m'])
+write_cluster_facts(BASE)
 print('on')
