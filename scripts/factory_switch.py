@@ -150,8 +150,10 @@ def write_cluster_facts(base):
                           'data': {'node_public_ips': value}}))
     print(f'cluster-facts: {len(ips)} addresses written', flush=True)
     if old.returncode == 0:
-        deploys = ['deployment/factoryd', 'deployment/factory-gateway']
-        run(['kubectl', '-n', 'factory', 'rollout', 'restart', *deploys])
-        for d in deploys:
-            run(['kubectl', '-n', 'factory', 'rollout', 'status', d, '--timeout=10m'])
+        # new pods, not a rollout restart: Flux reverts the restart's
+        # template annotation and rolls the deployment a second time
+        for app in ('factoryd', 'factory-gateway'):
+            run(['kubectl', '-n', 'factory', 'delete', 'pod', '-l', f'app={app}', '--wait=true'])
+            run(['kubectl', '-n', 'factory', 'wait', '--for=condition=Ready', 'pod', '-l', f'app={app}',
+                 '--timeout=10m'])
         print('cluster-facts: factoryd and the gateway restarted', flush=True)
