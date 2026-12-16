@@ -885,6 +885,10 @@
           "after": {
             "type": "string",
             "description": "After is what a human does once the part's move merged, in words for the card."
+          },
+          "needs": {
+            "type": "string",
+            "description": "Needs names an earlier part of the project that moves first: while it is behind the lists, this part waits."
           }
         },
         "description": "Part is a group of files of the project's repository that moves as one pull request.",
