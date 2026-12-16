@@ -8,9 +8,9 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
 - `base NAME up|check|upgrade|down` builds, checks, upgrades and removes
   one instance: `local`, the live base (container `factory-local`, state
   in `~/factory-local`, three nodes of 16 GB, ports 6443, 80, 443 and
-  50000-50002), or `trial`, one node of 6 GB beside it (container
-  `factory-trial`, state in `~/factory-trial`, each port 10000 higher).
-  Every port is bound on 127.0.0.1 only.
+  50000-50002), or `trial`, one node of 12 GB and 6 cores beside it
+  (container `factory-trial` capped at 13 GB, state in `~/factory-trial`,
+  each port 10000 higher). Every port is bound on 127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
   10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10.
@@ -18,6 +18,8 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
 - `shell` runs a command in the base's network, where the factory's names
   resolve to it: the runbook's commands that reach Forgejo run there.
+- `factory.sh` builds the factory's parts on the trial and runs its card
+  (below); `trial.patch.yaml` and `demo/` belong to it.
 
 `base NAME up` builds the node layer from nothing at the pins of
 `upstream-images.txt`: the node image of the Talos installer's schematic,
@@ -45,8 +47,61 @@ the gVisor extension: v1.14.1 to v1.14.8 on the trial, 2026-12-16.
 Rehearse on the trial first:
 
     bases/local/base trial up
+    bases/local/base trial card
     bases/local/base trial upgrade v1.14.8 v1.37.4
+    bases/local/base trial card
     bases/local/base trial down   # container, disks, state; refuses local
+
+## The trial's factory
+
+On the trial, `up` goes on past the node layer and builds the smallest
+factory a card needs from issue to merge: Postgres, Forgejo, OpenBao,
+Temporal, LiteLLM with the fake provider, the gateway and factoryd, one
+small copy of each. Flux reads `clusters/trial`: `clusters/sf` with its
+paths moved, and `clusters/trial/platform`, which is `k8s/platform` with
+patches that say what differs. It leaves out telemetry, the backups, the
+push mirrors, Athens, the build cache and the trusted runner; Postgres
+starts empty (`initdb`) and archives nowhere, Forgejo keeps its data on
+the node, factoryd's session records go to an S3 server of the trial's
+own (`clusters/trial/platform/s3.yaml`), the certificates come from the
+trial's CA, which the node trusts, and the memory requests sit at the
+measured working sets. The live cluster's Flux reads `clusters/sf` and
+`k8s/platform`, which reference nothing of `clusters/trial`.
+
+`factory.sh factory` does the steps a rebuild does by hand, inside the
+trial's network:
+
+1. renders `clusters/trial` and the live factory's code at the commit
+   the live Flux applies, and refuses a rendering that names a live
+   bucket, the database archive, the GitHub mirror or the live object
+   storage;
+2. writes `~/factory-trial/tools.env` and `seed.env`: a dummy for every
+   provider, Hetzner and Cloudflare key, fresh passwords, a throwaway S3
+   key pair, no GitHub token; `scripts/seed-secrets.sh` reads them;
+3. applies the namespaces, the priority classes, local-path, the CNPG
+   operator and CoreDNS, then the Postgres cluster and its databases;
+4. installs Forgejo and cert-manager from the charts their HelmReleases
+   name, pushes the live factory's code commit and this tree (with
+   `demo/` added as the project `demo`) into org `sf`, and makes the
+   accounts and tokens a restore would bring;
+5. seeds the trial's store: every image the renderings name by digest
+   and every chart, copied from the live store with its read login
+   `factory/forgejo-registry-read`, read once and deleted after the copy.
+   The node resolves the store's name to itself, so it pulls nothing from
+   the live side;
+6. points Flux at `clusters/trial`, initialises and unseals OpenBao (key
+   and root token in `seed.env`), and waits until every Kustomization is
+   ready.
+
+`base trial check` adds every part's health and the refusal above, run
+again on what is running. `base trial card` files one issue in `demo/demo`
+as `sebastian`, labelled `agent`, with a reproduction; the fake provider
+writes the change, the review's canned answer finds it a strict
+improvement, the demo template's one check runs on a `pr-untrusted` runner
+pod, and the project's rule `auto` merges it. It prints the card's path:
+the track, the sandbox pod and its RuntimeClass, the checks, the merge
+commit, and the node's peak memory. After `upgrade`, `wake` unseals
+OpenBao and waits for every part.
 
 Start and stop the live base with `scripts/factory-on local` and
 `scripts/factory-off local`; `docker stop factory-local` powers the

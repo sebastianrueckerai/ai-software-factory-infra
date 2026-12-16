@@ -1,0 +1,8 @@
+on:
+  push:
+    branches: [main]
+jobs:
+  checks:
+    runs-on: pr-untrusted
+    steps:
+      - run: echo the demo has nothing to check

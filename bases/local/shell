@@ -15,7 +15,7 @@ exec docker run --rm -i $tty --network "container:factory-$name" \
   -e KUBECONFIG="$HOME/factory-$name/kubeconfig.inside" -e TALOSCONFIG="$HOME/factory-$name/talos/talosconfig" \
   -e PATH="$HOME/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   -v "$HOME:$HOME" -v /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro -v /usr/bin/helm:/usr/local/bin/helm:ro \
-  -v /usr/local/go:/usr/local/go:ro \
+  -v /usr/local/go:/usr/local/go:ro -v /etc/localtime:/etc/localtime:ro \
   -v /var/run/docker.sock:/var/run/docker.sock -v /usr/bin/docker:/usr/local/bin/docker:ro \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
   factory-local-tools:1 "${@:-bash}"

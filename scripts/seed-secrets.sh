@@ -17,7 +17,7 @@ for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD; do
   fi
 done
 unset v
-kubectl apply -f ~/repos/ai-software-factory-infra/k8s/platform/namespaces.yaml >/dev/null
+kubectl apply -f "$(dirname "$0")/../k8s/platform/namespaces.yaml" >/dev/null
 k() { # -n <namespace> create secret <type> <name> ...
   if kubectl -n "$2" get secret "$6" >/dev/null 2>&1; then
     echo "$2/$6: exists"
@@ -37,11 +37,16 @@ k -n $P create secret generic cnpg-s3-creds --from-literal=ACCESS_KEY_ID="$HETZN
 # Athens's key belongs to a second Hetzner project that holds no bucket, so
 # the cache bucket's policy is all it reaches. The bucket's own project
 # sets the policy, which also shuts every other key out of the objects.
-k -n $P create secret generic athens-s3-creds --from-literal=ACCESS_KEY_ID="$ATHENS_S3_ACCESS_KEY_ID" --from-literal=ACCESS_SECRET_KEY="$ATHENS_S3_SECRET_ACCESS_KEY"
-AWS_ACCESS_KEY_ID=$HETZNER_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$HETZNER_S3_SECRET_ACCESS_KEY \
-  aws --endpoint-url https://fsn1.your-objectstorage.com --region fsn1 s3api put-bucket-policy --bucket aisoftwarefactory-gomod \
-  --policy "$(envsubst '$ATHENS_S3_PROJECT_ID $ATHENS_S3_ACCESS_KEY_ID' <"$(dirname "$0")/../k8s/platform/athens/bucket-policy.json")" >/dev/null
-echo "aisoftwarefactory-gomod: bucket policy set"
+# A base without Athens (the trial) has no Athens key and sets no policy.
+if [ -n "${ATHENS_S3_PROJECT_ID:-}" ]; then
+  k -n $P create secret generic athens-s3-creds --from-literal=ACCESS_KEY_ID="$ATHENS_S3_ACCESS_KEY_ID" --from-literal=ACCESS_SECRET_KEY="$ATHENS_S3_SECRET_ACCESS_KEY"
+  AWS_ACCESS_KEY_ID=$HETZNER_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$HETZNER_S3_SECRET_ACCESS_KEY \
+    aws --endpoint-url https://fsn1.your-objectstorage.com --region fsn1 s3api put-bucket-policy --bucket aisoftwarefactory-gomod \
+    --policy "$(envsubst '$ATHENS_S3_PROJECT_ID $ATHENS_S3_ACCESS_KEY_ID' <"$(dirname "$0")/../k8s/platform/athens/bucket-policy.json")" >/dev/null
+  echo "aisoftwarefactory-gomod: bucket policy set"
+else
+  echo "athens: skipped, no ATHENS_S3_PROJECT_ID"
+fi
 k -n $P create secret generic litellm-master-key --from-literal=masterkey="$LITELLM_MASTER_KEY"
 k -n $P create secret generic litellm-qwen --from-literal=ALIBABA_CLOUD_KEY="$ALIBABA_CLOUD_KEY"
 # The GLM Coding Plan trial (roadmap 207): the subscription key. A dedicated
