@@ -5,12 +5,15 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|down` builds, checks, upgrades and removes
-  one instance: `local`, the live base (container `factory-local`, state
-  in `~/factory-local`, three nodes of 16 GB, ports 6443, 80, 443 and
-  50000-50002), or `trial`, one node of 12 GB and 6 cores beside it
-  (container `factory-trial` capped at 13 GB, state in `~/factory-trial`,
-  each port 10000 higher). Every port is bound on 127.0.0.1 only.
+- `base NAME up|check|upgrade|save|restore|round|forget|down` builds,
+  checks, upgrades, saves, puts back and removes one instance: `local`,
+  the live base (container `factory-local`, state in `~/factory-local`,
+  three nodes of 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
+  node of 12 GB and 6 cores beside it (container `factory-trial` capped at
+  13 GB, state in `~/factory-trial`, each port 10000 higher), or `trial3`,
+  three nodes of 3 GB with the node layer only, to rehearse what only
+  several nodes do (each port 15000 higher). Every port is bound on
+  127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
   10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10.
@@ -33,24 +36,61 @@ layer, the live base is re-seeded by `docs/reseed-runbook.md` from section 3.
 
 `base NAME check` waits for every node Ready and Cilium healthy, starts a
 pod of RuntimeClass `gvisor` on each node and reads gVisor's banner from
-its `dmesg`, and prints the Talos, extension, Kubernetes, Cilium and Flux
-versions that run.
+its `dmesg`, prints the Talos, extension, Kubernetes, Cilium and Flux
+versions that run, and where Flux has Kustomizations, asks each for a
+reconcile and waits until that reconcile is done and Ready (a Ready from
+before a stop proves nothing).
 
 `base NAME upgrade TALOS K8S` upgrades in place, node by node: it confirms
 the node runs the schematic of `upstream-images.txt`, drains it, runs
 `talosctl upgrade` with that schematic's installer at TALOS (never the
-default installer, which lacks gVisor), and waits for health and the
-check; then `talosctl upgrade-k8s` to K8S if the cluster runs another
-version, then Cilium if `upstream-images.txt` pins another one. It stops
-at the first failure and names the step. The same-schematic upgrade keeps
-the gVisor extension: v1.14.1 to v1.14.8 on the trial, 2026-12-16.
-Rehearse on the trial first:
+default installer, which lacks gVisor), waits for `talosctl health` (every
+etcd member back and agreeing, every node Ready), unseals OpenBao and runs
+the check before the next node; then `talosctl upgrade-k8s` to K8S if the
+cluster runs another version, then Cilium if `upstream-images.txt` pins
+another one. It stops at the first failure and names the step. With
+several nodes the drain evicts, so the disruption budgets hold: CNPG
+switches its primary away from the cordoned node first. A lone node has
+nowhere to move a pod to, so there the drain deletes. Either way the drain
+leaves OpenBao's server alone: its budget never lets it go, and its volume
+ties it to the node, so it stops with the reboot. OpenBao seals itself on
+every start; one step unseals it on both instances, with the key of the
+live seed file `~/repos/ai-software-factory/.env.seed` or the trial's
+`seed.env`. The same-schematic upgrade keeps the gVisor extension: v1.14.1
+to v1.14.8 on the trial, 2026-12-16.
+
+## The round
+
+`base NAME round TALOS K8S` is the whole update of one instance, the one
+command a local agent runs: `save`, `upgrade TALOS K8S`, `check`, and on
+the trial `card`. When a step after `save` fails, it runs `restore` and
+`check` and exits non-zero with one line that names the step and says the
+instance is back at the saved state. On success it prints the versions
+before and after and keeps the saved copy until the next `save`.
+
+- `save` refuses unless the disk has twice the state's size free. It
+  stops the instance the way a reboot of the machine and
+  `scripts/factory-off` do, `docker stop`: every node powers down by ACPI,
+  Talos stops its pods and etcd. A container that does not exit 0 within
+  300 seconds was killed, and nothing is saved. Then it copies the whole
+  state directory to `~/factory-NAME.saved` with sparse files kept (a
+  temporary name first, so a second `save` replaces the first only once
+  complete), starts the instance and waits until it is healthy: `talosctl
+  health`, OpenBao unsealed, the check.
+- `restore` stops the instance, puts the saved state in place of the
+  current one, starts it and waits the same way. The saved copy stays.
+- `forget` removes the saved copy; `down` removes it with the instance.
+
+Rehearse on the trial first, then on `trial3` for what several nodes do:
 
     bases/local/base trial up
-    bases/local/base trial card
-    bases/local/base trial upgrade v1.14.8 v1.37.4
-    bases/local/base trial card
-    bases/local/base trial down   # container, disks, state; refuses local
+    bases/local/base trial round v1.14.8 v1.37.4
+    bases/local/base trial down   # container, disks, state, saved copy; refuses local
+    bases/local/base trial3 up
+    bases/local/base trial3 round v1.14.8 v1.37.4
+    bases/local/base trial3 down
+
+TIMINGS
 
 ## The trial's factory
 
@@ -89,9 +129,9 @@ trial's network:
    `factory/forgejo-registry-read`, read once and deleted after the copy.
    The node resolves the store's name to itself, so it pulls nothing from
    the live side;
-6. points Flux at `clusters/trial`, initialises and unseals OpenBao (key
-   and root token in `seed.env`), and waits until every Kustomization is
-   ready.
+6. points Flux at `clusters/trial` and initialises and unseals OpenBao
+   (key and root token in `seed.env`); `base` then waits until every
+   Kustomization is ready.
 
 `base trial check` adds every part's health and the refusal above, run
 again on what is running. `base trial card` files one issue in `demo/demo`
@@ -100,14 +140,12 @@ writes the change, the review's canned answer finds it a strict
 improvement, the demo template's one check runs on a `pr-untrusted` runner
 pod, and the project's rule `auto` merges it. It prints the card's path:
 the track, the sandbox pod and its RuntimeClass, the checks, the merge
-commit, and the node's peak memory. After `upgrade`, `wake` unseals
-OpenBao and waits for every part.
+commit, and the node's peak memory.
 
 Start and stop the live base with `scripts/factory-on local` and
 `scripts/factory-off local`; `docker stop factory-local` powers the
-machines down cleanly.
-
-After a start, OpenBao is sealed: unseal it with `OPENBAO_UNSEAL_KEY`.
+machines down cleanly. After a start, OpenBao is sealed: `factory-on`
+unseals it.
 
 Each machine has 16 GB: the trusted CI runner alone asks for 7 GiB, so a
 smaller node cannot hold it.
