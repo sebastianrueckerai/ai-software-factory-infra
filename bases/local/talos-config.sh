@@ -10,10 +10,13 @@ talos=$here/../../talos
 out=${STATE:?}/talos
 k8s=$(sed -n 's|^registry.k8s.io/kube-apiserver:\(v[^@]*\)@.*|\1|p' "$here/../../upstream-images.txt")
 sed "s|HOME_CIDR|10.0.1.1/32|" "$talos/patches.yaml" > "$out/patches.local.yaml"
+# the trial's own sizes, and its CA
+[ "${NAME:?}" != trial ] || set -- --config-patch-control-plane "@$here/trial.patch.yaml"
+[ ! -f "$out/ca.patch.yaml" ] || set -- "$@" --config-patch-control-plane "@$out/ca.patch.yaml"
 talosctl gen config sf https://10.0.1.10:6443 --kubernetes-version "$k8s" \
   --with-secrets "$out/secrets.yaml" --with-docs=false --with-examples=false --additional-sans 127.0.0.1 \
   --config-patch-control-plane @"$out/patches.local.yaml" \
-  --config-patch-control-plane @"$here/local.patch.yaml" \
+  --config-patch-control-plane @"$here/local.patch.yaml" "$@" \
   --output-dir "$out" --force
 for i in $(seq 0 $((${COUNT:?} - 1))); do
   talosctl machineconfig patch "$out/controlplane.yaml" --patch @"$talos/node-$i.yaml" -o "$out/controlplane-$i.yaml"

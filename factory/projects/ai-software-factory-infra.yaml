@@ -134,7 +134,7 @@ parts:
     notes: https://github.com/kubernetes-sigs/gateway-api/releases
   - name: local-base
     lane: hand
-    paths: [bases/local]
+    paths: [bases/local, clusters/trial]
     notes: https://hub.docker.com/_/debian
 routines:
   - name: long-waits

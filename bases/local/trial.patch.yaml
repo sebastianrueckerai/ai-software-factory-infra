@@ -1,0 +1,8 @@
+# The trial's one 12 GiB node holds the factory and one coding session (a
+# 4 GiB request): it keeps 1536Mi, not the live nodes' 2560Mi, for
+# containerd, the kubelet and apid.
+apiVersion: v1alpha1
+kind: KubeletConfig
+config:
+  systemReserved:
+    memory: 1536Mi

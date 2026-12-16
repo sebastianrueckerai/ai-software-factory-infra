@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# The trial's demo project (bases/local/README.md): one card from a filed
+# issue to a merged pull request, with no human. bases/local/base trial
+# factory adds it to the trial's copy of this repository's factory/ only.
+# Its model calls go to the fake provider; its template's check passes.
+repository: demo/demo
+objects: factory
+merge_rule: auto
+autonomy: autonomous
+agents: coder
+template: demo
+process: spec
+model_alias_target: scripted
+work_in_progress: 1
+time: {check_in: 0s}
+waits: {queued: 10m}
+budget: {month_eur: 5}
+ci:
+  jobs:
+    check: {memory: 256Mi, cpu: 250m}

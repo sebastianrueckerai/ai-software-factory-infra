@@ -1,0 +1,6 @@
+on: pull_request
+jobs:
+  check:
+    runs-on: pr-untrusted
+    steps:
+      - run: echo the demo has nothing to check
