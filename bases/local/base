@@ -91,6 +91,13 @@ EOF
   echo "kube-apiserver: $(kubectl version -o json | jq -r .serverVersion.gitVersion)"
   echo "cilium: $(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}')"
   kubectl -n flux-system get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' 2>/dev/null || true
+  # after a start, a Flux part counts as healthy before its pods serve
+  say "every Deployment and StatefulSet ready"
+  kubectl wait --for=condition=Available deploy --all -A --timeout=15m >/dev/null
+  kubectl get statefulset -A -o json | jq -r '.items[] | select(.spec.replicas > 0) | "\(.metadata.namespace) \(.metadata.name) \(.spec.replicas)"' |
+    while read -r ns sts want; do
+      kubectl -n "$ns" wait "statefulset/$sts" --for=jsonpath='{.status.readyReplicas}'="$want" --timeout=15m >/dev/null
+    done
   ks=$(kubectl -n flux-system get kustomization -o name 2>/dev/null) || true
   [ -n "$ks" ] || return 0
   # a Ready kept from before a stop proves nothing: wait for a reconcile
@@ -307,8 +314,8 @@ restore)
 round)
   talos=${3:?Talos version} k8s=${4:?Kubernetes version}
   before=$(versions)
-  "$here/base" "$name" save || { echo "round: save failed, nothing was upgraded" >&2; exit 1; }
   at=$(date +%T)
+  "$here/base" "$name" save || { echo "round: save failed, nothing was upgraded" >&2; exit 1; }
   steps="upgrade check"; [ "$name" != trial ] || steps="$steps card"
   for step in $steps; do
     [ "$step" = upgrade ] && set -- upgrade "$talos" "$k8s" || set -- "$step"
