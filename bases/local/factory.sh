@@ -8,7 +8,6 @@
 #            from the live store, Flux on clusters/trial, OpenBao, Temporal,
 #            LiteLLM with the fake provider, the gateway, factoryd
 #   card     one issue in the demo project, followed to its merge
-#   wake     what a rebooted node needs: OpenBao unsealed, every part ready
 #   check    every part healthy, and nothing of the live factory named
 set -eu
 # the image's Python, which has PyYAML, before the home directory's
@@ -321,13 +320,6 @@ unseal() {
   echo "OpenBao: was sealed, unsealed with the key in seed.env"
 }
 
-ready() {
-  for k in flux-system platform factory; do
-    kubectl -n flux-system annotate kustomization "$k" reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite >/dev/null
-  done
-  kubectl -n flux-system wait --for=condition=Ready kustomization/flux-system kustomization/platform kustomization/factory --timeout="${1:-30m}"
-}
-
 case $1 in
 factory)
   say "render clusters/trial and the live factory's code; refuse the live factory's storage"
@@ -372,9 +364,6 @@ factory)
   until kubectl -n forgejo get cronjob console-oauth >/dev/null 2>&1; do sleep 5; done
   kubectl -n factory get secret console-oauth >/dev/null 2>&1 ||
     kubectl -n forgejo create job "console-oauth-trial-$(date +%s)" --from=cronjob/console-oauth >/dev/null
-  say "every part ready"
-  ready
-  dummies
   ;;
 card)
   say "the demo project, registered by factoryd"
@@ -399,7 +388,7 @@ card)
   : > "$pods"
   t0=$(date +%s)
   while :; do
-    m=$(mem); [ "$m" -le "$peak" ] || peak=$m
+    m=$(mem); [ "${m:-0}" -le "$peak" ] || peak=$m
     kubectl get pods -A -o json | jq -r '.items[] | select(.spec.runtimeClassName == "gvisor" and (.metadata.namespace | startswith("factory-agents-")))
       | "\(.metadata.namespace)/\(.metadata.name) runtimeClass \(.spec.runtimeClassName), image \(.spec.containers[0].image | split("@")[0]), \(.spec.containers[0].resources.requests.memory) requested"' |
       while read -r line; do grep -qxF "$line" "$pods" || { echo "$line" >> "$pods"; echo "sandbox pod: $line"; }; done
@@ -429,14 +418,8 @@ card)
   echo "memory:  node working set peaked at $peak MiB during the card"
   [ "$(printf "%s" "$pr" | jq -r .merged)" = true ] || die "pull request #$4 is not merged"
   ;;
-wake)
-  say "OpenBao unsealed, every part ready"
-  unseal
-  ready
-  ;;
 check)
   say "every part healthy"
-  ready 2m
   kubectl get helmrelease -A
   kubectl -n platform get cluster sf-cluster
   [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq -r .sealed)" = false ] || die "OpenBao is sealed"
