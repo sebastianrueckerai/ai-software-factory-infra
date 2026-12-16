@@ -1002,13 +1002,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `scripts/dns-address $(tofu output -raw api_endpoint_ip)` (Cloudflare's
    API, DNS only, the token `CLOUDFLARE_DNS_TOKEN` in `.env.tools`), and
    regenerate the Talos configs per `talos/README.md` with the
-   new API endpoint. Then the full `tofu apply`, and write `tofu output
-   node_public_ips` (comma-separated) into
-   `k8s/platform/cluster-facts/configmap.yaml` and commit it when the set
-   of addresses changed; the order does not matter, and the same three
-   addresses often come back under other node names (
-   the build VMs' firewall admits only these sources; a stale list makes
-   every PR image build time out). The image selector
+   new API endpoint. Then the full `tofu apply`. The image selector
    requires the `schematic` label, so only the gVisor snapshot from
    `talos/build-snapshot.sh` can boot. Wait for the nodes, `talosctl
    bootstrap`, fetch the kubeconfig (strip stale `sf*` entries first);
@@ -1051,7 +1045,13 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    adds a new secret to a running cluster; to replace a secret, delete it
    and run it again), Forgejo. Its start makes the site admin
    `factory-admin` from `forgejo-admin-secret` when the database lacks it
-   and syncs its password otherwise (see Accounts). Restore the
+   and syncs its password otherwise (see Accounts).
+   `scripts/cluster-facts hetzner` writes the nodes' public addresses
+   into ConfigMap `factory/cluster-facts`, the only sources the CI build
+   VMs' and the agent servers' firewalls admit (a stale list makes every
+   PR image build time out); `scripts/factory-on` writes it again at
+   every switch-on, and on the local base it is the address the home
+   connection leaves through (`bases/local/README.md`). Restore the
    repositories from the dump's `repos/` into `/data/git/gitea-repositories`
    (a fresh volume lacks the directory: create it first). The container
    runs as uid 1000 and has `tar`: unzip `repos/*` and `data/ssh/*`
@@ -1290,12 +1290,12 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    overwritten one; the next run finds Forgejo rejecting it and
    regenerates. `signoz-root` came with step 4's seed (`scripts/seed-secrets.sh`
    from `SIGNOZ_ADMIN_PASSWORD`), `signoz-clickhouse` with it; create them
-   now if SigNoz's HelmRelease reports one missing. Check that ConfigMap `cluster-facts`
-   (namespace `factory`, key `node_public_ips`) carries the new node
-   IPv4s from step 1; factoryd (build VM firewalls, the CI collector's
-   interlock) and the gateway (commissioned servers' firewalls, the agent
-   collector's interlock) read it only at boot, so restart both after a
-   late fix. After a `SECRET_KEY` change delete the Actions secret
+   now if SigNoz's HelmRelease reports one missing. ConfigMap `cluster-facts`
+   (namespace `factory`, key `node_public_ips`, step 4) feeds factoryd
+   (build VM firewalls, the CI collector's interlock) and the gateway
+   (commissioned servers' firewalls, the agent collector's interlock),
+   which read it only at boot; `scripts/cluster-facts` restarts both
+   when it changes the value. After a `SECRET_KEY` change delete the Actions secret
    `REGISTRY_PASSWORD` of the code repository and run
    `scripts/seed-secrets.sh`: a missing one makes it mint `factory-registry`
    anew and PUT both (infra's two are PUT on every run). Check what the database restore should have

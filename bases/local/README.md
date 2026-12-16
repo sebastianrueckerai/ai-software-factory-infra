@@ -29,3 +29,14 @@ After a start, OpenBao is sealed: unseal it with `OPENBAO_UNSEAL_KEY`.
 
 Each machine has 16 GB: the trusted CI runner alone asks for 7 GiB, so a
 smaller node cannot hold it.
+
+CI's image builds and the agent servers run at Hetzner, behind firewalls
+that admit only the addresses in ConfigMap `factory/cluster-facts`. On this
+base that is the address the home connection leaves through, which
+`scripts/factory-on local` measures and writes (it never enters the
+repository). When the home address changes while the factory runs (a
+reconnect), every pull request that changes a Dockerfile fails `pr /
+image-build` with "buildkitd did not answer within 4 minutes", and an
+agent server refuses the gateway's SSH, until
+`scripts/cluster-facts local` writes the new address and restarts factoryd
+and the gateway.
