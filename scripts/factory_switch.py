@@ -124,6 +124,9 @@ def write_cluster_facts(base):
     # project's reserved node addresses (on the local base they guard the
     # switched-off Hetzner base), and on the local base also the address the
     # home connection leaves through, as Cloudflare sees it over IPv4.
+    # Key build_machines: where pull requests' images build, hetzner or
+    # none; the local base's store is unreachable from the internet, so a
+    # rented machine could fetch nothing from it.
     # factoryd and the gateway read it at start: a change restarts both.
     ips = sorted(p['ip'] for p in api('GET', '/primary_ips')['primary_ips']
                  if p['type'] == 'ipv4' and p['name'] in NODES)
@@ -136,19 +139,20 @@ def write_cluster_facts(base):
         ips.append(str(home))
     if not ips:
         sys.exit('cluster-facts: no address to write')
-    value = ','.join(ips)
+    data = {'node_public_ips': ','.join(ips),
+            'build_machines': 'none' if base == 'local' else 'hetzner'}
     old = subprocess.run(['kubectl', '-n', 'factory', 'get', 'configmap', 'cluster-facts',
-                          '-o', 'jsonpath={.data.node_public_ips}'], capture_output=True, text=True)
+                          '-o', 'jsonpath={.data}'], capture_output=True, text=True)
     if old.returncode != 0 and 'NotFound' not in old.stderr:
         sys.exit(f'cluster-facts: cannot read the ConfigMap: {old.stderr.strip()[:300]}')
-    if old.returncode == 0 and old.stdout == value:
+    if old.returncode == 0 and json.loads(old.stdout or '{}') == data:
         print('cluster-facts: unchanged', flush=True)
         return
     run(['kubectl', 'apply', '--server-side', '--force-conflicts', '--field-manager=cluster-facts', '-f', '-'],
         input=json.dumps({'apiVersion': 'v1', 'kind': 'ConfigMap',
                           'metadata': {'name': 'cluster-facts', 'namespace': 'factory'},
-                          'data': {'node_public_ips': value}}))
-    print(f'cluster-facts: {len(ips)} addresses written', flush=True)
+                          'data': data}))
+    print(f'cluster-facts: {len(ips)} addresses and build_machines {data["build_machines"]} written', flush=True)
     if old.returncode == 0:
         # new pods, not a rollout restart: Flux reverts the restart's
         # template annotation and rolls the deployment a second time

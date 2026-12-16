@@ -1049,9 +1049,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `scripts/cluster-facts hetzner` writes the nodes' public addresses
    into ConfigMap `factory/cluster-facts`, the only sources the CI build
    VMs' and the agent servers' firewalls admit (a stale list makes every
-   PR image build time out); `scripts/factory-on` writes it again at
-   every switch-on, and on the local base it is the address the home
-   connection leaves through (`bases/local/README.md`). Restore the
+   PR image build time out), and `build_machines: hetzner`, which factoryd
+   needs to start; `scripts/factory-on` writes it again at every
+   switch-on. On the local base the address is the one the home
+   connection leaves through and `build_machines` is `none`: no PR image
+   build there (`bases/local/README.md`). Restore the
    repositories from the dump's `repos/` into `/data/git/gitea-repositories`
    (a fresh volume lacks the directory: create it first). The container
    runs as uid 1000 and has `tar`: unzip `repos/*` and `data/ssh/*`

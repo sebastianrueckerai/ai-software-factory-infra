@@ -162,7 +162,8 @@ set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/
 bash scripts/seed-secrets.sh     # pass 1: cnpg-s3-creds must exist before cluster recovery
 # ConfigMap factory/cluster-facts: the nodes' public addresses, the only
 # sources the CI build servers' and agent servers' firewalls admit (stale:
-# every PR image build times out). On the local base: scripts/cluster-facts local
+# every PR image build times out), and build_machines, without which
+# factoryd does not start. On the local base: scripts/cluster-facts local
 scripts/cluster-facts hetzner
 ```
 
