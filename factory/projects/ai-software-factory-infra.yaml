@@ -99,11 +99,13 @@ parts:
     after: Check that sf-cluster is Ready and that the instances run the new instance manager.
   - name: postgres
     lane: human
+    needs: cnpg-operator
     paths: [k8s/platform/cnpg/cluster.yaml]
     notes: https://www.postgresql.org/docs/release/
     after: CNPG restarts the three instances one by one and switches the primary. Check that sf-cluster is Ready with three instances and that Forgejo and factoryd connect again.
   - name: barman-plugin
     lane: human
+    needs: cnpg-operator
     paths: [k8s/platform/cnpg/barman]
     notes: https://github.com/cloudnative-pg/plugin-barman-cloud/releases
     after: Check that the next base backup and the WAL archive still succeed.
@@ -130,6 +132,10 @@ parts:
     lane: hand
     paths: [k8s/platform/gateway-api]
     notes: https://github.com/kubernetes-sigs/gateway-api/releases
+  - name: local-base
+    lane: hand
+    paths: [bases/local]
+    notes: https://hub.docker.com/_/debian
 routines:
   - name: long-waits
     title: Cards waiting on a human
