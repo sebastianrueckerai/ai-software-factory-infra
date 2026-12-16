@@ -138,9 +138,6 @@ wake() {
   echo "OpenBao: was sealed, unsealed"
 }
 
-# the reboot path's stop, as scripts/factory-off stops the live base: every
-# node powers down by ACPI, Talos stops its pods and etcd, the container
-# exits 0; past docker's 300 seconds it kills them and exits 137
 # the host reaches the Kubernetes API through sf-0 alone, so it is away
 # while sf-0 reboots
 api_up() {
@@ -150,6 +147,10 @@ api_up() {
     sleep 5
   done
 }
+
+# the reboot path's stop, as scripts/factory-off stops the live base: every
+# node powers down by ACPI, Talos stops its pods and etcd, the container
+# exits 0; past docker's 300 seconds it kills them and exits 137
 stop() {
   say "stop $box: the nodes power down"
   docker stop "$box" >/dev/null

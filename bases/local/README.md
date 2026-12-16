@@ -94,14 +94,14 @@ capped work (`factory-work.slice`) while it exists:
     bases/local/base trial3 down
 
 Measured on 2026-12-16. The trial (17 GiB of state on ext4, so a plain
-sparse copy): `up` 12 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
-`save` 4.5 (stop 45 s, copy 1 minute, start until healthy 3), the Talos
-upgrade 4, the Kubernetes upgrade 3.5, `check` 10 s, `card` 2. `restore`
-took 4.5 (stop 40 s, copy back 25 s, start until healthy 3.5); the trial
+sparse copy): `up` 10 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
+`save` 4 (stop 40 s, copy 20 s, start until healthy 3), the Talos
+upgrade 4, the Kubernetes upgrade 4.5, `check` and `card` 2. `restore`
+took 3.5 (stop 40 s, copy back 20 s, start until healthy 2.5); the trial
 then ran v1.14.1 and v1.37.0 again, and a card merged. `round v1.14.8
 v1.37.99` upgraded Talos, then `upgrade-k8s` refused the version; the
-round restored the trial and ended after 14 minutes with "round: upgrade
-failed; trial is back at the state saved at 18:53:06, Talos v1.14.1,
+round restored the trial and ended after 15 minutes with "round: upgrade
+failed; trial is back at the state saved at 20:44:37, Talos v1.14.1,
 Kubernetes v1.37.0, kubelets v1.37.0". `trial3`, three nodes: `round` 15
 minutes, `save` 2.5 of them, the three Talos upgrades 5.5, Kubernetes 7.
 Its drains waited on a disruption budget that allowed nothing and went
