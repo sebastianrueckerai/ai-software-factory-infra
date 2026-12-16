@@ -6,7 +6,8 @@
 #   bases/local/base NAME up                    the node layer from nothing;
 #                                               on the trial, the factory too
 #   bases/local/base NAME check                 nodes, Cilium, gVisor, versions,
-#                                               Flux's parts; on the trial, every part
+#                                               workloads, Flux's parts; on the
+#                                               trial, every part
 #   bases/local/base NAME upgrade TALOS K8S     in place, node by node
 #   bases/local/base NAME save                  stops it, copies its state to
 #                                               ~/factory-NAME.saved, starts it
@@ -92,12 +93,15 @@ EOF
   echo "cilium: $(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}')"
   kubectl -n flux-system get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' 2>/dev/null || true
   # after a start, a Flux part counts as healthy before its pods serve
-  say "every Deployment and StatefulSet ready"
+  say "every Deployment, StatefulSet and CNPG cluster ready"
   kubectl wait --for=condition=Available deploy --all -A --timeout=15m >/dev/null
   kubectl get statefulset -A -o json | jq -r '.items[] | select(.spec.replicas > 0) | "\(.metadata.namespace) \(.metadata.name) \(.spec.replicas)"' |
     while read -r ns sts want; do
       kubectl -n "$ns" wait "statefulset/$sts" --for=jsonpath='{.status.readyReplicas}'="$want" --timeout=15m >/dev/null
     done
+  # CNPG's instances are pods of its operator, not of a StatefulSet
+  ! kubectl get crd clusters.postgresql.cnpg.io >/dev/null 2>&1 ||
+    kubectl wait --for=condition=Ready clusters.postgresql.cnpg.io --all -A --timeout=15m >/dev/null
   ks=$(kubectl -n flux-system get kustomization -o name 2>/dev/null) || true
   [ -n "$ks" ] || return 0
   # a Ready kept from before a stop proves nothing: wait for a reconcile

@@ -37,9 +37,10 @@ layer, the live base is re-seeded by `docs/reseed-runbook.md` from section 3.
 `base NAME check` waits for every node Ready and Cilium healthy, starts a
 pod of RuntimeClass `gvisor` on each node and reads gVisor's banner from
 its `dmesg`, prints the Talos, extension, Kubernetes, Cilium and Flux
-versions that run, and where Flux has Kustomizations, asks each for a
-reconcile and waits until that reconcile is done and Ready (a Ready from
-before a stop proves nothing).
+versions that run, waits until every Deployment, StatefulSet and CNPG
+cluster serves, and where Flux has Kustomizations, asks each for a reconcile and waits
+until that reconcile is done and Ready (a Ready from before a stop
+proves nothing).
 
 `base NAME upgrade TALOS K8S` upgrades in place, node by node: it confirms
 the node runs the schematic of `upstream-images.txt`, drains it, runs
@@ -81,7 +82,9 @@ before and after and keeps the saved copy until the next `save`.
   current one, starts it and waits the same way. The saved copy stays.
 - `forget` removes the saved copy; `down` removes it with the instance.
 
-Rehearse on the trial first, then on `trial3` for what several nodes do:
+Rehearse on the trial first, then on `trial3` for what several nodes do;
+one rehearsal at a time, each takes its memory out of the machine's
+capped work (`factory-work.slice`) while it exists:
 
     bases/local/base trial up
     bases/local/base trial round v1.14.8 v1.37.4
@@ -90,21 +93,36 @@ Rehearse on the trial first, then on `trial3` for what several nodes do:
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
-On the trial, 2026-12-16 (17 GiB of state, on ext4, so a plain sparse
-copy): `up` 12 minutes, `card` 3. `round v1.14.8 v1.37.4` took 14
-minutes: `save` 4.5 (stop 45 s, copy 1 minute, start until healthy 3),
-the Talos upgrade 4, the Kubernetes upgrade 3.5, `check` 10 s, `card` 2.
-`restore` took 4.5 (stop 40 s, copy back 25 s, start until healthy 3.5);
-then the trial ran v1.14.1 and v1.37.0 again, and a card merged.
-FAILURE_PATH
+Measured on 2026-12-16. The trial (17 GiB of state on ext4, so a plain
+sparse copy): `up` 12 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
+`save` 4.5 (stop 45 s, copy 1 minute, start until healthy 3), the Talos
+upgrade 4, the Kubernetes upgrade 3.5, `check` 10 s, `card` 2. `restore`
+took 4.5 (stop 40 s, copy back 25 s, start until healthy 3.5); the trial
+then ran v1.14.1 and v1.37.0 again, and a card merged. `round v1.14.8
+v1.37.99` upgraded Talos, then `upgrade-k8s` refused the version; the
+round restored the trial and ended after 14 minutes with "round: upgrade
+failed; trial is back at the state saved at 18:53:06, Talos v1.14.1,
+Kubernetes v1.37.0, kubelets v1.37.0". `trial3`, three nodes: `round` 15
+minutes, `save` 2.5 of them, the three Talos upgrades 5.5, Kubernetes 7.
+Its drains waited on a disruption budget that allowed nothing and went
+on once it allowed one pod, and `talosctl health` saw all three etcd
+members after each node.
 
-What the trial does not prove: the drain by eviction, the order of
-several nodes and the etcd rejoin run on `trial3` only, which has no
-factory parts, so no disruption budget of the factory holds a drain
-there; the live seed file's key is read, never used. A restore rewinds
-everything the instance holds, but not what it wrote outside itself in
-between: the database's write-ahead log in the bucket, the push mirrors,
-the issues on GitHub. Run the round while no card runs.
+The host reaches each instance's Kubernetes API and edge through sf-0
+alone: while sf-0 reboots, both are away, and `upgrade` waits for the
+API before it uncordons sf-0. A stop leaves the pods it ended as failed;
+`start` deletes them, as `scripts/factory-on` does.
+
+What the rehearsals do not prove for the live base: CNPG's switchover of
+its primary away from a drained node and the budgets of its instances,
+the drain leaving OpenBao's server in place on sf-1, the unseal with the
+live seed file's key (read, never used), a stop within docker's 300
+seconds under the live load, and the length of the copy of the live
+state. A restore rewinds everything the instance holds, but not what it
+wrote outside itself in between: the database's write-ahead log and
+backups in the bucket, the push mirrors, the issues and comments on
+GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
+when the database's daily backup and Forgejo's dump run.
 
 ## The trial's factory
 
