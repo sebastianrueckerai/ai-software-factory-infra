@@ -1,0 +1,50 @@
+#!/bin/sh
+# Installs Cilium on the cluster of $KUBECONFIG, or moves a running one, to
+# the version and linux/amd64 digests of upstream-images.txt, which the
+# store's copies carry (the chart's defaults are the multi-arch indexes,
+# which the store does not hold). An upgrade keeps the values the CLI found
+# at install and sets all of these again; without k8sServiceHost and
+# k8sServicePort it would swap the KubePrism loopback for the kubeconfig's
+# API address. Run after the Gateway API CRDs.
+set -eu
+list=$(dirname "$0")/../upstream-images.txt
+ref() {
+  r=$(sed -n "s|^quay.io/cilium/$1:\([^ ]*\) .*|\1|p" "$list")
+  [ -n "$r" ] || { echo "upstream-images.txt holds no quay.io/cilium/$1" >&2; exit 1; }
+  echo "$r"
+}
+cilium=$(ref cilium) operator=$(ref operator-generic) envoy=$(ref cilium-envoy)
+version=${cilium%%@*}
+verb=install
+kubectl -n kube-system get ds cilium >/dev/null 2>&1 && verb=upgrade
+cilium "$verb" --version "${version#v}" \
+  --set image.digest="${cilium#*@}" \
+  --set operator.image.genericDigest="${operator#*@}" \
+  --set envoy.image.tag="${envoy%%@*}" \
+  --set envoy.image.digest="${envoy#*@}" \
+  --set ipam.mode=kubernetes \
+  --set kubeProxyReplacement=true \
+  --set k8sServiceHost=localhost \
+  --set k8sServicePort=7445 \
+  --set 'securityContext.capabilities.ciliumAgent={CHOWN,KILL,NET_ADMIN,NET_RAW,IPC_LOCK,SYS_ADMIN,SYS_RESOURCE,DAC_OVERRIDE,FOWNER,SETGID,SETUID}' \
+  --set 'securityContext.capabilities.cleanCiliumState={NET_ADMIN,SYS_ADMIN,SYS_RESOURCE}' \
+  --set cgroup.autoMount.enabled=false \
+  --set cgroup.hostRoot=/sys/fs/cgroup \
+  --set encryption.enabled=true \
+  --set encryption.type=wireguard \
+  --set gatewayAPI.enabled=true \
+  --set gatewayAPI.hostNetwork.enabled=true \
+  --set envoy.securityContext.capabilities.keepCapNetBindService=true \
+  --set 'envoy.securityContext.capabilities.envoy={NET_ADMIN,SYS_ADMIN,NET_BIND_SERVICE}' \
+  --set envoy.resources.requests.cpu=500m \
+  --set envoy.resources.limits.cpu=500m \
+  --set envoy.resources.requests.memory=512Mi \
+  --set envoy.resources.limits.memory=512Mi \
+  --set operator.resources.requests.cpu=50m \
+  --set operator.resources.requests.memory=320Mi \
+  --set operator.resources.limits.memory=1Gi \
+  --set resources.requests.memory=256Mi \
+  --set resources.limits.memory=1Gi \
+  --set initResources.requests.memory=16Mi \
+  --set initResources.limits.memory=256Mi
+cilium status --wait --wait-duration 10m

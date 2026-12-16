@@ -13,6 +13,9 @@ secrets env is `~/repos/ai-software-factory/.env.tools` and `.env.seed`
 
 ## 1. Substrate
 
+On the local base, `bases/local/base local up` replaces the commands of
+sections 1 and 2; the recovery-pair check below still applies.
+
 ```sh
 tofu apply -target=hcloud_primary_ip.node -auto-approve   # reserves 3 IPs
 tofu output api_endpoint_ip                               # new node-0 address
@@ -56,41 +59,7 @@ morning re-seed forgot and paid for twice):
 
 ```sh
 kubectl apply --server-side -f k8s/platform/gateway-api/crds.yaml
-# the images by the linux/amd64 digests of the code repository's
-# upstream-images.txt, which the store's copies carry (the chart's
-# defaults are the multi-arch indexes, which the store does not hold)
-list=~/repos/ai-software-factory-code/upstream-images.txt
-digest() { sed -n "s|^$1:[^@]*@\(sha256:[0-9a-f]*\) .*|\1|p" "$list"; }
-cilium install --version 1.20.0 \
-  --set image.digest=$(digest quay.io/cilium/cilium) \
-  --set operator.image.genericDigest=$(digest quay.io/cilium/operator-generic) \
-  --set envoy.image.digest=$(digest quay.io/cilium/cilium-envoy) \
-  --set ipam.mode=kubernetes \
-  --set kubeProxyReplacement=true \
-  --set k8sServiceHost=localhost \
-  --set k8sServicePort=7445 \
-  --set 'securityContext.capabilities.ciliumAgent={CHOWN,KILL,NET_ADMIN,NET_RAW,IPC_LOCK,SYS_ADMIN,SYS_RESOURCE,DAC_OVERRIDE,FOWNER,SETGID,SETUID}' \
-  --set 'securityContext.capabilities.cleanCiliumState={NET_ADMIN,SYS_ADMIN,SYS_RESOURCE}' \
-  --set cgroup.autoMount.enabled=false \
-  --set cgroup.hostRoot=/sys/fs/cgroup \
-  --set encryption.enabled=true \
-  --set encryption.type=wireguard \
-  --set gatewayAPI.enabled=true \
-  --set gatewayAPI.hostNetwork.enabled=true \
-  --set envoy.securityContext.capabilities.keepCapNetBindService=true \
-  --set 'envoy.securityContext.capabilities.envoy={NET_ADMIN,SYS_ADMIN,NET_BIND_SERVICE}' \
-  --set envoy.resources.requests.cpu=500m \
-  --set envoy.resources.limits.cpu=500m \
-  --set envoy.resources.requests.memory=512Mi \
-  --set envoy.resources.limits.memory=512Mi \
-  --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi \
-  --set operator.resources.limits.memory=1Gi
-  --set resources.requests.memory=256Mi \
-  --set resources.limits.memory=1Gi \
-  --set initResources.requests.memory=16Mi \
-  --set initResources.limits.memory=256Mi
-cilium status --wait
+scripts/cilium-install
 ```
 
 The envoy resources put its pods in the Guaranteed QoS class, and the
@@ -112,32 +81,9 @@ peak): without one it was the largest unlimited Burstable pod of sf-1, and
 the controller killed it every 30 seconds for an hour on 2026-12-11 while a
 CI job sat at its own pod's limit.
 
-On a running cluster, apply the same resource values with the KubePrism pin:
-
-```sh
-cilium upgrade --version 1.20.0 --reuse-values \
-  --set envoy.resources.requests.cpu=500m \
-  --set envoy.resources.limits.cpu=500m \
-  --set envoy.resources.requests.memory=512Mi \
-  --set envoy.resources.limits.memory=512Mi \
-  --set operator.resources.requests.cpu=50m \
-  --set operator.resources.requests.memory=320Mi \
-  --set operator.resources.limits.memory=1Gi \
-  --set resources.requests.memory=256Mi \
-  --set resources.limits.memory=1Gi \
-  --set initResources.requests.memory=16Mi \
-  --set initResources.limits.memory=256Mi \
-  --set k8sServiceHost=localhost \
-  --set k8sServicePort=7445
-```
-
-The last two values are needed: without them the CLI replaces the KubePrism
-loopback with the API address of the kubeconfig. Run the line first with
-`--dry-run-helm-values` and compare with `helm -n kube-system get values
-cilium`: only the envoy, operator and agent resources may differ, and the dry run's
-last line is a restart warning that the stored values lack. The upgrade
-restarts cilium-envoy one node at a time, and each node's port 443 refuses
-connections for those seconds.
+On a running cluster the same script upgrades Cilium to the pinned version
+and sets every value again; the upgrade restarts cilium-envoy one node at
+a time, and each node's port 443 refuses connections for those seconds.
 
 Expected: cilium 3/3, cilium-envoy 3/3, operator 1/1, no kube-proxy
 DaemonSet, GatewayClass `cilium` accepted. k8sServiceHost is the KubePrism

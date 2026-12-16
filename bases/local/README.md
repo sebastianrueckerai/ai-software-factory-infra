@@ -5,25 +5,52 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
+- `base NAME up|check|upgrade|down` builds, checks, upgrades and removes
+  one instance: `local`, the live base (container `factory-local`, state
+  in `~/factory-local`, three nodes of 16 GB, ports 6443, 80, 443 and
+  50000-50002), or `trial`, one node of 6 GB beside it (container
+  `factory-trial`, state in `~/factory-trial`, each port 10000 higher).
+  Every port is bound on 127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
-  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10. It
-  publishes 6443, 80, 443 and the Talos APIs 50000-50002 on 127.0.0.1.
+  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10.
 - `talos-config.sh` writes the machine configs from `talos/patches.yaml`
-  and `talos/node-<N>.yaml` into `~/factory-local/talos`.
+  and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
 - `shell` runs a command in the base's network, where the factory's names
   resolve to it: the runbook's commands that reach Forgejo run there.
 
-State lives in `~/factory-local`: the disks, the Talos secrets and configs,
-the kubeconfig. Start and stop:
+`base NAME up` builds the node layer from nothing at the pins of
+`upstream-images.txt`: the node image of the Talos installer's schematic,
+one thin 320 GB disk per node on it, new Talos secrets and configs, the
+container, the configs applied, etcd bootstrapped, the Gateway API CRDs,
+Cilium (`scripts/cilium-install`) and Flux's controllers, without a source.
+It refuses to start below the memory the instance needs plus 9 GiB. The
+nodes pull through the store's mirror, which a new instance does not run
+yet, so containerd falls back to the upstream registries. Above the node
+layer, the live base is re-seeded by `docs/reseed-runbook.md` from section 3.
 
-    docker build -t factory-local-nodes:1 bases/local
-    docker run -d --name factory-local --cap-add NET_ADMIN --device /dev/kvm \
-      --device /dev/net/tun --sysctl net.ipv4.ip_forward=1 \
-      -v ~/factory-local:/w -p 127.0.0.1:6443:6443 -p 127.0.0.1:80:80 \
-      -p 127.0.0.1:443:443 -p 127.0.0.1:50000-50002:50000-50002 \
-      --stop-timeout 300 --restart unless-stopped factory-local-nodes:1
-    docker stop factory-local   # the machines power down cleanly
+`base NAME check` waits for every node Ready and Cilium healthy, starts a
+pod of RuntimeClass `gvisor` on each node and reads gVisor's banner from
+its `dmesg`, and prints the Talos, extension, Kubernetes, Cilium and Flux
+versions that run.
+
+`base NAME upgrade TALOS K8S` upgrades in place, node by node: it confirms
+the node runs the schematic of `upstream-images.txt`, drains it, runs
+`talosctl upgrade` with that schematic's installer at TALOS (never the
+default installer, which lacks gVisor), and waits for health and the
+check; then `talosctl upgrade-k8s` to K8S if the cluster runs another
+version, then Cilium if `upstream-images.txt` pins another one. It stops
+at the first failure and names the step. The same-schematic upgrade keeps
+the gVisor extension: v1.14.1 to v1.14.8 on the trial, 2026-12-16.
+Rehearse on the trial first:
+
+    bases/local/base trial up
+    bases/local/base trial upgrade v1.14.8 v1.37.4
+    bases/local/base trial down   # container, disks, state; refuses local
+
+Start and stop the live base with `scripts/factory-on local` and
+`scripts/factory-off local`; `docker stop factory-local` powers the
+machines down cleanly.
 
 After a start, OpenBao is sealed: unseal it with `OPENBAO_UNSEAL_KEY`.
 

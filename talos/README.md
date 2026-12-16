@@ -112,7 +112,10 @@ The servers boot a Hetzner snapshot of the Talos Image Factory image for
 `schematic.yaml` (stock Talos plus the gVisor extension; schematic ID
 d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5). An
 in-place `talosctl upgrade` cannot add extensions, so a new extension set
-means a new snapshot and a server re-lay. `main.tf` selects the snapshot
+means a new snapshot and a server re-lay. A new Talos version of the same
+schematic upgrades in place and keeps gVisor, with the schematic's
+installer, never the default one (rehearsed on the local trial,
+`bases/local/README.md`). `main.tf` selects the snapshot
 by labels, including `schematic=<first 16 chars of the ID>` (Hetzner label
 values stop at 63 characters), so an older gVisor-less snapshot is never
 picked.

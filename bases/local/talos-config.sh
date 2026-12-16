@@ -1,24 +1,26 @@
 #!/bin/sh
-# Generates the local base's Talos configs into $STATE/talos from the
-# shared talos/patches.yaml and talos/node-<N>.yaml, as talos/README.md
-# does for the Hetzner base. HOME_CIDR is the bridge address that every
-# published port's traffic comes from.
+# Generates the Talos configs of a local base instance's $COUNT nodes into
+# $STATE/talos from the shared talos/patches.yaml and talos/node-<N>.yaml, as
+# talos/README.md does for the Hetzner base, at upstream-images.txt's
+# Kubernetes. HOME_CIDR is the bridge address that every published port's
+# traffic comes from; $ENDPOINT is the first node's published Talos API.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 talos=$here/../../talos
-out=${STATE:-$HOME/factory-local}/talos
+out=${STATE:?}/talos
+k8s=$(sed -n 's|^registry.k8s.io/kube-apiserver:\(v[^@]*\)@.*|\1|p' "$here/../../upstream-images.txt")
 sed "s|HOME_CIDR|10.0.1.1/32|" "$talos/patches.yaml" > "$out/patches.local.yaml"
-talosctl gen config sf https://10.0.1.10:6443 \
+talosctl gen config sf https://10.0.1.10:6443 --kubernetes-version "$k8s" \
   --with-secrets "$out/secrets.yaml" --with-docs=false --with-examples=false --additional-sans 127.0.0.1 \
   --config-patch-control-plane @"$out/patches.local.yaml" \
   --config-patch-control-plane @"$here/local.patch.yaml" \
   --output-dir "$out" --force
-for i in 0 1 2; do
+for i in $(seq 0 $((${COUNT:?} - 1))); do
   talosctl machineconfig patch "$out/controlplane.yaml" --patch @"$talos/node-$i.yaml" -o "$out/controlplane-$i.yaml"
 done
-python3 - "$out" << 'PY'
+python3 - "$out" "$COUNT" << 'PY'
 import sys
-for n in range(3):
+for n in range(int(sys.argv[2])):
     f = f'{sys.argv[1]}/controlplane-{n}.yaml'
     kept = []
     for d in open(f).read().split('\n---\n'):
@@ -38,5 +40,5 @@ for n in range(3):
         kept.append(d)
     open(f, 'w').write('\n---\n'.join(kept))
 PY
-for i in 0 1 2; do talosctl validate --config "$out/controlplane-$i.yaml" --mode metal; done
-talosctl --talosconfig "$out/talosconfig" config endpoint 127.0.0.1
+for i in $(seq 0 $((${COUNT:?} - 1))); do talosctl validate --config "$out/controlplane-$i.yaml" --mode metal; done
+talosctl --talosconfig "$out/talosconfig" config endpoint "${ENDPOINT:?}"

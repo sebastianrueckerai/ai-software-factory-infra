@@ -2,15 +2,17 @@
 # A shell inside the local base's network: the factory's names resolve to
 # its gateway node there, as they do for the pods. It runs as the calling
 # user with the home directory and the host's own tools, so the runbook's
-# host-side commands work unchanged. Usage: bases/local/shell [command...]
+# host-side commands work unchanged. Usage: bases/local/shell [command...];
+# INSTANCE=trial for the trial.
 set -eu
-docker exec factory-local sh -c 'grep -q aisoftwarefactory /etc/hosts || echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts'
+name=${INSTANCE:-local}
+docker exec "factory-$name" sh -c 'grep -q aisoftwarefactory /etc/hosts || echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts'
 tty=""; [ -t 0 ] && tty="-t"
 docker image inspect factory-local-tools:1 >/dev/null 2>&1 ||
   docker build -q -t factory-local-tools:1 -f "$(dirname "$0")/Dockerfile.tools" "$(dirname "$0")" >/dev/null
-exec docker run --rm -i $tty --network container:factory-local \
+exec docker run --rm -i $tty --network "container:factory-$name" \
   --user "$(id -u):$(id -g)" -e HOME="$HOME" -w "$PWD" \
-  -e KUBECONFIG="$HOME/factory-local/kubeconfig.inside" -e TALOSCONFIG="$HOME/factory-local/talos/talosconfig" \
+  -e KUBECONFIG="$HOME/factory-$name/kubeconfig.inside" -e TALOSCONFIG="$HOME/factory-$name/talos/talosconfig" \
   -e PATH="$HOME/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
   -v "$HOME:$HOME" -v /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro -v /usr/bin/helm:/usr/local/bin/helm:ro \
   -v /usr/local/go:/usr/local/go:ro \

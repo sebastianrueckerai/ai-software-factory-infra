@@ -472,7 +472,7 @@ hand from their upstreams by the list's digests. The nodes pull those
 through registry mirrors of the store (`talos/patches.yaml`: docker.io,
 ghcr.io, quay.io, registry.k8s.io, code.forgejo.org, factory.talos.dev),
 Talos's own images by tag, which the copy carries at the list's digest,
-Cilium by the amd64 digests the runbook installs it with: a pull the
+Cilium by the amd64 digests `scripts/cilium-install` installs it with: a pull the
 store misses, or a store that is not up yet, falls back to the
 upstream. `talos/registry-mirrors.sh <node>...` gives the nodes the
 store's read login (RegistryAuthConfig, from
@@ -930,7 +930,8 @@ ClickHouse. Everything else converges by itself.
 
 Cilium is the substrate Flux itself runs over, and its upgrades are
 coupled to Talos (a Cilium upgrade rewrites the KubePrism endpoint
-values). It is installed and upgraded imperatively alongside Talos and
+values). It is installed and upgraded imperatively alongside Talos by
+`scripts/cilium-install`, at the version of `upstream-images.txt`, and
 deliberately not in the Flux tree, so no sync can break the network the
 sync depends on.
 
@@ -1011,7 +1012,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    The generated configs carry no control-plane taint (`talos/README.md`
    strips it); a node that still registers with it needs it removed by
    hand.
-2. Cilium, imperatively (see above). The connectivity suite is optional;
+2. Cilium, imperatively: `scripts/cilium-install`. The connectivity suite is optional;
    its one known failure is the node-to-node DNS check.
 3. local-path, cert-manager, then, before any Certificate can be issued,
    restore the edge TLS secrets from the newest `tls/edge-tls-*.yaml` in the
