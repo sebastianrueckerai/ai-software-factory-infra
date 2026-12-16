@@ -23,11 +23,14 @@ repo=$here/../..
 name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only
 case $name in
-  local) COUNT=3 MEM=16384 CPUS=8 OFFSET=0 RUN="--restart unless-stopped" ;;
-  trial) COUNT=1 MEM=12288 CPUS=6 OFFSET=10000 RUN="--memory 13g" ;;
-  trial3) COUNT=3 MEM=4096 CPUS=2 OFFSET=15000 RUN="--memory 13g" ;;
+  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 RUN="--restart unless-stopped" ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=10000 RUN="--memory 13g" ;;
+  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 RUN="--memory 13g" ;;
   *) echo "no instance $name: local, trial or trial3" >&2; exit 1 ;;
 esac
+# SIZES is each node's memory in MiB; MEM is their sum
+COUNT=0 MEM=0 NODES=""
+for m in $SIZES; do NODES="$NODES$COUNT:$m " COUNT=$((COUNT + 1)) MEM=$((MEM + m)); done
 box=factory-$name
 lock=/tmp/factory-heavy.lock
 slice=factory-work.slice
@@ -195,7 +198,7 @@ up)
     # memory out of that limit, and down gives it back
     max=$(systemctl --user show "$slice" -P MemoryMax 2>/dev/null || echo infinity)
     if [ "$max" != infinity ]; then
-      left=$((max - COUNT * (MEM + 1024) * 1048576))
+      left=$((max - (MEM + COUNT * 1024) * 1048576))
       used=$(systemctl --user show "$slice" -P MemoryCurrent); case $used in '' | *[!0-9]*) used=0 ;; esac
       [ "$used" -le "$left" ] ||
         { rm -rf "$STATE"; echo "the work in $slice holds $((used >> 30)) GiB, and beside $name it may hold $((left >> 30)): wait until it ends" >&2; exit 1; }
@@ -204,8 +207,8 @@ up)
     fi
   fi
   avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
-  [ "$avail" -ge $((COUNT * MEM / 1024 + 9)) ] ||
-    { rm -rf "$STATE"; echo "$avail GiB available, $name needs $((COUNT * MEM / 1024 + 9)): wait until memory is free" >&2; exit 1; }
+  [ "$avail" -ge $((MEM / 1024 + 9)) ] ||
+    { rm -rf "$STATE"; echo "$avail GiB available, $name needs $((MEM / 1024 + 9)): wait until memory is free" >&2; exit 1; }
   ports="6443 80 443"; for i in $nodes; do ports="$ports $((50000 + i))"; done
   publish=""; for p in $ports; do publish="$publish -p 127.0.0.1:$((p + OFFSET)):$p"; done
   docker image inspect factory-local-nodes:1 >/dev/null 2>&1 || docker build -t factory-local-nodes:1 "$here"
@@ -229,7 +232,7 @@ up)
   say "container $box"
   # shellcheck disable=SC2086
   docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
-    --sysctl net.ipv4.ip_forward=1 -e NODES="$(for i in $nodes; do printf '%s:%s ' "$i" "$MEM"; done)" -e CPUS="$CPUS" \
+    --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" \
     -v "$STATE:/w" $publish --stop-timeout 300 $RUN factory-local-nodes:1 >/dev/null
   for i in $nodes; do
     say "config to sf-$i"

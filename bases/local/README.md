@@ -8,7 +8,7 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
 - `base NAME up|check|upgrade|save|restore|round|forget|down` builds,
   checks, upgrades, saves, puts back and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
-  three nodes of 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
+  three nodes of 12, 13 and 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
   node of 12 GB and 6 cores beside it (container `factory-trial` capped at
   13 GB, state in `~/factory-trial`, each port 10000 higher), or `trial3`,
   three nodes of 4 GB with the node layer only, to rehearse what only
@@ -179,8 +179,11 @@ Start and stop the live base with `scripts/factory-on local` and
 machines down cleanly. After a start, OpenBao is sealed: `factory-on`
 unseals it.
 
-Each machine has 16 GB: the trusted CI runner alone asks for 7 GiB, so a
-smaller node cannot hold it.
+The machines have 12, 13 and 16 GB (`SIZES` in `base`). The trusted CI
+runner alone asks for 7 GiB, and only the third machine can hold it. Beside
+the base's own pods, the second machine holds one coding session of 4 GiB
+or one check of the code repository of 4.4 GiB at a time. The sizes come from the base's own telemetry: in 40 hours the three
+machines together used at most 22.9 GiB, and their pods ask for 23.2 GiB.
 
 The agent servers run at Hetzner, behind firewalls that admit only the
 addresses in ConfigMap `factory/cluster-facts`. On this base that is the

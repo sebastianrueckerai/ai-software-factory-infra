@@ -5,7 +5,7 @@
 # answers the factory's three names with the gateway node, and the
 # published ports reach the nodes' APIs and the gateway.
 set -eu
-NODES=${NODES:-"0:16384 1:16384 2:16384"}
+: "${NODES:?the nodes as index:MiB, set by bases/local/base}"
 CPUS=${CPUS:-8}
 DISKS=/w/disks
 
