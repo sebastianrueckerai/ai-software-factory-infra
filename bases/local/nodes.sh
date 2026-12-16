@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs the three Talos machines of the local base inside this container's
-# own network namespace: bridge br0 is the private network 10.0.1.0/24 of
-# the Hetzner base, dnsmasq hands out the same addresses and answers the
-# factory's three names with the gateway node, and the published ports
-# reach the nodes' APIs and the gateway.
+# Runs the Talos machines of one local base instance ($NODES) inside this
+# container's own network namespace: bridge br0 is the private network
+# 10.0.1.0/24 of the Hetzner base, dnsmasq hands out the same addresses and
+# answers the factory's three names with the gateway node, and the
+# published ports reach the nodes' APIs and the gateway.
 set -eu
 NODES=${NODES:-"0:16384 1:16384 2:16384"}
 CPUS=${CPUS:-8}
