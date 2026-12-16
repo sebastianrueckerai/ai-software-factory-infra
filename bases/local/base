@@ -21,6 +21,7 @@ case $name in
 esac
 box=factory-$name
 lock=/tmp/factory-heavy.lock
+slice=factory-work.slice
 STATE=$HOME/factory-$name
 TALOSCONFIG=$STATE/talos/talosconfig
 KUBECONFIG=$STATE/kubeconfig
@@ -97,6 +98,18 @@ up)
       kill -0 $! 2>/dev/null || { rm -rf "$STATE"; echo "$lock stayed taken for 4 hours" >&2; exit 1; }
       sleep 2
     done
+    # the trial shares the memory limit of the machine's capped work
+    # (factory-work.slice, when the machine has one): it takes its own
+    # memory out of that limit, and down gives it back
+    max=$(systemctl --user show "$slice" -P MemoryMax 2>/dev/null || echo infinity)
+    if [ "$max" != infinity ]; then
+      left=$((max - COUNT * (MEM + 1024) * 1048576))
+      used=$(systemctl --user show "$slice" -P MemoryCurrent); case $used in '' | *[!0-9]*) used=0 ;; esac
+      [ "$used" -le "$left" ] ||
+        { rm -rf "$STATE"; echo "the work in $slice holds $((used >> 30)) GiB, and beside $name it may hold $((left >> 30)): wait until it ends" >&2; exit 1; }
+      systemctl --user set-property --runtime "$slice" MemoryMax="$left"
+      say "$slice is held to $((left >> 30)) GiB while $name exists"
+    fi
   fi
   avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
   [ "$avail" -ge $((COUNT * MEM / 1024 + 9)) ] ||
@@ -200,6 +213,7 @@ down)
   [ ! -e "$STATE" ] || docker run --rm -v "$STATE:/w" --entrypoint rm factory-local-nodes:1 -rf /w/disks /w/images /w/talos
   rm -rf "$STATE"
   [ "$name" != trial ] || { flock -w 30 "$lock" true && echo "$lock released" || echo "$lock is taken by other work"; }
+  [ "$name" != trial ] || systemctl --user revert "$slice" 2>/dev/null || true
   ;;
 *) echo "unknown command $cmd" >&2; exit 1 ;;
 esac
