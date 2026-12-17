@@ -103,7 +103,7 @@ editing surface, the console shows it read-only.
   Forgejo host and the project's own hosts, any other link defanged. A Replicate model runs only once it is listed under
   `prices.replicate.models`.
 - `commands.yaml` (optional): the chat's commands (roadmap 239), each a
-  `name` the member types after a slash, the `words` the palette shows
+  `name` the human types after a slash, the `words` the palette shows
   and the `message` the chat sends for it. A name is a lowercase letter,
   then lowercase letters, digits and dashes, at most 24, and never
   `compact` or `new`, the chat's own commands.
@@ -137,7 +137,7 @@ editing surface, the console shows it read-only.
   for agents coder; values `forgejo-ci-registrar`, `forgejo-merge`,
   `forgejo-config`, never `forgejo-projects`; `gate`, only
   `forgejo-gate`, the merge gate's approval; `chat`, only `forgejo-chat`,
-  the project agent's own identity in a turn no member started); a
+  the project agent's own identity in a turn no human started); a
   factory project's are registration's. The code repository's file lists the namespace
   `factory`, factoryd's own: that makes it the factory's own project
   (its rolls, its CI runs, the console's login). A new factory project:
@@ -307,14 +307,14 @@ approve but not merge, and a leaked merge token can merge only what an
 approver approved.
 
 `factory-chat` is the project agent's own user: every Forgejo call of a
-turn no member started (a wake) goes out as it, so the agent's bounded
-funding and its answers work while no member is logged in. It is made the
+turn no human started (a wake) goes out as it, so the agent's bounded
+funding and its answers work while no human is logged in. It is made the
 same way, a `write` collaborator on the code and the infra repository
 (the infra project has a chat too) and on none of `main`'s whitelists. Its
 one token, named `factory-chat`, is `write:repository` and `write:issue`
 scoped to those two repositories (Forgejo puts issues and comments under
 the issue scope) and lives in secret `factory/forgejo-chat`, key `token`.
-factoryd's trust gate hears its comments as a writer's, as a member's: an
+factoryd's trust gate hears its comments as a writer's, as a human's: an
 answer to an escalation, a steering comment. A leaked chat token can
 comment on, close and file issues on the two repositories. It can push any
 branch but `main` carrying a workflow that Forgejo runs with the

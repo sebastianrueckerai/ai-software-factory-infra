@@ -106,7 +106,7 @@ this bundle.
       database restore; mint it a fresh `write:repository` and
       `write:issue` token scoped to those two repositories (admin basic
       auth with `?sudo=factory-chat`) before factoryd starts. Every
-      Forgejo call of a chat turn no member started goes out with it.
+      Forgejo call of a chat turn no human started goes out with it.
       `scripts/setup-factory-merge.sh` mints the three bot tokens.
 - [x] Forgejo webhook secret (Task 42) — secret factoryd-webhook (key
       secret, namespace factory), value `FORGEJO_WEBHOOK_SECRET` in the
