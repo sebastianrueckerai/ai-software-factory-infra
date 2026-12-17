@@ -8,7 +8,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name is what the member types after the slash: a lowercase letter, then lowercase letters, digits and dashes, at most 24, none of the chat's own."
+            "description": "Name is what the human types after the slash: a lowercase letter, then lowercase letters, digits and dashes, at most 24, none of the chat's own."
           },
           "words": {
             "type": "string",

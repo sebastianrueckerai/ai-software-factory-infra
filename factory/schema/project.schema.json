@@ -57,7 +57,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Approvers are the Forgejo users who may authorize the project's spend in the console (approve its merges and resource requests, accept and start its plans) and invite its members; empty: the policy's approvers."
+      "description": "Approvers are the Forgejo users who may authorize the project's spend in the console (approve its merges and resource requests, accept and start its plans) and invite humans to it; empty: the policy's approvers."
     },
     "namespaces": {
       "type": "array",
@@ -234,7 +234,7 @@
         },
         "chat": {
           "type": "string",
-          "description": "Chat is the project agent's own identity factory-chat in every turn no member started; absent: such a turn is refused.",
+          "description": "Chat is the project agent's own identity factory-chat in every turn no human started; absent: such a turn is refused.",
           "enum": [
             "forgejo-chat"
           ]
@@ -435,7 +435,7 @@
       "properties": {
         "model": {
           "type": "string",
-          "description": "Model is the class the project agent calls (purpose operator) in a member's own turn, the one a member typed in the console or answered a card into; the compaction of its threads calls Small.",
+          "description": "Model is the class the project agent calls (purpose operator) in a human's own turn, the one a human typed in the console or answered a card into; the compaction of its threads calls Small.",
           "enum": [
             "big",
             "small",
@@ -462,7 +462,7 @@
         },
         "vision_model": {
           "type": "string",
-          "description": "VisionModel is the alias a chat turn's image look runs on (purpose vision); the member who pasted the image approved its spend.",
+          "description": "VisionModel is the alias a chat turn's image look runs on (purpose vision); the human who pasted the image approved its spend.",
           "enum": [
             "vision"
           ]
@@ -560,7 +560,7 @@
               "summarize_attachment"
             ]
           },
-          "description": "Confirm are the tools a member must OK: a call proposes, and the member's Do it runs it. The always-confirm set is confirmed at every autonomy level, so an empty list confirms that set only."
+          "description": "Confirm are the tools a human must OK: a call proposes, and the human's Do it runs it. The always-confirm set is confirmed at every autonomy level, so an empty list confirms that set only."
         },
         "doc_repo": {
           "type": "string",
@@ -568,7 +568,7 @@
         },
         "parallel_turns": {
           "type": "integer",
-          "description": "ParallelTurns bounds the project's chat turns that call the model at once, across its threads and members, which guards the chat task's month budget (roadmap 239). Absent: DefaultParallelTurns.",
+          "description": "ParallelTurns bounds the project's chat turns that call the model at once, across its threads and humans, which guards the chat task's month budget (roadmap 239). Absent: DefaultParallelTurns.",
           "minimum": 1
         },
         "window": {
@@ -601,7 +601,7 @@
     },
     "autonomy": {
       "type": "string",
-      "description": "Autonomy is how much the project agent may do without its member's OK: manual confirms everything, assisted starts and files ready work itself, autonomous runs the chat within the always-confirm set. Absent: manual.",
+      "description": "Autonomy is how much the project agent may do without its human's OK: manual confirms everything, assisted starts and files ready work itself, autonomous runs the chat within the always-confirm set. Absent: manual.",
       "enum": [
         "manual",
         "assisted",

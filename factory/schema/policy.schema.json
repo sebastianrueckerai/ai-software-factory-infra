@@ -791,7 +791,7 @@
       "properties": {
         "model": {
           "type": "string",
-          "description": "Model is the class the project agent calls (purpose operator) in a member's own turn, the one a member typed in the console or answered a card into; the compaction of its threads calls Small.",
+          "description": "Model is the class the project agent calls (purpose operator) in a human's own turn, the one a human typed in the console or answered a card into; the compaction of its threads calls Small.",
           "enum": [
             "big",
             "small",
@@ -818,7 +818,7 @@
         },
         "vision_model": {
           "type": "string",
-          "description": "VisionModel is the alias a chat turn's image look runs on (purpose vision); the member who pasted the image approved its spend.",
+          "description": "VisionModel is the alias a chat turn's image look runs on (purpose vision); the human who pasted the image approved its spend.",
           "enum": [
             "vision"
           ]
@@ -916,7 +916,7 @@
               "summarize_attachment"
             ]
           },
-          "description": "Confirm are the tools a member must OK: a call proposes, and the member's Do it runs it. The always-confirm set is confirmed at every autonomy level, so an empty list confirms that set only."
+          "description": "Confirm are the tools a human must OK: a call proposes, and the human's Do it runs it. The always-confirm set is confirmed at every autonomy level, so an empty list confirms that set only."
         },
         "doc_repo": {
           "type": "string",
@@ -924,7 +924,7 @@
         },
         "parallel_turns": {
           "type": "integer",
-          "description": "ParallelTurns bounds the project's chat turns that call the model at once, across its threads and members, which guards the chat task's month budget (roadmap 239). Absent: DefaultParallelTurns.",
+          "description": "ParallelTurns bounds the project's chat turns that call the model at once, across its threads and humans, which guards the chat task's month budget (roadmap 239). Absent: DefaultParallelTurns.",
           "minimum": 1
         },
         "window": {
@@ -952,7 +952,7 @@
           }
         }
       },
-      "description": "Chat is the project agent's block: its model, its monthly budget and the tools that need the member's OK. Absent: DefaultChat.",
+      "description": "Chat is the project agent's block: its model, its monthly budget and the tools that need the human's OK. Absent: DefaultChat.",
       "additionalProperties": false
     },
     "time_zone": {
