@@ -2,7 +2,7 @@
 # scripts/factory-on share. The Hetzner token comes from terraform.tfvars,
 # the OpenBao key from ~/repos/ai-software-factory/.env.seed; neither is
 # ever printed.
-import ipaddress, json, re, subprocess, sys, time, urllib.error, urllib.request
+import base64, ipaddress, json, re, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 API = 'https://api.hetzner.cloud/v1'
@@ -124,10 +124,13 @@ def write_cluster_facts(base):
     # project's reserved node addresses (on the local base they guard the
     # switched-off Hetzner base), and on the local base also the address the
     # home connection leaves through, as Cloudflare sees it over IPv4.
-    # Key build_machines: where pull requests' images build, hetzner or
-    # none; the local base's store is unreachable from the internet, so a
-    # rented machine could fetch nothing from it.
-    # factoryd and the gateway read it at start: a change restarts both.
+    # Key build_machines: where pull requests' images build. hetzner on the
+    # Hetzner base. The local base's store is unreachable from the internet,
+    # so a rented machine could fetch nothing from it: local once its
+    # container runs the build machines' agent (bases/local/base gave it the
+    # token in its state, which goes into secret local-build-machines), none
+    # before.
+    # factoryd and the gateway read both at start: a change restarts both.
     ips = sorted(p['ip'] for p in api('GET', '/primary_ips')['primary_ips']
                  if p['type'] == 'ipv4' and p['name'] in NODES)
     if base == 'local':
@@ -139,13 +142,30 @@ def write_cluster_facts(base):
         ips.append(str(home))
     if not ips:
         sys.exit('cluster-facts: no address to write')
-    data = {'node_public_ips': ','.join(ips),
-            'build_machines': 'none' if base == 'local' else 'hetzner'}
+    machines, token = 'hetzner', ''
+    if base == 'local':
+        held = Path.home() / 'factory-local/build-machines.token'
+        token = held.read_text().strip() if held.exists() else ''
+        machines = 'local' if token else 'none'
+    data = {'node_public_ips': ','.join(ips), 'build_machines': machines}
     old = subprocess.run(['kubectl', '-n', 'factory', 'get', 'configmap', 'cluster-facts',
                           '-o', 'jsonpath={.data}'], capture_output=True, text=True)
     if old.returncode != 0 and 'NotFound' not in old.stderr:
         sys.exit(f'cluster-facts: cannot read the ConfigMap: {old.stderr.strip()[:300]}')
-    if old.returncode == 0 and json.loads(old.stdout or '{}') == data:
+    new_token = False
+    if token:
+        secret = subprocess.run(['kubectl', '-n', 'factory', 'get', 'secret', 'local-build-machines',
+                                 '-o', 'jsonpath={.data.token}'], capture_output=True, text=True)
+        if secret.returncode != 0 and 'NotFound' not in secret.stderr:
+            sys.exit(f'cluster-facts: cannot read secret local-build-machines: {secret.stderr.strip()[:300]}')
+        new_token = base64.b64decode(secret.stdout or '').decode() != token
+    if new_token:
+        run(['kubectl', 'apply', '--server-side', '--force-conflicts', '--field-manager=cluster-facts', '-f', '-'],
+            input=json.dumps({'apiVersion': 'v1', 'kind': 'Secret',
+                              'metadata': {'name': 'local-build-machines', 'namespace': 'factory'},
+                              'stringData': {'token': token}}))
+        print('cluster-facts: secret local-build-machines written', flush=True)
+    if old.returncode == 0 and json.loads(old.stdout or '{}') == data and not new_token:
         print('cluster-facts: unchanged', flush=True)
         return
     run(['kubectl', 'apply', '--server-side', '--force-conflicts', '--field-manager=cluster-facts', '-f', '-'],
