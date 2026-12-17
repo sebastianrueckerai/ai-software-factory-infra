@@ -15,7 +15,7 @@ audit: true
 namespaces: [factory]
 # factory-ci's registrar token reads the writers and the hooks and runs
 # the Actions; factory-merge's merges; factory-chat's is the project
-# agent's own in a turn no member started
+# agent's own in a turn no human started
 tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forgejo-merge, gate: forgejo-gate, chat: forgejo-chat}
 # the factory's document repository: the chat's documents, and what its
 # agent sessions read at /workspace/docs

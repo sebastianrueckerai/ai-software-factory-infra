@@ -151,7 +151,7 @@ spec:
             # compaction table; gpt-6.2-sol itself takes 922000).
             max_input_tokens: 128000
         # The chat's vision door (roadmap 300's images, 2026-10-19): the
-        # look at a member's image, a tool on the metrics page, not a text
+        # look at a human's image, a tool on the metrics page, not a text
         # class. Thinking off: it is not bounded by max_tokens, so the
         # gateway's output clamp would not hold.
         - model_name: vision

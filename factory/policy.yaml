@@ -81,7 +81,7 @@ chat:
   # the one judgment budget (Sebastian, 2026-11-11): it pays rung 2, rung
   # 1, the check-in's judgment, the card editor and the human's own turns
   monthly_eur: 150
-  # premium for a member's own turns only; a turn an MCP client asks for
+  # premium for a human's own turns only; a turn an MCP client asks for
   # on a chat token and one the chat starts itself, a wake or a fund's
   # resume, run on big (Sebastian, 2026-11-03)
   model: premium
@@ -491,7 +491,7 @@ envelope_default:
 # release. Forgejo's approvals whitelist on main stays the merge authority,
 # so a merge approver must be on both.
 approvers: [sebastian, controller]
-# the console members an AI works through: the controller, Sebastian's
+# the console logins an AI works through: the controller, Sebastian's
 # Claude sessions acting by button and chat. Their acts read as an AI's on
 # the metrics page, beside the project agent's own (2026-10-20)
 ai_members: [controller]

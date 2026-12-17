@@ -80,7 +80,7 @@ print(json.dumps({"name": u, "scopes": scopes.split(","), "repositories": [dict(
 }
 bot factory-merge forgejo-merge write:repository $R
 bot factory-gate forgejo-gate write:repository $R
-# factory-chat: the project agent's own identity in every turn no member
+# factory-chat: the project agent's own identity in every turn no human
 # started; it comments, files and closes issues on both repositories (the
 # infra project has a chat too) and is on no whitelist below
 bot factory-chat forgejo-chat write:repository,write:issue $R $I
