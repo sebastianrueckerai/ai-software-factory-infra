@@ -5,18 +5,21 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|save|restore|round|forget|down` builds,
-  checks, upgrades, saves, puts back and removes one instance: `local`,
+- `base NAME up|check|upgrade|save|restore|round|forget|recreate|down`
+  builds, checks, upgrades, saves, puts back, recreates the container of
+  and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
   three nodes of 12, 13 and 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
   node of 12 GB and 6 cores beside it (container `factory-trial` capped at
-  13 GB, state in `~/factory-trial`, each port 10000 higher), or `trial3`,
+  17 GB, its node and a build VM, state in `~/factory-trial`, each port
+  10000 higher), or `trial3`,
   three nodes of 4 GB with the node layer only, to rehearse what only
   several nodes do (each port 15000 higher). Every port is bound on
   127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
-  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10.
+  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10. On
+  `local` and `trial` it also runs the build machines (below).
 - `talos-config.sh` writes the machine configs from `talos/patches.yaml`
   and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
 - `shell` runs a command in the base's network, where the factory's names
@@ -193,12 +196,54 @@ home address changes while the factory runs (a reconnect), an agent server
 refuses the gateway's SSH until `scripts/cluster-facts local` writes the
 new address and restarts factoryd and the gateway.
 
-This base has no build machines: `cluster-facts` says `build_machines:
-none`. A rented build machine would fetch buildkit and every base image
-from the store at `git.aisoftwarefactory.world`, which this base does not
-serve to the internet. factoryd rents none, and a pull request's `pr /
-image-build` ends green with the line "No image built: this base has no
-build machines." Main's image jobs build every image on the trusted runner
-after the merge, and a failed build there stops the deploy. A project
-seeded from the template `ts-go` builds its image only on a build machine,
-so on this base its image jobs fail at once with a line that says so.
+## The build machines
+
+A pull request's image is untrusted code. On this base it builds on a
+throwaway VM inside the base's container, as on the Hetzner base it builds
+on a throwaway Hetzner server: factoryd keeps all of its build-machine code
+(a certificate authority per VM, mutual TLS, the cloud-init, the firewall,
+the collector, the shutdown sweep) and, with `build_machines: local`,
+points its Hetzner client at `build-machines.py` on 10.0.1.1:8780. That
+agent answers the calls factoryd makes (servers, firewalls, the empty
+volumes and primary IPs, a price list of 0 EUR) with one qemu VM at a time:
+a 40 GB thin overlay on the store's copy of `upstream-files.txt`'s
+`debian-cloud` line, a NoCloud seed with the user data factoryd wrote, a
+static address. A second create while one VM lives gets
+`resource_limit_exceeded`, which factoryd reads as "no slot yet". A delete
+kills the qemu and removes its tap, rules and files. The agent has no
+database: a start drops whatever an earlier run left.
+
+The network, in `nodes.sh`: the VMs sit on bridge br1, 10.0.2.0/24, outside
+the 10.0.1.0/24 that the Talos firewall trusts. Each VM's firewall becomes
+its rules in chain `build-vms`, the only way into and out of br1: in, tcp
+1234 from the nodes' addresses (factoryd's `CI_LOCAL_BUILD_VM_SOURCES`);
+out, tcp 80 and 443 and DNS. Of the private ranges a VM reaches the
+store's edge at 10.0.1.10:443 alone; the nodes' other ports, the agent, the
+Docker host and the home network are dropped. Of the container it reaches
+DNS alone, a dnsmasq on 10.0.2.1 that answers the factory's names with
+10.0.1.10. Nothing of it is published on the host.
+
+The VM has 4 GiB and 2 cores (`VM` in `base`), outside the nodes' memory:
+the live base takes 45 GB with it, the trial's container 17 GB. `base`
+writes the agent's token into the state (`build-machines.token`) when it
+makes the container, and `scripts/cluster-facts local` writes
+`build_machines: local` and secret `factory/local-build-machines` from it;
+a state without the token, such as one saved before, says `none` and
+starts no agent. On the trial, `factory.sh` writes both and copies
+buildkit and the image into the trial's store, and the agent gives each
+VM the trial's CA (`/w/ca.crt`), which the trial's store's certificate
+comes from. `base NAME recreate` puts a new `nodes.sh` or agent in place:
+the nodes power down as on a stop, the container is made again from the
+node image, and the nodes start from their disks.
+
+Measured on the trial on 2026-12-17: from factoryd's create to buildkitd
+answering on tcp 1234, 23 to 25 seconds (the job waits 180). The template
+`ts-go`'s image and a probe image built in 56 seconds of the `image` job,
+and the VM's qemu peaked at 2.8 GiB resident. The code repository's
+`Dockerfile.sandbox` built in 114 seconds and filled the VM: its qemu
+peaked at 4.1 GiB, the 4 GiB of the guest and qemu's own. From a `RUN`
+step the VM reached the store and the internet and was refused at
+10.0.1.10 on 6443, 50000 and 10250, at 10.0.1.11 on 6443 and 50000, at
+the agent and at the Docker host. `recreate` took 5.5 and 7 minutes, the
+stop 45 and 85 seconds of them. Not measured: the code repository's
+`Dockerfile` and `Dockerfile.runner` on the VM.

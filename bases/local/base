@@ -15,21 +15,26 @@
 #   bases/local/base NAME round TALOS K8S       save, upgrade, check (and card);
 #                                               restore when a step fails
 #   bases/local/base NAME forget                removes the saved state
+#   bases/local/base NAME recreate              the container again from the
+#                                               node image, the nodes from
+#                                               their disks
 #   bases/local/base trial card                 one card from issue to merge
 #   bases/local/base trial down                 removes every trace
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
-name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget or down}
-# OFFSET moves the published ports; every port is bound on 127.0.0.1 only
+name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
+# OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
+# VM is the memory in MiB of the one build VM at a time (build-machines.py),
+# 0 for none; the trial's container holds it beside its node
 case $name in
-  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 RUN="--restart unless-stopped" ;;
-  trial) SIZES="12288" CPUS=6 OFFSET=10000 RUN="--memory 13g" ;;
-  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 RUN="--memory 13g" ;;
+  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN="--restart unless-stopped" ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN="--memory 17g" ;;
+  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN="--memory 13g" ;;
   *) echo "no instance $name: local, trial or trial3" >&2; exit 1 ;;
 esac
-# SIZES is each node's memory in MiB; MEM is their sum
-COUNT=0 MEM=0 NODES=""
+# SIZES is each node's memory in MiB; MEM is their sum and the build VM's
+COUNT=0 MEM=$VM NODES=""
 for m in $SIZES; do NODES="$NODES$COUNT:$m " COUNT=$((COUNT + 1)) MEM=$((MEM + m)); done
 box=factory-$name
 lock=/tmp/factory-heavy.lock
@@ -53,6 +58,25 @@ all=$(seq -s, -f '10.0.1.1%g' 0 $((COUNT - 1)))
 say() { echo "== $(date +%T) $name: $*"; }
 # the factory's steps run inside the instance's network
 factory() { INSTANCE=$name "$here/shell" sh "$here/factory.sh" "$@"; }
+
+# The container from the node image. With a build VM it gets the agent's
+# token, kept in the state, which cluster-facts writes into the cluster,
+# and the store path and sha256 of the image the agent boots.
+box() {
+  image=""
+  if [ "$VM" != 0 ]; then
+    [ -s "$STATE/build-machines.token" ] || (umask 077; openssl rand -hex 32 | tr -d '\n' > "$STATE/build-machines.token")
+    image=$(awk '$1 == "debian-cloud" {print $1 "/" $2 "/" $3 "@" $5}' "$repo/upstream-files.txt")
+    [ -n "$image" ] || { echo "upstream-files.txt has no debian-cloud line: copy the lists from the code repository" >&2; exit 1; }
+  fi
+  ports="6443 80 443"; for i in $nodes; do ports="$ports $((50000 + i))"; done
+  publish=""; for p in $ports; do publish="$publish -p 127.0.0.1:$((p + OFFSET)):$p"; done
+  say "container $box"
+  # shellcheck disable=SC2086
+  docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
+    --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" -e BUILD_VM="$VM" -e BUILD_IMAGE="$image" \
+    -v "$STATE:/w" $publish --stop-timeout 300 $RUN factory-local-nodes:1 >/dev/null
+}
 
 check() {
   say "nodes Ready"
@@ -161,6 +185,10 @@ stop() {
 start() {
   say "start $box"
   docker start "$box" >/dev/null
+  started
+}
+# the nodes back from their disks, healthy
+started() {
   api_up
   t 0 health --wait-timeout 15m --control-plane-nodes "$all" >/dev/null
   # the stop's leftovers: pods its shutdown ended, which a check counts as
@@ -213,9 +241,7 @@ up)
   avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
   [ "$avail" -ge $((MEM / 1024 + 9)) ] ||
     { rm -rf "$STATE"; echo "$avail GiB available, $name needs $((MEM / 1024 + 9)): wait until memory is free" >&2; exit 1; }
-  ports="6443 80 443"; for i in $nodes; do ports="$ports $((50000 + i))"; done
-  publish=""; for p in $ports; do publish="$publish -p 127.0.0.1:$((p + OFFSET)):$p"; done
-  docker image inspect factory-local-nodes:1 >/dev/null 2>&1 || docker build -t factory-local-nodes:1 "$here"
+  docker build -q -t factory-local-nodes:1 "$here" >/dev/null
   say "node image, Talos ${installer#* } of schematic $schematic"
   mkdir -p "$STATE/images" "$STATE/disks" "$STATE/talos"
   curl -fL "https://factory.talos.dev/image/$schematic/${installer#* }/metal-amd64.raw.zst" | zstd -dq -o "$STATE/images/metal-amd64.raw"
@@ -233,11 +259,7 @@ up)
     { printf 'apiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: trial-ca\ncertificates: |\n'; sed 's/^/  /' "$STATE/ca.crt"; } > "$STATE/talos/ca.patch.yaml"
   fi
   ENDPOINT=$(api 0) "$here/talos-config.sh"
-  say "container $box"
-  # shellcheck disable=SC2086
-  docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
-    --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" \
-    -v "$STATE:/w" $publish --stop-timeout 300 $RUN factory-local-nodes:1 >/dev/null
+  box
   for i in $nodes; do
     say "config to sf-$i"
     until talosctl apply-config --insecure -n "$(api "$i")" -f "$STATE/talos/controlplane-$i.yaml" 2>/dev/null; do sleep 5; done
@@ -360,6 +382,19 @@ round)
   ;;
 forget)
   rm -rf "$saved"
+  ;;
+recreate)
+  # for a new nodes.sh or agent: the nodes power down as on a stop and
+  # start from their disks in the new container
+  docker container inspect "$box" >/dev/null 2>&1 || { echo "no $box to recreate" >&2; exit 1; }
+  stop
+  code=$(docker inspect -f '{{.State.ExitCode}}' "$box")
+  [ "$code" = 0 ] || { echo "$box exited $code: its nodes did not power down cleanly; it stays stopped, nothing recreated" >&2; exit 1; }
+  docker rm "$box" >/dev/null
+  docker build -q -t factory-local-nodes:1 "$here" >/dev/null
+  box
+  started
+  say "recreated"
   ;;
 down)
   [ "$name" != local ] || { echo "down refuses the live base" >&2; exit 1; }

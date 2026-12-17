@@ -235,15 +235,18 @@ logins() {
       kubectl -n flux-system create secret generic $s --from-literal=username=factory-admin --from-literal=password="$t" >/dev/null
     done
   fi
+  # the trial's build machines are its container's agent, as on the live base
   kubectl -n factory create configmap cluster-facts --from-literal=node_public_ips=10.0.1.10/32 \
-    --from-literal=build_machines=none --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    --from-literal=build_machines=local --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kubectl -n factory create secret generic local-build-machines --from-file=token="$STATE/build-machines.token" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
 # The trial's store gets what its renderings name, copied by digest from the
 # live store with its read login: the outside images and charts by their pin
 # markers, the factory's own images of the live commit, and the charts of
-# the store's Helm repository. A digest the live store lacks is left to the
-# node's pull at its upstream.
+# the store's Helm repository, and the two files the build VMs read. A digest
+# the live store lacks is left to the node's pull at its upstream.
 store() {
   python3 - "$R" "$repo/k8s/platform" "$repo/clusters" > "$R/store.txt" << 'PY'
 import pathlib, re, sys, yaml
@@ -301,6 +304,16 @@ PY
         echo "copied chart $path" ;;
     esac
   done < "$R/store.txt"
+  # the files the build VMs read: buildkit, which a VM's cloud-init
+  # installs, and the image the agent boots
+  for pkg in buildkit debian-cloud; do
+    path=$(awk -v p=$pkg '$1 == p {print $1 "/" $2 "/" $3}' "$repo/upstream-files.txt")
+    [ "$(status "$FJ/api/packages/upstream/generic/$path")" = 200 ] && continue
+    live curl -fsS -o "$STATE/store/$pkg" "$FJ/api/packages/upstream/generic/$path"
+    fj -o /dev/null -X PUT --upload-file "$STATE/store/$pkg" "$FJ/api/packages/upstream/generic/$path"
+    rm -f "$STATE/store/$pkg"
+    echo "copied file $path"
+  done
   rm -rf "$STATE/live" "$STATE/store" "$DOCKER_CONFIG"
   unset DOCKER_CONFIG
 }
