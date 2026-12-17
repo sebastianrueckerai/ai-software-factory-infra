@@ -657,7 +657,7 @@
       "items": {
         "type": "string"
       },
-      "description": "AIMembers are the console members an AI works through (the controller sessions): their acts read as an AI's on the metrics page, beside the project agent's own."
+      "description": "AIMembers are the console logins an AI works through (the controller sessions): their acts read as an AI's on the metrics page, beside the project agent's own."
     },
     "bounds": {
       "type": "object",
