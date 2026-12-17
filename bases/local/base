@@ -199,6 +199,10 @@ up)
     max=$(systemctl --user show "$slice" -P MemoryMax 2>/dev/null || echo infinity)
     if [ "$max" != infinity ]; then
       left=$((max - (MEM + COUNT * 1024) * 1048576))
+      # finished work leaves its page cache in the slice, where it counts as
+      # used until reclaimed (4.4 GiB with no task left, 2026-12-17)
+      cg=/sys/fs/cgroup$(systemctl --user show "$slice" -P ControlGroup)
+      cat "$cg/memory.current" > "$cg/memory.reclaim" 2>/dev/null || true
       used=$(systemctl --user show "$slice" -P MemoryCurrent); case $used in '' | *[!0-9]*) used=0 ;; esac
       [ "$used" -le "$left" ] ||
         { rm -rf "$STATE"; echo "the work in $slice holds $((used >> 30)) GiB, and beside $name it may hold $((left >> 30)): wait until it ends" >&2; exit 1; }
