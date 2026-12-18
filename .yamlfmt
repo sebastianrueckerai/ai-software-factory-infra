@@ -1,0 +1,21 @@
+# Flow maps and the indentation of the files stay as they are. The files below are out of scope.
+doublestar: true
+formatter:
+  type: basic
+  retain_line_breaks_single: true
+exclude:
+  # a Helm chart: its files are Go templates
+  - k8s/platform/forgejo/runner-chart/**
+  # the project template: [[ ]] and ${{ }} placeholders
+  - factory/templates/**
+  # ${{ }} expressions and a {{ }} path pattern
+  - .forgejo/workflows/config-check.yml
+  - k8s/platform/local-path/factory-cache.yaml
+  # written by flux bootstrap
+  - clusters/sf/flux-system/gotk-components.yaml
+  - clusters/sf/flux-system/gotk-sync.yaml
+  # the makers' files, copied unedited under the pin copy lines of their kustomizations
+  - k8s/platform/gateway-api/crds.yaml
+  - k8s/platform/cnpg/operator/manifest.yaml
+  - k8s/platform/cnpg/barman/manifest.yaml
+  - k8s/platform/local-path/local-path-storage.yaml
