@@ -5,6 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+case ${1:-} in "" | changed | fix | measure | test | --help) ;; *)
+  echo "usage: bash check, or bash check followed by --help, changed, fix, measure or test <suite> [<name>]" >&2
+  exit 2
+  ;;
+esac
+
 if [ "${1:-}" = --help ]; then
   cat <<'EOF'
 bash check
@@ -19,6 +25,8 @@ bash check measure
   Prints the numbers of the working tree as one JSON list on standard output:
   code_lines, the Go lines of code that are not blank, a comment alone or a
   test, and coverage, the percent of the Go statements that go test runs.
+  It runs no npm: without web/dist it serves the Go tests a stand-in page,
+  and a repository with no Go file gives an empty list.
 CHECK_REPORT=<file> bash check test <suite> [<name>]
   Runs one suite, or the one named test in it, and writes a JUnit report to
   <file>. A suite is web or a path under it, such as
@@ -37,9 +45,18 @@ if [ "${1:-}" = fix ]; then
 fi
 
 if [ "${1:-}" = measure ]; then
-  [ -f web/dist/index.html ] || (cd web && npm ci --ignore-scripts && npm run build) >&2
+  [ -n "$(find . -path ./web/node_modules -prune -o -name '*.go' -print -quit)" ] || {
+    echo '[]'
+    exit
+  }
+  # the Go tests of /app/ read web/dist/index.html, which only npm builds: a stand-in serves them here
+  if [ ! -f web/dist/index.html ]; then
+    mkdir -p web/dist
+    echo '<div id="root"></div>' >web/dist/index.html
+    standin=web/dist/index.html
+  fi
   profile=$(mktemp)
-  trap 'rm -f "$profile"' EXIT
+  trap 'rm -f "$profile" ${standin:-}' EXIT
   go test -count=1 -coverprofile="$profile" ./... >&2
   lines=$(find . -path ./web/node_modules -prune -o -name '*.go' ! -name '*_test.go' -print0 | xargs -0 -r cat | grep -cvE '^\s*(//.*)?$' || true)
   cover=$(go tool cover -func="$profile" | awk '$1 == "total:" {sub("%", "", $3); print $3}')

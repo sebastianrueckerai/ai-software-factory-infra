@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Offline test of the repository's check in a scratch copy of the tracked files, with files
-# that .gitignore names and that hold a secret. Needs the programs of the check on PATH.
+# that .gitignore names and that hold a secret, then the test of the project template's check.
+# Needs the programs of the check and a Go toolchain on PATH.
 #   bash scripts/check-test/test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -45,4 +46,4 @@ bash check unknown >/dev/null 2>&1 || status=$?
   echo "an unknown mode ended with $status, want 2"
   exit 1
 }
-echo ok
+bash "$here/factory/templates/ts-go/check_test.sh"
