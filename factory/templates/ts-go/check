@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# modes: changed test fix measure
 # The repository's checks: CI runs `bash check` on every pull request and on
 # main. `bash check --help` prints the usage.
 set -euo pipefail
@@ -12,6 +13,12 @@ bash check
 bash check changed
   The same checks, with the Go tests of only the packages the change since
   origin/HEAD reaches, without -race, and no Go test when nothing changed.
+bash check fix
+  Runs gofmt -w on the Go files, and nothing else.
+bash check measure
+  Prints the numbers of the working tree as one JSON list on standard output:
+  code_lines, the Go lines of code that are not blank, a comment alone or a
+  test, and coverage, the percent of the Go statements that go test runs.
 CHECK_REPORT=<file> bash check test <suite> [<name>]
   Runs one suite, or the one named test in it, and writes a JUnit report to
   <file>. A suite is web or a path under it, such as
@@ -21,6 +28,22 @@ CHECK_REPORT=<file> bash check test <suite> [<name>]
 
 Extend check with what the app needs checked.
 EOF
+  exit
+fi
+
+if [ "${1:-}" = fix ]; then
+  find . -path ./web/node_modules -prune -o -name '*.go' -print0 | xargs -0 -r gofmt -l -w
+  exit
+fi
+
+if [ "${1:-}" = measure ]; then
+  [ -f web/dist/index.html ] || (cd web && npm ci --ignore-scripts && npm run build) >&2
+  profile=$(mktemp)
+  trap 'rm -f "$profile"' EXIT
+  go test -count=1 -coverprofile="$profile" ./... >&2
+  lines=$(find . -path ./web/node_modules -prune -o -name '*.go' ! -name '*_test.go' -print0 | xargs -0 -r cat | grep -cvE '^\s*(//.*)?$' || true)
+  cover=$(go tool cover -func="$profile" | awk '$1 == "total:" {sub("%", "", $3); print $3}')
+  printf '[{"metric":"code_lines","path":".","value":%s,"unit":"lines","better":""},{"metric":"coverage","path":".","value":%s,"unit":"percent of statements","better":"higher"}]\n' "$lines" "${cover:-0}"
   exit
 fi
 
@@ -59,7 +82,7 @@ fi
 )
 
 go vet ./...
-unformatted=$(gofmt -l $(find . -path ./web/node_modules -prune -o -name '*.go' -print) </dev/null)
+unformatted=$(find . -path ./web/node_modules -prune -o -name '*.go' -print0 | xargs -0 -r gofmt -l)
 if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"; exit 1; fi
 go run github.com/securego/gosec/v2/cmd/gosec@v2.29.0 -quiet ./...
 if [ "${1:-}" = changed ]; then
@@ -69,7 +92,8 @@ if [ "${1:-}" = changed ]; then
   }
   pkgs=$(bash scripts/affected-packages.sh "$base")
   [ -n "$pkgs" ] || exit 0
-  go test -p 2 $pkgs
+  read -ra list <<<"$pkgs"
+  go test -p 2 "${list[@]}"
   exit
 fi
 go test -race ./...
