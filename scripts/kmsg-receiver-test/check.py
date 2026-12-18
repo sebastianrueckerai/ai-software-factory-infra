@@ -1,6 +1,8 @@
 # check.py LOGS: the file exporter's output holds both lines, each with the
 # line as body, talos-time as its time and service.name talos-kmsg.
-import json, pathlib, sys
+import json
+import pathlib
+import sys
 
 sys.path.insert(0, "/t")
 import lines

@@ -1,7 +1,8 @@
 # build.py VALUES CONFIG: the test's collector config from the agent's values
 # (otelAgent as JSON): the receiver the logs pipeline takes, as the values
 # write it, and a file exporter in place of the OTLP one.
-import json, sys
+import json
+import sys
 
 with open(sys.argv[1]) as f:
     v = json.load(f)

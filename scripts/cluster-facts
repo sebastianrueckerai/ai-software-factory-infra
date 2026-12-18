@@ -5,7 +5,8 @@
 # after a rebuild's first tofu apply, or on the local base after the home
 # address changed.
 # Run from the repo: scripts/cluster-facts [hetzner|local]
-import os, sys
+import os
+import sys
 from pathlib import Path
 
 from factory_switch import write_cluster_facts

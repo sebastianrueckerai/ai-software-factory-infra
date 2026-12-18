@@ -1,5 +1,7 @@
 # check.py APP K8S_INFRA: what the file exporters wrote, by sending service.
-import json, pathlib, sys
+import json
+import pathlib
+import sys
 
 
 def resources(path):

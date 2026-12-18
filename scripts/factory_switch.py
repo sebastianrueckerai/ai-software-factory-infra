@@ -2,7 +2,15 @@
 # scripts/factory-on share. The Hetzner token comes from terraform.tfvars,
 # the OpenBao key from ~/repos/ai-software-factory/.env.seed; neither is
 # ever printed.
-import base64, ipaddress, json, re, subprocess, sys, time, urllib.error, urllib.request
+import base64
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 API = "https://api.hetzner.cloud/v1"
@@ -193,7 +201,9 @@ def write_cluster_facts(base):
     if base == "local":
         with urllib.request.urlopen("https://1.1.1.1/cdn-cgi/trace", timeout=15) as r:
             trace = dict(
-                l.split("=", 1) for l in r.read().decode().splitlines() if "=" in l
+                line.split("=", 1)
+                for line in r.read().decode().splitlines()
+                if "=" in line
             )
         home = ipaddress.ip_address(trace.get("ip", ""))
         if home.version != 4 or not home.is_global:

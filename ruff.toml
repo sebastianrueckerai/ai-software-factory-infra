@@ -1,6 +1,8 @@
-# E9 and F are syntax errors and pyflakes, B is bugbear, S104 is a bind to all interfaces,
+# E4 and E7 are imports and statements, E9 and F are syntax errors and pyflakes, B is bugbear, S104 is a bind to all interfaces,
 # PLW1510 is subprocess.run without check and SIM115 is a file opened without with.
+# BLE001, the blind except, is not selected: the three places that catch every exception do so on purpose
+# (a retry loop, a stand-in API server that answers each fault in the real API's shape, and a measurement that records a failure).
 # The scripts without an extension run under python3 as well.
 extend-include = ["scripts/cluster-facts", "scripts/cronjob-check", "scripts/factory-off", "scripts/factory-on", "scripts/helmrelease-check"]
 [lint]
-select = ["E9", "F", "B", "S104", "PLW1510", "SIM115"]
+select = ["E4", "E7", "E9", "F", "B", "S104", "PLW1510", "SIM115"]

@@ -9,7 +9,11 @@
 # saves the EUR 9.55 a day. On the local base (bases/local) the same backup
 # round runs, then the machines power down with their container and keep
 # their disks. Run from the repo: scripts/factory-off [hetzner|local]
-import json, os, subprocess, sys, time
+import json
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -90,7 +94,7 @@ def wait_off(sid, timeout):
 # --- backup round: needs the cluster up, so it runs first
 
 ready = run(["kubectl", "get", "nodes", "--no-headers"]).splitlines()
-if len(ready) != 3 or not all(" Ready " in l for l in ready):
+if len(ready) != 3 or not all(" Ready " in line for line in ready):
     sys.exit(f"nodes not 3x Ready, refusing to switch off:\n{ready}")
 
 run(

@@ -1,7 +1,9 @@
 # send.py URL SERVICE: one log, one gauge point and one span from service
 # SERVICE, each naming namespace victim on its resource and on its record,
 # in both of the forms the alert routing reads.
-import json, sys, urllib.request
+import json
+import sys
+import urllib.request
 
 url, service = sys.argv[1], sys.argv[2]
 named = [

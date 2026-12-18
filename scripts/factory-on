@@ -13,7 +13,11 @@
 # starts the machines' container instead; their disks kept everything. Run
 # from the repo:
 # scripts/factory-on [hetzner|local]
-import json, os, subprocess, sys, time
+import json
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 from factory_switch import (
@@ -129,7 +133,7 @@ while time.time() - t0 < 1200:  # etcd needs all three nodes before any turns Re
         text=True,
         check=False,
     ).stdout
-    states = [l.split()[1] for l in out.splitlines() if l.strip()]
+    states = [line.split()[1] for line in out.splitlines() if line.strip()]
     print(f"nodes: {states or 'api not up yet'}", flush=True)
     if len(states) == 3 and all(s == "Ready" for s in states):
         print("nodes Ready")

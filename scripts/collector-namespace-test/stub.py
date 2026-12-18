@@ -1,6 +1,8 @@
 # A Kubernetes API that knows one pod, app-0 of namespace tenant-a at
 # POD_IP: lists answer it, watches stay open and say nothing.
-import json, os, time
+import json
+import os
+import time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 POD = {
