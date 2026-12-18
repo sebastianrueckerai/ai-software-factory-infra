@@ -287,6 +287,9 @@ classes:
       manual: {}
       analyze_image: {}
       digest: {}
+      # the stored numbers of a file or a directory: lines, changes,
+      # complexity, refusals of structure rules
+      code_stats: {}
   # the prover (blind proofs): a report session on main that writes one
   # test per criterion of a plan and files them with file_proofs before the
   # builder writes code. agent_time is its whole session, its filings'
@@ -422,6 +425,10 @@ risk:
     # the prompts and the writing guide of the code repository, every text
     # that enters an agent's context: only Sebastian approves their merge
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    # a project's structure rules and its decision log: only the factory's
+    # switch of a plan that holds rules off and the architect's cards may
+    # change them, and the policy gate fails any other card that does
+    - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
@@ -432,9 +439,13 @@ risk:
     # check and scripts/pg-test.sh are the criteria runner's entry point,
     # which reports each proof's outcome: a change to them needs a person,
     # with no merge on a passed audit as class high has
-    - {class: runner, paths: ["check", "scripts/pg-test.sh"]}
+    # tool-versions and the settings files of the analysis programs decide
+    # which programs check runs and which of their findings count
+    - class: runner
+      paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
+    - {class: architecture, paths: ["architecture/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay
