@@ -27,7 +27,9 @@ fi
 if ! err=$(bao read ssh-client-signer/config/ca 2>&1 >/dev/null); then
   case $err in
     *"no default issuer currently configured"*) ;;
-    *) printf '%s\n' "$err" >&2; exit 1 ;;
+    *)
+      printf '%s\n' "$err" >&2; exit 1
+      ;;
   esac
   bao write ssh-client-signer/config/ca generate_signing_key=true key_type=ssh-ed25519 >/dev/null
   changed="$changed ssh-client-signer/config/ca"

@@ -7,7 +7,8 @@
 set -eu
 name=${INSTANCE:-local}
 docker exec "factory-$name" sh -c 'grep -q aisoftwarefactory /etc/hosts || echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts'
-tty=""; [ -t 0 ] && tty="-t"
+tty=""
+[ -t 0 ] && tty="-t"
 docker image inspect factory-local-tools:1 >/dev/null 2>&1 ||
   docker build -q -t factory-local-tools:1 -f "$(dirname "$0")/Dockerfile.tools" "$(dirname "$0")" >/dev/null
 exec docker run --rm -i $tty --network "container:factory-$name" \

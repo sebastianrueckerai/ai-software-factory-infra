@@ -77,7 +77,9 @@ for _ in $(seq 40); do
   grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" && break
   sleep 1
 done
-grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" || { docker logs "$net-collector" 2>&1 | tail -20; exit 1; }
+grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" || {
+  docker logs "$net-collector" 2>&1 | tail -20; exit 1
+}
 send "$subnet.12" "http://$subnet.11:4318" app-a
 send "$subnet.13" "http://$subnet.11:4318" stranger
 send "$subnet.13" "http://$subnet.11:4319" k8s-infra logs

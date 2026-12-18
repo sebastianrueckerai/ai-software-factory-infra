@@ -34,7 +34,8 @@ case_() {
   local name=$1 token=$2 want_rc=$3 want_out=$4 want_version=$5 want_pub=$6; shift 6
   local before rc out why=""
   before=$(cat "$t/code/k8s/$pair.pub" 2>/dev/null)
-  out=$(BAO_TOKEN=$token "$here/../cosign-keygen.sh" "$@" "$t/code" 2>&1); rc=$?
+  out=$(BAO_TOKEN=$token "$here/../cosign-keygen.sh" "$@" "$t/code" 2>&1)
+  rc=$?
   [ "$rc" = "$want_rc" ] || why="$why exit $rc, want $want_rc;"
   grep -qxF -- "$want_out" <<<"$out" || why="$why no line [$want_out];"
   [ "$(version)" = "$want_version" ] || why="$why version [$(version)], want [$want_version];"
@@ -46,7 +47,13 @@ case_() {
   fi
   [ -z "$(ls -A "$TMPDIR")" ] || why="$why left $(ls -A "$TMPDIR") in TMPDIR;"
   ! grep -rqs "PRIVATE KEY" "$t" || why="$why a private key in a file;"
-  if [ -z "$why" ]; then pass=$((pass+1)); echo "PASS $name"; else fail=$((fail+1)); printf 'FAIL %s:%s\n%s\n' "$name" "$why" "$out"; fi
+  if [ -z "$why" ]; then
+    pass=$((pass + 1))
+    echo "PASS $name"
+  else
+    fail=$((fail + 1))
+    printf 'FAIL %s:%s\n%s\n' "$name" "$why" "$out"
+  fi
 }
 pair=cosign
 case_ fresh root-test 0 "cosign-keygen: factory/cosign written to OpenBao and checked; its public half is $t/code/k8s/cosign.pub" 1 new

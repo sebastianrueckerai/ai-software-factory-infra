@@ -32,7 +32,7 @@ prune() {
 }
 capof() {
   c=$(cat "$stamps/$(basename "$1")" 2>/dev/null)
-  case $c in ''|*[!0-9]*) echo "$default" ;; *) echo "$c" ;; esac
+  case $c in '' | *[!0-9]*) echo "$default" ;; *) echo "$c" ;; esac
 }
 if [ "${1:-}" = sweep ]; then
   set +e
@@ -52,9 +52,9 @@ while [ $# -gt 0 ]; do
   [ "$1" = -s ] && size=${2:-}
   shift
 done
-case $size in ''|*[!0-9]*|0) cap=$default ;; *) cap=$((size / 1048576)) ;; esac
+case $size in '' | *[!0-9]* | 0) cap=$default ;; *) cap=$((size / 1048576)) ;; esac
 mkdir -p "$stamps"
-echo "$cap" > "$stamps/$(basename "$VOL_DIR")"
+echo "$cap" >"$stamps/$(basename "$VOL_DIR")"
 for d in "$root"/*/; do
   s=$stamps/$(basename "$d")
   [ -e "$s" ] || touch "$s"

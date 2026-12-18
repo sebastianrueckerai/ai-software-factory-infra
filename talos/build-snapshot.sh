@@ -6,7 +6,9 @@ set -euo pipefail
 
 VERSION=1.14.1
 SID=$(curl -fsS -X POST --data-binary @"$(dirname "$0")/schematic.yaml" https://factory.talos.dev/schematics | jq -r .id)
-[ "$SID" = d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5 ] || { echo "schematic ID drifted: $SID" >&2; exit 1; }
+[ "$SID" = d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5 ] || {
+  echo "schematic ID drifted: $SID" >&2; exit 1
+}
 : "${HCLOUD_TOKEN:?HCLOUD_TOKEN is required}"
 HOME_CIDR=${HOME_CIDR:-$(curl -fsS https://api.ipify.org)/32}
 NAME=talos-snapshot-build
@@ -20,7 +22,7 @@ status() { hc "$API/servers/$SRV" | jq -r .server.status; }
 
 SRV="" FW="" KEY=""
 teardown() {
-  [ -n "$SRV" ] && hc -X DELETE "$API/servers/$SRV" >/dev/null && \
+  [ -n "$SRV" ] && hc -X DELETE "$API/servers/$SRV" >/dev/null &&
     while hc "$API/servers/$SRV" >/dev/null 2>&1; do sleep 5; done
   # The firewall stays "in use" (422) for a while after its server is gone.
   [ -n "$FW" ] && until hc -X DELETE "$API/firewalls/$FW" >/dev/null 2>&1; do sleep 5; done

@@ -21,10 +21,14 @@ TOOLS_ENV=$STATE/tools.env SEED_ENV=$STATE/seed.env
 SSL_CERT_FILE=$STATE/ca.crt
 export TOOLS_ENV SEED_ENV SSL_CERT_FILE CURL_CA_BUNDLE="$SSL_CERT_FILE" GIT_SSL_CAINFO="$SSL_CERT_FILE"
 crane=$(go env GOPATH)/bin/crane
-[ -x "$crane" ] || { echo "no $crane: go install github.com/google/go-containerregistry/cmd/crane@latest" >&2; exit 1; }
+[ -x "$crane" ] || {
+  echo "no $crane: go install github.com/google/go-containerregistry/cmd/crane@latest" >&2; exit 1
+}
 FJ=https://git.aisoftwarefactory.world
 say() { echo "== $(date +%T) trial: $*"; }
-die() { echo "trial: $*" >&2; exit 1; }
+die() {
+  echo "trial: $*" >&2; exit 1
+}
 var() { sed -n "s/^$1=//p" "$SEED_ENV" | tail -1; }
 fj() { curl -fsS -u "factory-admin:$(var FORGEJO_FACTORY_ADMIN_PASSWORD)" -H 'Content-Type: application/json' "$@"; }
 status() { curl -sS -o /dev/null -w '%{http_code}' -u "factory-admin:$(var FORGEJO_FACTORY_ADMIN_PASSWORD)" "$@"; }
@@ -37,7 +41,7 @@ live() {
 lk() { live kubectl --kubeconfig "$HOME/factory-local/kubeconfig" "$@"; }
 # the documents of a rendering by kind and name (regular expressions)
 pick() {
-  python3 - "$@" << 'PY'
+  python3 - "$@" <<'PY'
 import re, sys, yaml
 f, kind, name = sys.argv[1:4]
 docs = [d for d in yaml.safe_load_all(open(f)) if d and re.fullmatch(kind, d['kind']) and re.fullmatch(name, d['metadata']['name'])]
@@ -50,24 +54,25 @@ psql() { kubectl -n platform exec -i sf-cluster-1 -c postgres -- psql -qtA "$@";
 # renders them
 render() {
   mkdir -p "$R"
-  kubectl kustomize "$repo/clusters/trial/platform" > "$R/platform.yaml"
-  kubectl kustomize "$repo/clusters/trial" > "$R/flux.yaml"
+  kubectl kustomize "$repo/clusters/trial/platform" >"$R/platform.yaml"
+  kubectl kustomize "$repo/clusters/trial" >"$R/flux.yaml"
   # the commit the live factory ran at the trial's first build, kept after
   if [ ! -s "$R/code-commit" ]; then
     rev=$(lk -n flux-system get gitrepository factory-code -o jsonpath='{.status.artifact.revision}')
-    echo "${rev#*sha1:}" > "$R/code-commit"
+    echo "${rev#*sha1:}" >"$R/code-commit"
   fi
   commit=$(cat "$R/code-commit")
   git -C "$code" cat-file -e "$commit^{commit}" 2>/dev/null || live git -C "$code" fetch -q origin main
   git -C "$code" cat-file -e "$commit^{commit}" || die "$code lacks $commit, the live factory's commit"
-  rm -rf "$R/code"; mkdir -p "$R/code"
+  rm -rf "$R/code"
+  mkdir -p "$R/code"
   git -C "$code" archive "$commit" k8s | tar -x -C "$R/code"
-  python3 - "$R/flux.yaml" > "$R/code/kustomization.yaml" << 'PY'
+  python3 - "$R/flux.yaml" >"$R/code/kustomization.yaml" <<'PY'
 import sys, yaml
 k = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d['kind'] == 'Kustomization' and d['metadata']['name'] == 'factory')
 yaml.safe_dump({'resources': ['k8s'], 'patches': k['spec'].get('patches', [])}, sys.stdout)
 PY
-  kubectl kustomize "$R/code" > "$R/code.yaml"
+  kubectl kustomize "$R/code" >"$R/code.yaml"
   refuse "$R/platform.yaml" "$R/flux.yaml" "$R/code.yaml"
 }
 
@@ -101,18 +106,21 @@ envs() {
     umask 077
     for k in ZAI_CODING_KEY ALIBABA_CLOUD_KEY FIRECRAWL_KEY REPLICATE_KEY FAL_AI_KEY TYPESAFE_AI_KEY HETZNER_CI_KEY HETZNER_AGENT_KEY CLOUDFLARE_DNS_TOKEN; do
       echo "$k=trial-dummy"
-    done > "$TOOLS_ENV"
-    echo "HETZNER_S3_ACCESS_KEY_ID=trial$(openssl rand -hex 8)" >> "$TOOLS_ENV"
-    echo "HETZNER_S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)" >> "$TOOLS_ENV"
+    done >"$TOOLS_ENV"
+    echo "HETZNER_S3_ACCESS_KEY_ID=trial$(openssl rand -hex 8)" >>"$TOOLS_ENV"
+    echo "HETZNER_S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)" >>"$TOOLS_ENV"
     for k in SF_PG_APP_PASSWORD SF_PG_FORGEJO_PASSWORD SF_PG_LITELLM_PASSWORD SF_PG_TEMPORAL_PASSWORD SF_PG_GATEWAY_PASSWORD \
       FORGEJO_SECRET_KEY FORGEJO_ADMIN_PASSWORD FORGEJO_BOT_PASSWORD FORGEJO_WEBHOOK_SECRET SIGNOZ_ADMIN_PASSWORD; do
       echo "$k=$(openssl rand -hex 24)"
-    done > "$SEED_ENV"
-    echo "LITELLM_MASTER_KEY=sk-$(openssl rand -hex 24)" >> "$SEED_ENV"
+    done >"$SEED_ENV"
+    echo "LITELLM_MASTER_KEY=sk-$(openssl rand -hex 24)" >>"$SEED_ENV"
   )
 }
 
-seed() { bash "$repo/scripts/seed-secrets.sh" > "$R/seed.log" 2>&1 || { tail -20 "$R/seed.log"; die "scripts/seed-secrets.sh failed"; }; }
+seed() { bash "$repo/scripts/seed-secrets.sh" >"$R/seed.log" 2>&1 || {
+  tail -20 "$R/seed.log"
+  die "scripts/seed-secrets.sh failed"
+}; }
 
 # the edge's certificates from the trial's CA, and the CA for cert-manager
 # and Flux
@@ -140,14 +148,14 @@ release() {
   oci=$(pick "$R/platform.yaml" OCIRepository "$1")
   url=$(printf "%s" "$oci" | sed -n 's|^  url: oci://||p') digest=$(printf "%s" "$oci" | grep -o 'sha256:[0-9a-f]*')
   layer=$(live crane manifest "$url@$digest" | jq -r '.layers[] | select(.mediaType | endswith("helm.chart.content.v1.tar+gzip")) | .digest')
-  live crane blob "$url@$layer" > "$R/$1.tgz"
-  pick "$R/platform.yaml" HelmRelease "$1" | python3 -c 'import sys, yaml; yaml.safe_dump(yaml.safe_load(sys.stdin)["spec"]["values"], sys.stdout)' > "$R/$1-values.yaml"
+  live crane blob "$url@$layer" >"$R/$1.tgz"
+  pick "$R/platform.yaml" HelmRelease "$1" | python3 -c 'import sys, yaml; yaml.safe_dump(yaml.safe_load(sys.stdin)["spec"]["values"], sys.stdout)' >"$R/$1-values.yaml"
   helm install "$1" "$R/$1.tgz" -n "$ns" -f "$R/$1-values.yaml" --wait --timeout 15m >/dev/null
 }
 
 account() { # <login> [password variable]: made when missing
   [ "$(status "$FJ/api/v1/users/$1")" = 200 ] && return
-  P=$( [ -n "${2:-}" ] && var "$2" || openssl rand -hex 24) jq -n --arg u "$1" \
+  P=$([ -n "${2:-}" ] && var "$2" || openssl rand -hex 24) jq -n --arg u "$1" \
     '{username: $u, email: ($u + "@factory.local"), password: $ENV.P, must_change_password: false}' |
     fj -o /dev/null -X POST "$FJ/api/v1/admin/users" -d @-
 }
@@ -170,7 +178,8 @@ minted() { # <name> <user> <token name> <scopes json> [repositories json]: secre
 repos() {
   [ "$(status "$FJ/api/v1/orgs/sf")" = 200 ] || fj -o /dev/null -X POST "$FJ/api/v1/orgs" -d '{"username":"sf","visibility":"private"}'
   for r in ai-software-factory-code:main:false ai-software-factory-infra:main:false ai-software-factory:master:true; do
-    n=${r%%:*} b=${r#*:}; b=${b%:*}
+    n=${r%%:*} b=${r#*:}
+    b=${b%:*}
     [ "$(status "$FJ/api/v1/repos/sf/$n")" = 200 ] ||
       fj -o /dev/null -X POST "$FJ/api/v1/orgs/sf/repos" -d "{\"name\":\"$n\",\"private\":true,\"auto_init\":${r##*:},\"default_branch\":\"$b\"}"
   done
@@ -197,7 +206,8 @@ repos() {
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
   (cd "$here/demo/template" && find . -type f | sed 's|^\./||') | while read -r f; do
-    mode=100644; [ ! -x "$here/demo/template/$f" ] || mode=100755
+    mode=100644
+    [ ! -x "$here/demo/template/$f" ] || mode=100755
     add "$here/demo/template/$f" "factory/templates/demo/$f" $mode
   done
   tree=$(GIT_INDEX_FILE=$idx git -C "$repo" write-tree)
@@ -248,7 +258,7 @@ logins() {
 # the store's Helm repository, and the two files the build VMs read. A digest
 # the live store lacks is left to the node's pull at its upstream.
 store() {
-  python3 - "$R" "$repo/k8s/platform" "$repo/clusters" > "$R/store.txt" << 'PY'
+  python3 - "$R" "$repo/k8s/platform" "$repo/clusters" >"$R/store.txt" <<'PY'
 import pathlib, re, sys, yaml
 pins = {}
 for root in sys.argv[2:]:
@@ -278,8 +288,11 @@ PY
   export DOCKER_CONFIG="$STATE/trial-docker"
   mkdir -p "$DOCKER_CONFIG" "$STATE/live" "$STATE/store"
   var FORGEJO_FACTORY_ADMIN_PASSWORD | "$crane" auth login git.aisoftwarefactory.world -u factory-admin --password-stdin >/dev/null 2>&1
-  (umask 077; lk -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d |
-    jq -Rn '{auths: {"git.aisoftwarefactory.world": {auth: ("factory-registry-read:" + input | @base64)}}}' > "$STATE/live/config.json")
+  (
+    umask 077
+    lk -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d |
+      jq -Rn '{auths: {"git.aisoftwarefactory.world": {auth: ("factory-registry-read:" + input | @base64)}}}' >"$STATE/live/config.json"
+  )
   while read -r kind path digest; do
     out=$STATE/store/$(echo "$path" | tr / _)
     case $kind in
@@ -291,19 +304,21 @@ PY
           continue
         fi
         rm -rf "$out"
-        live crane pull --format oci "$ref@$digest" "$out" 2>> "$R/crane.log"
-        "$crane" push "$out" "$ref:trial-$(echo "${digest#sha256:}" | cut -c1-12)" > /dev/null 2>> "$R/crane.log"
+        live crane pull --format oci "$ref@$digest" "$out" 2>>"$R/crane.log"
+        "$crane" push "$out" "$ref:trial-$(echo "${digest#sha256:}" | cut -c1-12)" >/dev/null 2>>"$R/crane.log"
         rm -rf "$out"
         [ "$("$crane" digest "$ref@$digest")" = "$digest" ] || die "$ref@$digest: the copy's digest differs"
-        echo "copied $path@$digest" ;;
+        echo "copied $path@$digest"
+        ;;
       chart)
         [ "$(status "$FJ/api/packages/upstream/helm/$path")" = 200 ] && continue
         live curl -fsS -o "$out" "$FJ/api/packages/upstream/helm/$path"
         fj -o /dev/null -X POST --upload-file "$out" "$FJ/api/packages/upstream/helm/api/charts"
         rm -f "$out"
-        echo "copied chart $path" ;;
+        echo "copied chart $path"
+        ;;
     esac
-  done < "$R/store.txt"
+  done <"$R/store.txt"
   # the files the build VMs read: buildkit, which a VM's cloud-init
   # installs, and the image the agent boots
   for pkg in buildkit debian-cloud; do
@@ -325,126 +340,138 @@ unseal() {
   until [ "$(st initialized)" = true ] || [ "$(st initialized)" = false ]; do sleep 5; done
   if [ "$(st initialized)" = false ]; then
     kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json |
-      jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' >> "$SEED_ENV"
+      jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' >>"$SEED_ENV"
   fi
-  if [ "$(st sealed)" = false ]; then echo "OpenBao: unsealed already"; return; fi
+  if [ "$(st sealed)" = false ]; then
+    echo "OpenBao: unsealed already"; return
+  fi
   var OPENBAO_UNSEAL_KEY | kubectl -n platform exec -i openbao-0 -- sh -c 'read -r k; bao operator unseal "$k"' >/dev/null
   [ "$(st sealed)" = false ] || die "OpenBao is still sealed"
   echo "OpenBao: was sealed, unsealed with the key in seed.env"
 }
 
 case $1 in
-factory)
-  say "render clusters/trial and the live factory's code; refuse the live factory's storage"
-  render
-  envs
-  say "namespaces, priority classes, local-path, the CNPG operator, coredns"
-  kubectl apply -f "$repo/k8s/platform/namespaces.yaml" -f "$repo/k8s/platform/priority-classes.yaml" >/dev/null
-  kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
-  kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/cnpg/operator" >/dev/null
-  kubectl apply -f "$repo/k8s/platform/coredns.yaml" >/dev/null
-  kubectl -n kube-system delete pod -l k8s-app=kube-dns >/dev/null
-  kubectl -n cnpg-system wait --for=condition=Available deploy --all --timeout=10m >/dev/null
-  kubectl -n local-path-storage wait --for=condition=Available deploy/local-path-provisioner --timeout=10m >/dev/null
-  say "secrets, first pass"
-  seed
-  dummies
-  say "Postgres"
-  pick "$R/platform.yaml" 'Cluster|Database' '.*' | kubectl apply -f - >/dev/null
-  until kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null 2>&1; do sleep 10; done
-  [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = 'gateway'")" = 1 ] ||
-    { printf '\\set pw %s\n' "$(var SF_PG_GATEWAY_PASSWORD)"; echo "CREATE ROLE gateway LOGIN PASSWORD :'pw';"; } | psql -v ON_ERROR_STOP=1
-  say "the edge and Forgejo"
-  certs
-  pick "$R/platform.yaml" 'Gateway|HTTPRoute' '.*' | kubectl apply -f - >/dev/null
-  release forgejo
-  until [ "$(status "$FJ/api/v1/user")" = 200 ]; do sleep 5; done
-  say "Forgejo's organisation, repositories and accounts"
-  repos
-  seed
-  logins
-  say "the store, from the live store"
-  store
-  say "cert-manager, whose resources the platform holds"
-  release cert-manager
-  say "Flux on clusters/trial"
-  kubectl apply --server-side --force-conflicts -f "$R/flux.yaml" >/dev/null
-  say "OpenBao"
-  unseal
-  BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
-  seed
-  FORGEJO_URL=$FJ bash "$repo/scripts/setup-factory-merge.sh"
-  until kubectl -n forgejo get cronjob console-oauth >/dev/null 2>&1; do sleep 5; done
-  kubectl -n factory get secret console-oauth >/dev/null 2>&1 ||
-    kubectl -n forgejo create job "console-oauth-trial-$(date +%s)" --from=cronjob/console-oauth >/dev/null
-  ;;
-card)
-  say "the demo project, registered by factoryd"
-  t0=$(date +%s)
-  until [ "$(status "$FJ/api/v1/repos/demo/demo/branches/main")" = 200 ] &&
-    fj "$FJ/api/v1/repos/demo/demo/labels" | jq -e 'any(.[]; .name == "agent")' >/dev/null; do
-    [ $(($(date +%s) - t0)) -lt 900 ] || die "demo/demo is not registered after 15 minutes: kubectl -n factory logs deploy/factoryd"
-    sleep 10
-  done
-  mem() { kubectl get --raw /api/v1/nodes/sf-0/proxy/stats/summary | jq '.node.memory.workingSetBytes / 1048576 | floor'; }
-  echo "node working set before the card: $(mem) MiB"
-  # sebastian, a writer and an assignee of every factory project, files it;
-  # its reproduction fails at the base and passes once a line is added
-  lines=$( (fj "$FJ/api/v1/repos/demo/demo/raw/load.txt" 2>/dev/null || true) | wc -l)
-  tok=$(token sebastian trial-card '["write:issue","read:repository","read:user"]')
-  agent=$(fj "$FJ/api/v1/repos/demo/demo/labels" | jq '.[] | select(.name == "agent") | .id')
-  n=$(jq -n --argjson l "$agent" --arg r "test \"\$(cat load.txt 2>/dev/null | wc -l)\" -gt $lines" '{title: "Add a timestamp line to load.txt", labels: [$l],
+  factory)
+    say "render clusters/trial and the live factory's code; refuse the live factory's storage"
+    render
+    envs
+    say "namespaces, priority classes, local-path, the CNPG operator, coredns"
+    kubectl apply -f "$repo/k8s/platform/namespaces.yaml" -f "$repo/k8s/platform/priority-classes.yaml" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/cnpg/operator" >/dev/null
+    kubectl apply -f "$repo/k8s/platform/coredns.yaml" >/dev/null
+    kubectl -n kube-system delete pod -l k8s-app=kube-dns >/dev/null
+    kubectl -n cnpg-system wait --for=condition=Available deploy --all --timeout=10m >/dev/null
+    kubectl -n local-path-storage wait --for=condition=Available deploy/local-path-provisioner --timeout=10m >/dev/null
+    say "secrets, first pass"
+    seed
+    dummies
+    say "Postgres"
+    pick "$R/platform.yaml" 'Cluster|Database' '.*' | kubectl apply -f - >/dev/null
+    until kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null 2>&1; do sleep 10; done
+    [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = 'gateway'")" = 1 ] ||
+      {
+        printf '\\set pw %s\n' "$(var SF_PG_GATEWAY_PASSWORD)"
+        echo "CREATE ROLE gateway LOGIN PASSWORD :'pw';"
+      } | psql -v ON_ERROR_STOP=1
+    say "the edge and Forgejo"
+    certs
+    pick "$R/platform.yaml" 'Gateway|HTTPRoute' '.*' | kubectl apply -f - >/dev/null
+    release forgejo
+    until [ "$(status "$FJ/api/v1/user")" = 200 ]; do sleep 5; done
+    say "Forgejo's organisation, repositories and accounts"
+    repos
+    seed
+    logins
+    say "the store, from the live store"
+    store
+    say "cert-manager, whose resources the platform holds"
+    release cert-manager
+    say "Flux on clusters/trial"
+    kubectl apply --server-side --force-conflicts -f "$R/flux.yaml" >/dev/null
+    say "OpenBao"
+    unseal
+    BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
+    seed
+    FORGEJO_URL=$FJ bash "$repo/scripts/setup-factory-merge.sh"
+    until kubectl -n forgejo get cronjob console-oauth >/dev/null 2>&1; do sleep 5; done
+    kubectl -n factory get secret console-oauth >/dev/null 2>&1 ||
+      kubectl -n forgejo create job "console-oauth-trial-$(date +%s)" --from=cronjob/console-oauth >/dev/null
+    ;;
+  card)
+    say "the demo project, registered by factoryd"
+    t0=$(date +%s)
+    until [ "$(status "$FJ/api/v1/repos/demo/demo/branches/main")" = 200 ] &&
+      fj "$FJ/api/v1/repos/demo/demo/labels" | jq -e 'any(.[]; .name == "agent")' >/dev/null; do
+      [ $(($(date +%s) - t0)) -lt 900 ] || die "demo/demo is not registered after 15 minutes: kubectl -n factory logs deploy/factoryd"
+      sleep 10
+    done
+    mem() { kubectl get --raw /api/v1/nodes/sf-0/proxy/stats/summary | jq '.node.memory.workingSetBytes / 1048576 | floor'; }
+    echo "node working set before the card: $(mem) MiB"
+    # sebastian, a writer and an assignee of every factory project, files it;
+    # its reproduction fails at the base and passes once a line is added
+    lines=$( (fj "$FJ/api/v1/repos/demo/demo/raw/load.txt" 2>/dev/null || true) | wc -l)
+    tok=$(token sebastian trial-card '["write:issue","read:repository","read:user"]')
+    agent=$(fj "$FJ/api/v1/repos/demo/demo/labels" | jq '.[] | select(.name == "agent") | .id')
+    n=$(jq -n --argjson l "$agent" --arg r "test \"\$(cat load.txt 2>/dev/null | wc -l)\" -gt $lines" '{title: "Add a timestamp line to load.txt", labels: [$l],
       body: ("Append one timestamp line, the output of the date command, to load.txt at the root of the repository. Keep the lines that are there. It changes no code.\n\n```repro\n" + $r + "\n```\n")}' |
-    curl -fsS -H "Authorization: token $tok" -H 'Content-Type: application/json' -X POST "$FJ/api/v1/repos/demo/demo/issues" -d @- | jq .number)
-  say "filed: demo/demo#$n, by sebastian, label agent"
-  peak=0 pods=$R/card-pods.txt
-  : > "$pods"
-  t0=$(date +%s)
-  while :; do
-    m=$(mem); [ "${m:-0}" -le "$peak" ] || peak=$m
-    kubectl get pods -A -o json | jq -r '.items[] | select(.spec.runtimeClassName == "gvisor" and (.metadata.namespace | startswith("factory-agents-")))
+      curl -fsS -H "Authorization: token $tok" -H 'Content-Type: application/json' -X POST "$FJ/api/v1/repos/demo/demo/issues" -d @- | jq .number)
+    say "filed: demo/demo#$n, by sebastian, label agent"
+    peak=0 pods=$R/card-pods.txt
+    : >"$pods"
+    t0=$(date +%s)
+    while :; do
+      m=$(mem)
+      [ "${m:-0}" -le "$peak" ] || peak=$m
+      kubectl get pods -A -o json | jq -r '.items[] | select(.spec.runtimeClassName == "gvisor" and (.metadata.namespace | startswith("factory-agents-")))
       | "\(.metadata.namespace)/\(.metadata.name) runtimeClass \(.spec.runtimeClassName), image \(.spec.containers[0].image | split("@")[0]), \(.spec.containers[0].resources.requests.memory) requested"' |
-      while read -r line; do grep -qxF "$line" "$pods" || { echo "$line" >> "$pods"; echo "sandbox pod: $line"; }; done
-    row=$(psql -d gateway -F ' ' -c "SELECT id, coalesce(nullif(track, ''), '-'), status, pr_number, coalesce(nullif(merge_commit, ''), '-'), coalesce(nullif(gate, ''), '-') FROM tasks WHERE repository = 'demo/demo' AND issue_number = $n")
-    [ "$row" = "${last:-}" ] || { echo "card: $row"; last=$row since=$(date +%s); }
-    read -r id track _ pull merge gate <<EOF
+        while read -r line; do grep -qxF "$line" "$pods" || {
+          echo "$line" >>"$pods"
+          echo "sandbox pod: $line"
+        }; done
+      row=$(psql -d gateway -F ' ' -c "SELECT id, coalesce(nullif(track, ''), '-'), status, pr_number, coalesce(nullif(merge_commit, ''), '-'), coalesce(nullif(gate, ''), '-') FROM tasks WHERE repository = 'demo/demo' AND issue_number = $n")
+      [ "$row" = "${last:-}" ] || {
+        echo "card: $row"
+        last=$row since=$(date +%s)
+      }
+      read -r id track _ pull merge gate <<EOF
 $row
 EOF
-    [ "$merge" = - ] || [ -z "$merge" ] || break
-    # a card that waits for a human's approval does not merge by itself
-    if [ "$gate" = approval ] && [ $(($(date +%s) - since)) -gt 120 ]; then
-      fj "$FJ/api/v1/repos/demo/demo/issues/$pull/comments" | jq -r '.[].body' | tail -40
-      die "card $id waits for a human's approval of pull request #$pull (the comments above say why)"
-    fi
-    [ $(($(date +%s) - t0)) -lt 3600 ] || die "no merge after an hour; the card: $row"
-    sleep 5
-  done
-  pr=$(fj "$FJ/api/v1/repos/demo/demo/pulls/$pull")
-  head=$(printf "%s" "$pr" | jq -r .head.sha)
-  echo "== the card's path"
-  echo "filed:   demo/demo#$n by sebastian"
-  echo "track:   $track (card $id)"
-  sed 's/^/session: /' "$pods"
-  [ -s "$pods" ] || die "no sandbox pod under gVisor was seen"
-  echo "handler: RuntimeClass gvisor runs $(kubectl get runtimeclass gvisor -o jsonpath='{.handler}')"
-  echo "checks:  $(fj "$FJ/api/v1/repos/demo/demo/commits/$head/status" | jq -r '"\(.state): " + ([.statuses[] | "\(.context) \(.status)"] | join(", "))')"
-  echo "merged:  pull request #$pull $(printf "%s" "$pr" | jq -r '"\(.title) from \(.head.repo.full_name // .head.label), merged \(.merged) by \(.merged_by.login) at \(.merged_at), merge commit \(.merge_commit_sha)"')"
-  echo "main:    $(fj "$FJ/api/v1/repos/demo/demo/branches/main" | jq -r .commit.id), load.txt: $(fj "$FJ/api/v1/repos/demo/demo/raw/load.txt" | tr '\n' ' ')"
-  echo "memory:  node working set peaked at $peak MiB during the card"
-  [ "$(printf "%s" "$pr" | jq -r .merged)" = true ] || die "pull request #$pull is not merged"
-  ;;
-check)
-  say "every part healthy"
-  kubectl get helmrelease -A
-  kubectl -n platform get cluster sf-cluster
-  [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq -r .sealed)" = false ] || die "OpenBao is sealed"
-  echo "OpenBao: unsealed"
-  for d in factoryd factory-gateway fake-provider s3; do kubectl -n factory rollout status "deploy/$d" --timeout=2m; done
-  dummies
-  refuse "$R/platform.yaml" "$R/flux.yaml" "$R/code.yaml"
-  kubectl get deploy,statefulset,cronjob,helmrelease,cluster -A -o yaml > "$R/running.yaml"
-  refuse "$R/running.yaml"
-  echo "no live bucket, archive, mirror or provider key, rendered or running"
-  ;;
-*) die "unknown command $1" ;;
+      [ "$merge" = - ] || [ -z "$merge" ] || break
+      # a card that waits for a human's approval does not merge by itself
+      if [ "$gate" = approval ] && [ $(($(date +%s) - since)) -gt 120 ]; then
+        fj "$FJ/api/v1/repos/demo/demo/issues/$pull/comments" | jq -r '.[].body' | tail -40
+        die "card $id waits for a human's approval of pull request #$pull (the comments above say why)"
+      fi
+      [ $(($(date +%s) - t0)) -lt 3600 ] || die "no merge after an hour; the card: $row"
+      sleep 5
+    done
+    pr=$(fj "$FJ/api/v1/repos/demo/demo/pulls/$pull")
+    head=$(printf "%s" "$pr" | jq -r .head.sha)
+    echo "== the card's path"
+    echo "filed:   demo/demo#$n by sebastian"
+    echo "track:   $track (card $id)"
+    sed 's/^/session: /' "$pods"
+    [ -s "$pods" ] || die "no sandbox pod under gVisor was seen"
+    echo "handler: RuntimeClass gvisor runs $(kubectl get runtimeclass gvisor -o jsonpath='{.handler}')"
+    echo "checks:  $(fj "$FJ/api/v1/repos/demo/demo/commits/$head/status" | jq -r '"\(.state): " + ([.statuses[] | "\(.context) \(.status)"] | join(", "))')"
+    echo "merged:  pull request #$pull $(printf "%s" "$pr" | jq -r '"\(.title) from \(.head.repo.full_name // .head.label), merged \(.merged) by \(.merged_by.login) at \(.merged_at), merge commit \(.merge_commit_sha)"')"
+    echo "main:    $(fj "$FJ/api/v1/repos/demo/demo/branches/main" | jq -r .commit.id), load.txt: $(fj "$FJ/api/v1/repos/demo/demo/raw/load.txt" | tr '\n' ' ')"
+    echo "memory:  node working set peaked at $peak MiB during the card"
+    [ "$(printf "%s" "$pr" | jq -r .merged)" = true ] || die "pull request #$pull is not merged"
+    ;;
+  check)
+    say "every part healthy"
+    kubectl get helmrelease -A
+    kubectl -n platform get cluster sf-cluster
+    [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq -r .sealed)" = false ] || die "OpenBao is sealed"
+    echo "OpenBao: unsealed"
+    for d in factoryd factory-gateway fake-provider s3; do kubectl -n factory rollout status "deploy/$d" --timeout=2m; done
+    dummies
+    refuse "$R/platform.yaml" "$R/flux.yaml" "$R/code.yaml"
+    kubectl get deploy,statefulset,cronjob,helmrelease,cluster -A -o yaml >"$R/running.yaml"
+    refuse "$R/running.yaml"
+    echo "no live bucket, archive, mirror or provider key, rendered or running"
+    ;;
+  *) die "unknown command $1" ;;
 esac

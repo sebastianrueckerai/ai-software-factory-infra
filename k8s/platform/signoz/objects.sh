@@ -195,7 +195,10 @@ retention() { # signal, [delete, move] as SigNoz reports it, as wanted, status, 
   elif [ "$status" != failed ] && [ "$have" = "$want" ]; then
     say "retention $sig no change"
   else
-    [ "$status" = failed ] && { say "retention $sig: the last set failed"; rc=1; }
+    [ "$status" = failed ] && {
+      say "retention $sig: the last set failed"
+      rc=1
+    }
     "$@" >/dev/null
     say "retention $sig set: to S3 after $HOT_DAYS days, deleted after $RETENTION_DAYS days"
   fi

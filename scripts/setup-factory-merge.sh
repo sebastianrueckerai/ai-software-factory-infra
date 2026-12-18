@@ -14,7 +14,9 @@
 # $FORGEJO_URL) and needs kubectl context admin@sf. Prints no secret value
 # and puts none on a command line: curl and kubectl read them from a pipe.
 set -euo pipefail
-set -a; source "${SEED_ENV:-$HOME/repos/ai-software-factory/.env.seed}"; set +a
+set -a
+source "${SEED_ENV:-$HOME/repos/ai-software-factory/.env.seed}"
+set +a
 F=${FORGEJO_URL:-https://git.aisoftwarefactory.world}/api/v1
 R=sf/ai-software-factory-code
 A="factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD"
@@ -24,7 +26,10 @@ I=sf/ai-software-factory-infra
 # be a writer on both repositories (seed-secrets.sh) before anything changes
 for r in $R $I; do
   perm=$(c "$F/repos/$r/collaborators/controller/permission" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("permission", ""))' || true)
-  case $perm in write | admin) ;; *) echo "controller is not a writer on $r (\"$perm\"): run seed-secrets.sh first; nothing changed"; exit 1 ;; esac
+  case $perm in write | admin) ;; *)
+    echo "controller is not a writer on $r (\"$perm\"): run seed-secrets.sh first; nothing changed"; exit 1
+    ;;
+  esac
 done
 # 1. the bots: <user> <secret> <scopes, comma-separated> <repository>....
 # The user comes from the site admin API, its password random and discarded
@@ -72,7 +77,9 @@ print("yes" if any(t["name"] == u and t.get("token_last_eight") == os.environ["L
 u, scopes, *repos = sys.argv[1:]
 print(json.dumps({"name": u, "scopes": scopes.split(","), "repositories": [dict(zip(("owner", "name"), r.split("/"))) for r in repos]}))' "$u" "$scopes" "$@")" |
     python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("sha1", ""))' || true)
-  [ -n "$tok" ] || { echo "secret factory/$s: mint failed, nothing written"; exit 1; }
+  [ -n "$tok" ] || {
+    echo "secret factory/$s: mint failed, nothing written"; exit 1
+  }
   printf '%s' "$tok" | kubectl --context admin@sf -n factory create secret generic "$s" --from-file=token=/dev/stdin --dry-run=client -o yaml |
     kubectl --context admin@sf apply -f - >/dev/null
   echo "secret factory/$s: token written (${#tok} chars)"

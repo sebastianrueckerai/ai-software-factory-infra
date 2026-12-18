@@ -18,7 +18,7 @@ iptables -t nat -A POSTROUTING -s 10.0.1.0/24 -o eth0 -j MASQUERADE
 iptables -t nat -A POSTROUTING -o br0 ! -s 10.0.0.0/16 -j SNAT --to-source 10.0.1.1
 # the agent of the build machines reads the store by its name
 grep -q aisoftwarefactory /etc/hosts ||
-  echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts
+  echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >>/etc/hosts
 fwd() { iptables -t nat -A PREROUTING -i eth0 -p tcp --dport "$1" -j DNAT --to-destination "$2"; }
 fwd 6443 10.0.1.10:6443
 fwd 80 10.0.1.10:80
@@ -30,7 +30,10 @@ fwd 50002 10.0.1.12:50000
 set --
 for name in git console signoz; do set -- "$@" "--host-record=$name.aisoftwarefactory.world,10.0.1.10"; done
 (
-  for n in $NODES; do i=${n%%:*}; set -- "$@" "--dhcp-host=52:54:00:00:01:1$i,10.0.1.1$i,sf-$i,infinite"; done
+  for n in $NODES; do
+    i=${n%%:*}
+    set -- "$@" "--dhcp-host=52:54:00:00:01:1$i,10.0.1.1$i,sf-$i,infinite"
+  done
   dnsmasq --interface=br0 --bind-interfaces --dhcp-range=10.0.1.100,10.0.1.200,12h \
     --dhcp-option=option:router,10.0.1.1 --dhcp-option=option:dns-server,10.0.1.1 \
     --no-hosts "$@" --log-facility=- --pid-file=/run/dnsmasq.pid
@@ -64,12 +67,16 @@ if [ "${BUILD_VM:-0}" != 0 ]; then
   # a state without the agent's token (one saved before base made it) says
   # build_machines none: no agent
   [ ! -s /w/build-machines.token ] ||
-    while :; do python3 /build-machines.py || echo "build-machines: exited $?, again in 5 seconds"; sleep 5; done &
+    while :; do
+      python3 /build-machines.py || echo "build-machines: exited $?, again in 5 seconds"
+      sleep 5
+    done &
 fi
 
 pids=""
 for n in $NODES; do
-  i=${n%%:*}; mem=${n##*:}
+  i=${n%%:*}
+  mem=${n##*:}
   ip tuntap add "tap$i" mode tap
   ip link set "tap$i" master br0 up
   qemu-system-x86_64 -enable-kvm -cpu host -smp "$CPUS" -m "$mem" -name "sf-$i" \

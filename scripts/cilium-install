@@ -10,7 +10,9 @@ set -eu
 list=$(dirname "$0")/../upstream-images.txt
 ref() {
   r=$(sed -n "s|^quay.io/cilium/$1:\([^ ]*\) .*|\1|p" "$list")
-  [ -n "$r" ] || { echo "upstream-images.txt holds no quay.io/cilium/$1" >&2; exit 1; }
+  [ -n "$r" ] || {
+    echo "upstream-images.txt holds no quay.io/cilium/$1" >&2; exit 1
+  }
   echo "$r"
 }
 cilium=$(ref cilium) operator=$(ref operator-generic) envoy=$(ref cilium-envoy)

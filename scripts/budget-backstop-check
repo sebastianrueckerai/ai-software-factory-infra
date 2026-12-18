@@ -10,11 +10,11 @@ cd "$(dirname "$0")/.."
 month=$(awk '/^budget:/ {b = 1; next} b && /^[^ #]/ {b = 0} b && $1 == "month_eur:" {print $2; exit}' factory/policy.yaml)
 max=$(awk '$1 == "max_budget:" {print $2; exit}' k8s/platform/litellm/helmrelease.yaml)
 if [ -z "$month" ] || [ -z "$max" ]; then
-	echo "budget-backstop-check: month_eur '$month' or max_budget '$max' not found" >&2
-	exit 1
+  echo "budget-backstop-check: month_eur '$month' or max_budget '$max' not found" >&2
+  exit 1
 fi
 if ! awk -v m="$month" -v x="$max" 'BEGIN { exit !(x + 0 >= 1.25 * m) }'; then
-	echo "budget-backstop-check: LiteLLM max_budget $max is below 1.25 x month_eur $month; the backstop would stop calls the month cap admits" >&2
-	exit 1
+  echo "budget-backstop-check: LiteLLM max_budget $max is below 1.25 x month_eur $month; the backstop would stop calls the month cap admits" >&2
+  exit 1
 fi
 echo "budget-backstop-check: max_budget $max >= 1.25 x month_eur $month"

@@ -23,8 +23,12 @@
 list=${1:-}
 tmp=$(mktemp -d)
 trap 'rm -r "$tmp"' EXIT
-kubectl kustomize k8s/platform > "$tmp/platform.yaml" || { echo "FAIL kustomize k8s/platform"; exit 1; }
-kubectl kustomize clusters/sf/flux-system > "$tmp/flux.yaml" || { echo "FAIL kustomize clusters/sf/flux-system"; exit 1; }
+kubectl kustomize k8s/platform >"$tmp/platform.yaml" || {
+  echo "FAIL kustomize k8s/platform"; exit 1
+}
+kubectl kustomize clusters/sf/flux-system >"$tmp/flux.yaml" || {
+  echo "FAIL kustomize clusters/sf/flux-system"; exit 1
+}
 python3 - "$tmp" "$list" <<'PY'
 import base64, glob, hashlib, json, os, re, subprocess, sys, urllib.request, yaml
 tmp, listfile = sys.argv[1], sys.argv[2]

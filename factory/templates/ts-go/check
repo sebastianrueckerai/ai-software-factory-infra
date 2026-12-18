@@ -51,16 +51,16 @@ if [ "${1:-}" = test ]; then
   : "${2:?usage: bash check test <suite> [<name>]}" "${CHECK_REPORT:?bash check test writes its JUnit report to the file CHECK_REPORT names}"
   case "$CHECK_REPORT" in /*) report=$CHECK_REPORT ;; *) report=$PWD/$CHECK_REPORT ;; esac
   case "$2" in
-  web | web/* | ./web | ./web/*)
-    filter=${2#./}
-    filter=${filter#web}
-    filter=${filter#/}
-    cd web
-    [ -d node_modules ] || npm ci --ignore-scripts
-    run=(node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit="$report")
-    [ -n "${3:-}" ] && run+=(-t "^$3\$")
-    exec "${run[@]}" ${filter:+"$filter"}
-    ;;
+    web | web/* | ./web | ./web/*)
+      filter=${2#./}
+      filter=${filter#web}
+      filter=${filter#/}
+      cd web
+      [ -d node_modules ] || npm ci --ignore-scripts
+      run=(node_modules/.bin/vitest run --reporter=default --reporter=junit --outputFile.junit="$report")
+      [ -n "${3:-}" ] && run+=(-t "^$3\$")
+      exec "${run[@]}" ${filter:+"$filter"}
+      ;;
   esac
   # the Go tests of /app/ serve the web build
   [ -f web/dist/index.html ] || (cd web && npm ci --ignore-scripts && npm run build)
@@ -83,7 +83,10 @@ fi
 
 go vet ./...
 unformatted=$(find . -path ./web/node_modules -prune -o -name '*.go' -print0 | xargs -0 -r gofmt -l)
-if [ -n "$unformatted" ]; then echo "gofmt -w these files:"; echo "$unformatted"; exit 1; fi
+if [ -n "$unformatted" ]; then
+  echo "gofmt -w these files:"
+  echo "$unformatted"; exit 1
+fi
 go run github.com/securego/gosec/v2/cmd/gosec@v2.29.0 -quiet ./...
 if [ "${1:-}" = changed ]; then
   base=$(git merge-base HEAD refs/remotes/origin/HEAD) || {
