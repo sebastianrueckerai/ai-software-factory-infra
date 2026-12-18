@@ -155,7 +155,7 @@ release() {
 
 account() { # <login> [password variable]: made when missing
   [ "$(status "$FJ/api/v1/users/$1")" = 200 ] && return
-  P=$([ -n "${2:-}" ] && var "$2" || openssl rand -hex 24) jq -n --arg u "$1" \
+  P=$(if [ -n "${2:-}" ]; then var "$2"; else openssl rand -hex 24; fi) jq -n --arg u "$1" \
     '{username: $u, email: ($u + "@factory.local"), password: $ENV.P, must_change_password: false}' |
     fj -o /dev/null -X POST "$FJ/api/v1/admin/users" -d @-
 }

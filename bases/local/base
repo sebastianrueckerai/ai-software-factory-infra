@@ -234,10 +234,10 @@ versions() {
 
 case $cmd in
   up)
-    [ ! -e "$STATE" ] && ! docker container inspect "$box" >/dev/null 2>&1 ||
-      {
-        echo "$box or $STATE exists: $name is built already" >&2; exit 1
-      }
+    if [ -e "$STATE" ] || docker container inspect "$box" >/dev/null 2>&1; then
+      echo "$box or $STATE exists: $name is built already" >&2
+      exit 1
+    fi
     mkdir -p "$STATE"
     if [ "$name" != local ]; then
       # heavy work on this machine takes turns: the trial holds the lock for
@@ -432,7 +432,7 @@ EOF
     steps="upgrade check"
     [ "$name" != trial ] || steps="$steps card"
     for step in $steps; do
-      [ "$step" = upgrade ] && set -- upgrade "$talos" "$k8s" || set -- "$step"
+      if [ "$step" = upgrade ]; then set -- upgrade "$talos" "$k8s"; else set -- "$step"; fi
       "$here/base" "$name" "$@" && continue
       if "$here/base" "$name" restore && "$here/base" "$name" check; then
         echo "round: $step failed; $name is back at the state saved at $at, $(versions)" >&2
