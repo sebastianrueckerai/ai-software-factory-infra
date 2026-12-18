@@ -13,38 +13,75 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 from datetime import datetime, timezone
 
-from factory_switch import NODES, PREFIX, SEED, SUSPENDED, api, env_file_vars, release_base, run, unseal_openbao, wait_action
+from factory_switch import (
+    NODES,
+    PREFIX,
+    SEED,
+    SUSPENDED,
+    api,
+    env_file_vars,
+    release_base,
+    run,
+    unseal_openbao,
+    wait_action,
+)
 
-BUCKET = 'aisoftwarefactory-backups'
+BUCKET = "aisoftwarefactory-backups"
 RUNS_WAIT = 5400  # the longest CI run of the week to 2026-11-18 took 71 minutes
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else 'hetzner'
-if BASE not in ('hetzner', 'local'):
-    sys.exit(f'usage: scripts/factory-off [hetzner|local], not {BASE!r}')
-if BASE == 'local':
-    os.environ.setdefault('KUBECONFIG', str(Path.home() / 'factory-local/kubeconfig'))
+BASE = sys.argv[1] if len(sys.argv) > 1 else "hetzner"
+if BASE not in ("hetzner", "local"):
+    sys.exit(f"usage: scripts/factory-off [hetzner|local], not {BASE!r}")
+if BASE == "local":
+    os.environ.setdefault("KUBECONFIG", str(Path.home() / "factory-local/kubeconfig"))
 
-stamp = datetime.now(timezone.utc).strftime('%Y%m%dt%H%M')  # k8s names need lowercase
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dt%H%M")  # k8s names need lowercase
 
 
 def primary():
-    return run(['kubectl', '-n', 'platform', 'get', 'cluster', 'sf-cluster',
-                '-o', 'jsonpath={.status.currentPrimary}'])
+    return run(
+        [
+            "kubectl",
+            "-n",
+            "platform",
+            "get",
+            "cluster",
+            "sf-cluster",
+            "-o",
+            "jsonpath={.status.currentPrimary}",
+        ]
+    )
 
 
 def open_runs():
-    return run(['kubectl', '-n', 'platform', 'exec', primary(), '-c', 'postgres', '--',
-                'psql', '-U', 'postgres', '-d', 'forgejo', '-tAc',
-                "SELECT r.owner_name || '/' || r.name || ' run ' || a.index || ' (' ||"
-                " CASE a.status WHEN 5 THEN 'waiting' WHEN 6 THEN 'running' ELSE 'blocked' END || ')'"
-                ' FROM action_run a JOIN repository r ON r.id = a.repo_id'
-                ' WHERE a.status IN (5, 6, 7) ORDER BY a.id'])  # Forgejo's StatusWaiting, StatusRunning, StatusBlocked
+    return run(
+        [
+            "kubectl",
+            "-n",
+            "platform",
+            "exec",
+            primary(),
+            "-c",
+            "postgres",
+            "--",
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "forgejo",
+            "-tAc",
+            "SELECT r.owner_name || '/' || r.name || ' run ' || a.index || ' (' ||"
+            " CASE a.status WHEN 5 THEN 'waiting' WHEN 6 THEN 'running' ELSE 'blocked' END || ')'"
+            " FROM action_run a JOIN repository r ON r.id = a.repo_id"
+            " WHERE a.status IN (5, 6, 7) ORDER BY a.id",
+        ]
+    )  # Forgejo's StatusWaiting, StatusRunning, StatusBlocked
 
 
 def wait_off(sid, timeout):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        if api('GET', f'/servers/{sid}')['server']['status'] == 'off':
+        if api("GET", f"/servers/{sid}")["server"]["status"] == "off":
             return True
         time.sleep(10)
     return False
@@ -52,132 +89,253 @@ def wait_off(sid, timeout):
 
 # --- backup round: needs the cluster up, so it runs first
 
-ready = run(['kubectl', 'get', 'nodes', '--no-headers']).splitlines()
-if len(ready) != 3 or not all(' Ready ' in l for l in ready):
-    sys.exit(f'nodes not 3x Ready, refusing to switch off:\n{ready}')
+ready = run(["kubectl", "get", "nodes", "--no-headers"]).splitlines()
+if len(ready) != 3 or not all(" Ready " in l for l in ready):
+    sys.exit(f"nodes not 3x Ready, refusing to switch off:\n{ready}")
 
-run(['kubectl', 'apply', '-f', '-'], input=f'''apiVersion: postgresql.cnpg.io/v1
+run(
+    ["kubectl", "apply", "-f", "-"],
+    input=f"""apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata: {{name: factory-off-{stamp}, namespace: platform}}
 spec:
   cluster: {{name: sf-cluster}}
   method: plugin
   pluginConfiguration: {{name: barman-cloud.cloudnative-pg.io}}
-''')
-run(['kubectl', '-n', 'platform', 'wait', '--for=jsonpath={.status.phase}=completed',
-     f'backup/factory-off-{stamp}', '--timeout=1800s'])
-print(f'CNPG backup factory-off-{stamp} completed', flush=True)
+""",
+)
+run(
+    [
+        "kubectl",
+        "-n",
+        "platform",
+        "wait",
+        "--for=jsonpath={.status.phase}=completed",
+        f"backup/factory-off-{stamp}",
+        "--timeout=1800s",
+    ]
+)
+print(f"CNPG backup factory-off-{stamp} completed", flush=True)
 
 unseal_openbao(60)
-token = env_file_vars(SEED / '.env.seed')['OPENBAO_ROOT_TOKEN']
-snap = f'/tmp/openbao-{stamp}.snap'
-run(['kubectl', 'exec', '-i', '-n', 'platform', 'openbao-0', '--', 'sh', '-c',
-     't="$(cat)"; BAO_TOKEN="$t" bao operator raft snapshot save ' + snap],
-    input=token)  # the pod loses its token file on restart, the exec must bring one
-run(['kubectl', '-n', 'platform', 'cp', f'openbao-0:{snap}', snap])
-run(['kubectl', '-n', 'platform', 'exec', 'openbao-0', '--', 'rm', snap])
-tools = env_file_vars(SEED / '.env.tools')
-aws_env = {**os.environ,
-           'AWS_ACCESS_KEY_ID': tools['HETZNER_S3_ACCESS_KEY_ID'],
-           'AWS_SECRET_ACCESS_KEY': tools['HETZNER_S3_SECRET_ACCESS_KEY']}
-s3key = f's3://{BUCKET}/openbao/openbao-{stamp}.snap'
-run(['aws', '--endpoint-url', 'https://fsn1.your-objectstorage.com',
-     's3', 'cp', snap, s3key], env=aws_env)
+token = env_file_vars(SEED / ".env.seed")["OPENBAO_ROOT_TOKEN"]
+snap = f"/tmp/openbao-{stamp}.snap"
+run(
+    [
+        "kubectl",
+        "exec",
+        "-i",
+        "-n",
+        "platform",
+        "openbao-0",
+        "--",
+        "sh",
+        "-c",
+        't="$(cat)"; BAO_TOKEN="$t" bao operator raft snapshot save ' + snap,
+    ],
+    input=token,
+)  # the pod loses its token file on restart, the exec must bring one
+run(["kubectl", "-n", "platform", "cp", f"openbao-0:{snap}", snap])
+run(["kubectl", "-n", "platform", "exec", "openbao-0", "--", "rm", snap])
+tools = env_file_vars(SEED / ".env.tools")
+aws_env = {
+    **os.environ,
+    "AWS_ACCESS_KEY_ID": tools["HETZNER_S3_ACCESS_KEY_ID"],
+    "AWS_SECRET_ACCESS_KEY": tools["HETZNER_S3_SECRET_ACCESS_KEY"],
+}
+s3key = f"s3://{BUCKET}/openbao/openbao-{stamp}.snap"
+run(
+    [
+        "aws",
+        "--endpoint-url",
+        "https://fsn1.your-objectstorage.com",
+        "s3",
+        "cp",
+        snap,
+        s3key,
+    ],
+    env=aws_env,
+)
 os.remove(snap)
-print(f'OpenBao raft snapshot at {s3key}', flush=True)
+print(f"OpenBao raft snapshot at {s3key}", flush=True)
 
-run(['kubectl', '-n', 'forgejo', 'create', 'job', '--from=cronjob/forgejo-dump',
-     f'factory-off-dump-{stamp}'])
-run(['kubectl', '-n', 'forgejo', 'wait', '--for=condition=complete',
-     f'job/factory-off-dump-{stamp}', '--timeout=1800s'])
-dump_log = run(['kubectl', '-n', 'forgejo', 'logs', f'job/factory-off-dump-{stamp}',
-                '-c', 'upload', '--tail=2'])
-print(f'Forgejo dump: {dump_log}', flush=True)
+run(
+    [
+        "kubectl",
+        "-n",
+        "forgejo",
+        "create",
+        "job",
+        "--from=cronjob/forgejo-dump",
+        f"factory-off-dump-{stamp}",
+    ]
+)
+run(
+    [
+        "kubectl",
+        "-n",
+        "forgejo",
+        "wait",
+        "--for=condition=complete",
+        f"job/factory-off-dump-{stamp}",
+        "--timeout=1800s",
+    ]
+)
+dump_log = run(
+    [
+        "kubectl",
+        "-n",
+        "forgejo",
+        "logs",
+        f"job/factory-off-dump-{stamp}",
+        "-c",
+        "upload",
+        "--tail=2",
+    ]
+)
+print(f"Forgejo dump: {dump_log}", flush=True)
 
 # a shutdown kills a run's runner, so open runs end first, also those the
 # backup round's minutes let start
 t0, shown = time.time(), None
 while runs := open_runs():
     if time.time() - t0 > RUNS_WAIT:
-        sys.exit(f'{runs}\nForgejo Actions runs still open after {RUNS_WAIT // 60} minutes, the servers'
-                 ' still run: cancel the runs in Forgejo, then run scripts/factory-off again')
+        sys.exit(
+            f"{runs}\nForgejo Actions runs still open after {RUNS_WAIT // 60} minutes, the servers"
+            " still run: cancel the runs in Forgejo, then run scripts/factory-off again"
+        )
     if runs != shown:
-        print(f'waiting for Forgejo Actions runs to end:\n{runs}', flush=True)
+        print(f"waiting for Forgejo Actions runs to end:\n{runs}", flush=True)
         shown = runs
     time.sleep(30)
 
-run(['kubectl', '-n', 'platform', 'exec', primary(), '-c', 'postgres', '--',
-     'psql', '-U', 'postgres', '-tAc', 'SELECT pg_switch_wal()'])
+run(
+    [
+        "kubectl",
+        "-n",
+        "platform",
+        "exec",
+        primary(),
+        "-c",
+        "postgres",
+        "--",
+        "psql",
+        "-U",
+        "postgres",
+        "-tAc",
+        "SELECT pg_switch_wal()",
+    ]
+)
 time.sleep(45)  # let the archiver ship the switched WAL to S3
-print('WAL switched', flush=True)
+print("WAL switched", flush=True)
 
 # The CronJobs wait out the switch-on: started before Forgejo, a job fails and
 # files a "Job failed" alert card. factory-on resumes the ones marked here.
-for cj in json.loads(run(['kubectl', 'get', 'cronjob', '-A', '-o', 'json']))['items']:
-    m = cj['metadata']
-    if not cj['spec'].get('suspend'):
-        run(['kubectl', '-n', m['namespace'], 'annotate', '--overwrite', 'cronjob', m['name'], f'{SUSPENDED}=true'])
-        run(['kubectl', '-n', m['namespace'], 'patch', 'cronjob', m['name'], '-p', '{"spec":{"suspend":true}}'])
-print('CronJobs suspended', flush=True)
+for cj in json.loads(run(["kubectl", "get", "cronjob", "-A", "-o", "json"]))["items"]:
+    m = cj["metadata"]
+    if not cj["spec"].get("suspend"):
+        run(
+            [
+                "kubectl",
+                "-n",
+                m["namespace"],
+                "annotate",
+                "--overwrite",
+                "cronjob",
+                m["name"],
+                f"{SUSPENDED}=true",
+            ]
+        )
+        run(
+            [
+                "kubectl",
+                "-n",
+                m["namespace"],
+                "patch",
+                "cronjob",
+                m["name"],
+                "-p",
+                '{"spec":{"suspend":true}}',
+            ]
+        )
+print("CronJobs suspended", flush=True)
 
 # --- substrate
 
-if BASE == 'local':
+if BASE == "local":
     # the container's stop powers each machine down by ACPI; its disks stay
-    print('factory-local: stop (up to 5 minutes)', flush=True)
-    subprocess.run(['docker', 'stop', 'factory-local'], check=True)
-    release_base('local')
-    print('off. back on with: scripts/factory-on local')
+    print("factory-local: stop (up to 5 minutes)", flush=True)
+    subprocess.run(["docker", "stop", "factory-local"], check=True)
+    release_base("local")
+    print("off. back on with: scripts/factory-on local")
     sys.exit(0)
 
     # Hetzner: shut down, snapshot, delete only the servers
 
-    sv = {s['name']: s for s in api('GET', '/servers')['servers']}
+    sv = {s["name"]: s for s in api("GET", "/servers")["servers"]}
     unknown = set(sv) - set(NODES)
     if unknown:
-        sys.exit(f'refusing: servers outside the cluster in this project: {sorted(unknown)}')
+        sys.exit(
+            f"refusing: servers outside the cluster in this project: {sorted(unknown)}"
+        )
     if set(NODES) - set(sv):
-        sys.exit(f'already off, no server for {sorted(set(NODES) - set(sv))}')
+        sys.exit(f"already off, no server for {sorted(set(NODES) - set(sv))}")
 
     for name in NODES:
-        if sv[name]['status'] != 'off':
-            print(f'{name}: shutdown', flush=True)
-            wait_action(api('POST', f"/servers/{sv[name]['id']}/actions/shutdown")['action'], 300)
+        if sv[name]["status"] != "off":
+            print(f"{name}: shutdown", flush=True)
+            wait_action(
+                api("POST", f"/servers/{sv[name]['id']}/actions/shutdown")["action"],
+                300,
+            )
     for name in NODES:  # the shutdown action succeeds once the ACPI request is sent, not once the server is off
-        sid = sv[name]['id']
+        sid = sv[name]["id"]
         if not wait_off(sid, 900):
-            print(f'{name}: still running 15 minutes after the shutdown, power off', flush=True)
-            wait_action(api('POST', f'/servers/{sid}/actions/poweroff')['action'], 300)
+            print(
+                f"{name}: still running 15 minutes after the shutdown, power off",
+                flush=True,
+            )
+            wait_action(api("POST", f"/servers/{sid}/actions/poweroff")["action"], 300)
             if not wait_off(sid, 120):
-                sys.exit(f'{name} is not off after the power off, keeping the servers')
-        print(f'{name}: off', flush=True)
+                sys.exit(f"{name} is not off after the power off, keeping the servers")
+        print(f"{name}: off", flush=True)
 
     descs = {}
-    for name in NODES:  # snapshot only once every node is off, so etcd stops at one point
-        desc = f'{PREFIX}{name}-{stamp}'
-        print(f'{name}: snapshot {desc}', flush=True)
-        r = api('POST', f"/servers/{sv[name]['id']}/actions/create_image",
-                {'type': 'snapshot', 'description': desc})
-        wait_action(r['action'], 7200)
+    for (
+        name
+    ) in NODES:  # snapshot only once every node is off, so etcd stops at one point
+        desc = f"{PREFIX}{name}-{stamp}"
+        print(f"{name}: snapshot {desc}", flush=True)
+        r = api(
+            "POST",
+            f"/servers/{sv[name]['id']}/actions/create_image",
+            {"type": "snapshot", "description": desc},
+        )
+        wait_action(r["action"], 7200)
         descs[name] = desc
 
-    imgs = {i['description']: i for i in api('GET', '/images?type=snapshot')['images']
-            if i['description']}
+    imgs = {
+        i["description"]: i
+        for i in api("GET", "/images?type=snapshot")["images"]
+        if i["description"]
+    }
     for desc in descs.values():  # every snapshot must exist before any server goes
-        if imgs.get(desc, {}).get('status') != 'available':
-            sys.exit(f'snapshot {desc} is not available, keeping the servers')
+        if imgs.get(desc, {}).get("status") != "available":
+            sys.exit(f"snapshot {desc} is not available, keeping the servers")
 
     for name in NODES:
-        print(f'{name}: delete server (primary IPv4 stays)', flush=True)
-        api('DELETE', f"/servers/{sv[name]['id']}")
+        print(f"{name}: delete server (primary IPv4 stays)", flush=True)
+        api("DELETE", f"/servers/{sv[name]['id']}")
 
     for name in NODES:  # the snapshot this run made replaces the older ones
-        for d in sorted(d for d in imgs if d.startswith(f'{PREFIX}{name}-') and d != descs[name]):
-            print(f'delete superseded snapshot {d}', flush=True)
-            api('DELETE', f"/images/{imgs[d]['id']}")
+        for d in sorted(
+            d for d in imgs if d.startswith(f"{PREFIX}{name}-") and d != descs[name]
+        ):
+            print(f"delete superseded snapshot {d}", flush=True)
+            api("DELETE", f"/images/{imgs[d]['id']}")
 
-    left = sorted(s['name'] for s in api('GET', '/servers')['servers'])
+    left = sorted(s["name"] for s in api("GET", "/servers")["servers"])
     if not left:
-        release_base('hetzner')
-    print(f'off. servers left: {left or "none"}')
-    print('back on with: scripts/factory-on')
+        release_base("hetzner")
+    print(f"off. servers left: {left or 'none'}")
+    print("back on with: scripts/factory-on")

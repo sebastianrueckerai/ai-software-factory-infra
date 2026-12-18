@@ -10,9 +10,9 @@ from pathlib import Path
 
 from factory_switch import write_cluster_facts
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else 'hetzner'
-if BASE not in ('hetzner', 'local'):
-    sys.exit(f'usage: scripts/cluster-facts [hetzner|local], not {BASE!r}')
-if BASE == 'local':
-    os.environ.setdefault('KUBECONFIG', str(Path.home() / 'factory-local/kubeconfig'))
+BASE = sys.argv[1] if len(sys.argv) > 1 else "hetzner"
+if BASE not in ("hetzner", "local"):
+    sys.exit(f"usage: scripts/cluster-facts [hetzner|local], not {BASE!r}")
+if BASE == "local":
+    os.environ.setdefault("KUBECONFIG", str(Path.home() / "factory-local/kubeconfig"))
 write_cluster_facts(BASE)

@@ -19,9 +19,14 @@ for path in sorted(glob.glob("k8s/**/*.yaml", recursive=True)):
         if not isinstance(doc, dict) or doc.get("kind") != "CronJob":
             continue
         seen += 1
-        ttl = (((doc.get("spec") or {}).get("jobTemplate") or {}).get("spec") or {}).get("ttlSecondsAfterFinished")
+        ttl = (
+            ((doc.get("spec") or {}).get("jobTemplate") or {}).get("spec") or {}
+        ).get("ttlSecondsAfterFinished")
         if not isinstance(ttl, int) or ttl < 1:
-            bad.append("%s %s: jobTemplate.spec.ttlSecondsAfterFinished %s, want seconds" % (path, doc["metadata"]["name"], ttl))
+            bad.append(
+                "%s %s: jobTemplate.spec.ttlSecondsAfterFinished %s, want seconds"
+                % (path, doc["metadata"]["name"], ttl)
+            )
 if not seen:
     bad.append("no CronJob under k8s/")
 for b in bad:

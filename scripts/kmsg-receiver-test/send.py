@@ -1,5 +1,6 @@
 # send.py HOST PORT: the test's lines over one TCP connection, as Talos sends.
 import socket, sys
+
 sys.path.insert(0, "/t")
 import lines
 
