@@ -163,7 +163,7 @@ if BASE == 'local':
 
     imgs = {i['description']: i for i in api('GET', '/images?type=snapshot')['images']
             if i['description']}
-    for name, desc in descs.items():  # every snapshot must exist before any server goes
+    for desc in descs.values():  # every snapshot must exist before any server goes
         if imgs.get(desc, {}).get('status') != 'available':
             sys.exit(f'snapshot {desc} is not available, keeping the servers')
 

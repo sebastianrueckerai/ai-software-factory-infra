@@ -1,9 +1,9 @@
 # check.py APP K8S_INFRA: what the file exporters wrote, by sending service.
-import json, sys
+import json, pathlib, sys
 
 def resources(path):
     out = {}
-    for line in open(path):
+    for line in pathlib.Path(path).read_text().splitlines():
         for key, scopes, records in (("resourceLogs", "scopeLogs", "logRecords"),
                                      ("resourceMetrics", "scopeMetrics", None), ("resourceSpans", "scopeSpans", "spans")):
             for r in json.loads(line).get(key, []):
@@ -37,7 +37,7 @@ for service, want in (("app-a", "tenant-a"), ("stranger", None)):
         ok(f"{service} {key}: no record names a namespace", recs and all("k8s.namespace.name" not in r and "k8s_namespace_name" not in r for r in recs))
 got = infra.get("k8s-infra", [])
 ok("k8s-infra: its log arrived on 4319", [k for k, _, _ in got] == ["resourceLogs"])
-for key, attrs, recs in got:
+for _, attrs, recs in got:
     ok("k8s-infra: the namespace it names stays, on resource and record",
        attrs.get("k8s.namespace.name") == "victim" and all(r.get("k8s.namespace.name") == "victim" for r in recs))
 print(f"{passed} passed, {failed} failed")

@@ -75,7 +75,7 @@ else:
 t0 = time.time()
 while time.time() - t0 < 1200:  # etcd needs all three nodes before any turns Ready
     out = subprocess.run(['kubectl', 'get', 'nodes', '--no-headers'],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, check=False).stdout
     states = [l.split()[1] for l in out.splitlines() if l.strip()]
     print(f"nodes: {states or 'api not up yet'}", flush=True)
     if len(states) == 3 and all(s == 'Ready' for s in states):
@@ -94,7 +94,7 @@ for pod in json.loads(run(['kubectl', 'get', 'pods', '-A', '-o', 'json']))['item
         r = subprocess.run(['kubectl', 'delete', '--raw',
                             f"/api/v1/namespaces/{m['namespace']}/pods/{m['name']}", '-f', '-'],
                            input=json.dumps({'preconditions': {'uid': m['uid']}}),
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, check=False)
         if r.returncode == 0:
             print(f"deleted leftover pod {m['namespace']}/{m['name']}", flush=True)
 unseal_openbao(600)

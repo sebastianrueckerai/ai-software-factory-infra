@@ -6,6 +6,7 @@
 # after 4 m 53 s, which stalled it for 33 hours.
 import glob
 import os
+import pathlib
 import re
 import sys
 
@@ -16,7 +17,7 @@ bad, seen = [], 0
 for path in sorted(glob.glob("k8s/**/*.yaml", recursive=True)):
     if "/templates/" in path:
         continue  # a chart's templates, which Helm renders
-    for doc in yaml.safe_load_all(open(path)):
+    for doc in yaml.safe_load_all(pathlib.Path(path).read_text()):
         if not isinstance(doc, dict) or doc.get("kind") != "HelmRelease":
             continue
         seen += 1

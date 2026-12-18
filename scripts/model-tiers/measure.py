@@ -82,7 +82,7 @@ def call(base, key, model, sample):
             status, headers, raw = res.status, res.headers, res.read()
     except urllib.error.HTTPError as e:
         status, headers, raw = e.code, e.headers, e.read()
-    except Exception as e:  # noqa: BLE001 -- a timeout or a reset is a recorded failure, not a crash
+    except Exception as e:  # a timeout or a reset is a recorded failure, not a crash
         rec.update(latency_s=time.monotonic() - start, status=0, error=str(e)[:500])
         return rec
     rec.update(latency_s=round(time.monotonic() - start, 3), status=status,
@@ -151,7 +151,7 @@ def check_coding(content):
                 f.write(text)
         # the answer is untrusted code: no network, a throwaway container
         r = subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", d + ":/src", "-w", "/src", GO_IMAGE,
-                            "go", "test", "./..."], capture_output=True, timeout=180)
+                            "go", "test", "./..."], capture_output=True, timeout=180, check=False)
         return r.returncode == 0
 
 
@@ -223,7 +223,7 @@ def table(records, cands, runs=3):
         if tier not in tiers:
             continue
         out.append(f"### tier-{tier}\n")
-        out.append(f"| rank | candidate | deployment | coding | review | supervisor | passes | p50 s | USD per call | errors | weight |")
+        out.append("| rank | candidate | deployment | coding | review | supervisor | passes | p50 s | USD per call | errors | weight |")
         out.append("|---|---|---|---|---|---|---|---|---|---|---|")
         for r in tiers[tier]:
             p = r["passes"]

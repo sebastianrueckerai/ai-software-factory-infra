@@ -5,6 +5,7 @@
 # for 29 days.
 import glob
 import os
+import pathlib
 import sys
 
 import yaml
@@ -14,7 +15,7 @@ bad, seen = [], 0
 for path in sorted(glob.glob("k8s/**/*.yaml", recursive=True)):
     if "/templates/" in path:
         continue  # a chart's templates, which Helm renders
-    for doc in yaml.safe_load_all(open(path)):
+    for doc in yaml.safe_load_all(pathlib.Path(path).read_text()):
         if not isinstance(doc, dict) or doc.get("kind") != "CronJob":
             continue
         seen += 1

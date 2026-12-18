@@ -1,0 +1,6 @@
+# E9 and F are syntax errors and pyflakes, B is bugbear, S104 is a bind to all interfaces,
+# PLW1510 is subprocess.run without check and SIM115 is a file opened without with.
+# The scripts without an extension run under python3 as well.
+extend-include = ["scripts/cluster-facts", "scripts/cronjob-check", "scripts/factory-off", "scripts/factory-on", "scripts/helmrelease-check"]
+[lint]
+select = ["E9", "F", "B", "S104", "PLW1510", "SIM115"]

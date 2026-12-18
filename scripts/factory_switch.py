@@ -13,12 +13,14 @@ SUSPENDED = 'factory.aisoftwarefactory.world/suspended-by-factory-off'  # a Cron
 NODES = {'sf-0': '10.0.1.10', 'sf-1': '10.0.1.11', 'sf-2': '10.0.1.12'}
 PREFIX = 'factory-off-'  # factory-on takes the newest snapshot per node
 
-tok = re.search(r'hcloud_token\s*=\s*"([^"]+)"',
-                (ROOT / 'terraform.tfvars').read_text()).group(1)
+_tok = re.search(r'hcloud_token\s*=\s*"([^"]+)"', (ROOT / 'terraform.tfvars').read_text())
+if not _tok:
+    sys.exit('terraform.tfvars has no hcloud_token')
+tok = _tok.group(1)
 
 
 def run(args, **kw):
-    r = subprocess.run(args, capture_output=True, text=True, **kw)
+    r = subprocess.run(args, capture_output=True, text=True, check=False, **kw)
     if r.returncode:
         sys.exit(f"{' '.join(args[:4])}... failed: {(r.stderr or r.stdout).strip()[:300]}")
     return r.stdout.strip()
@@ -34,7 +36,7 @@ def api(method, path, body=None):
     try:
         with urllib.request.urlopen(req) as r:
             raw = r.read()
-            return json.loads(raw) if raw else None
+            return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         sys.exit(f'{method} {path}: HTTP {e.code} {e.read().decode()[:300]}')
 
@@ -63,7 +65,7 @@ def env_file_vars(path):
 def unseal_openbao(timeout):
     status = ['kubectl', '-n', 'platform', 'exec', 'openbao-0', '--', 'bao', 'status', '-format=json']
     t0 = time.time()
-    while (r := subprocess.run(status, capture_output=True, text=True)).returncode not in (0, 2):
+    while (r := subprocess.run(status, capture_output=True, text=True, check=False)).returncode not in (0, 2):
         if time.time() - t0 > timeout:  # bao status exits 0 unsealed, 2 sealed, 1 on error
             sys.exit(f'OpenBao does not answer: {(r.stderr or r.stdout).strip()[:300]}')
         time.sleep(10)
@@ -90,7 +92,7 @@ def s3(*args, **kw):
     import os
     return subprocess.run(['aws', '--endpoint-url', 'https://fsn1.your-objectstorage.com',
                            '--region', 'fsn1', 's3', *args], env={**os.environ, **s3_env()},
-                          text=True, capture_output=True, **kw)
+                          text=True, capture_output=True, check=False, **kw)
 
 
 def claim_base(base, resume):
@@ -149,13 +151,13 @@ def write_cluster_facts(base):
         machines = 'local' if token else 'none'
     data = {'node_public_ips': ','.join(ips), 'build_machines': machines}
     old = subprocess.run(['kubectl', '-n', 'factory', 'get', 'configmap', 'cluster-facts',
-                          '-o', 'jsonpath={.data}'], capture_output=True, text=True)
+                          '-o', 'jsonpath={.data}'], capture_output=True, text=True, check=False)
     if old.returncode != 0 and 'NotFound' not in old.stderr:
         sys.exit(f'cluster-facts: cannot read the ConfigMap: {old.stderr.strip()[:300]}')
     new_token = False
     if token:
         secret = subprocess.run(['kubectl', '-n', 'factory', 'get', 'secret', 'local-build-machines',
-                                 '-o', 'jsonpath={.data.token}'], capture_output=True, text=True)
+                                 '-o', 'jsonpath={.data.token}'], capture_output=True, text=True, check=False)
         if secret.returncode != 0 and 'NotFound' not in secret.stderr:
             sys.exit(f'cluster-facts: cannot read secret local-build-machines: {secret.stderr.strip()[:300]}')
         new_token = base64.b64decode(secret.stdout or '').decode() != token

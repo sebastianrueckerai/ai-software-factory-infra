@@ -38,4 +38,4 @@ class API(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-ThreadingHTTPServer(("0.0.0.0", 8080), API).serve_forever()
+ThreadingHTTPServer((os.environ["API_IP"], 8080), API).serve_forever()

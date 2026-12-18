@@ -10,12 +10,12 @@ process. A firewall's rules become the VM's rules in chain build-vms, the
 only forward path into and out of br1 beside the store's edge (nodes.sh).
 The state is the processes and the files under /w/build-machines; a start
 drops what an earlier run left, since no VM outlives this process."""
-import datetime, glob, hashlib, hmac, http.server, ipaddress, json, os, re, shlex, shutil, signal, ssl, subprocess, threading, time
+import datetime, glob, hashlib, hmac, http.server, ipaddress, json, os, pathlib, re, shlex, shutil, signal, ssl, subprocess, threading, time
 import urllib.parse, urllib.request
 
 W = '/w'
 STATE = f'{W}/build-machines'
-TOKEN = open(f'{W}/build-machines.token').read().strip()
+TOKEN = pathlib.Path(f'{W}/build-machines.token').read_text().strip()
 # the trial's store serves a certificate of the trial's own CA
 TRIAL_CA = f'{W}/ca.crt'
 # <package>/<version>/<file>@<sha256> of the debian-cloud line, set by base
@@ -86,7 +86,7 @@ def fetch_image():
             if got != IMAGE_SHA:
                 raise ValueError(f'the store serves sha256 {got}, the line pins {IMAGE_SHA}')
             os.replace(part, IMAGE)
-        except Exception as e:  # noqa: BLE001 - every failure waits and tries again
+        except Exception as e:  # every failure waits and tries again
             print(f'build-machines: {STORE + IMAGE_PATH}: {e}; again in a minute', flush=True)
             time.sleep(60)
     print(f'build-machines: image {IMAGE_PATH} ready', flush=True)
@@ -147,7 +147,7 @@ def stop_qemu(pid, sid):
     except (FileNotFoundError, ProcessLookupError):
         return
     try:
-        while open(f'/proc/{pid}/stat').read().split()[2] != 'Z':
+        while pathlib.Path(f'/proc/{pid}/stat').read_text().split()[2] != 'Z':
             time.sleep(0.1)
     except FileNotFoundError:
         pass
@@ -158,7 +158,7 @@ def teardown(sid):
     if s:
         stop_qemu(s['proc'].pid, sid)
         s['proc'].wait()
-    subprocess.run(['ip', 'link', 'del', TAP], capture_output=True)
+    subprocess.run(['ip', 'link', 'del', TAP], capture_output=True, check=False)
     drop_rules(sid)
     shutil.rmtree(f'{STATE}/servers/{sid}', ignore_errors=True)
 
@@ -192,7 +192,7 @@ def create_server(req):
                     'match': {'macaddress': MAC}, 'addresses': [f'{ADDR}/24'], 'gateway4': '10.0.2.1',
                     'nameservers': {'addresses': ['10.0.2.1']}}}})}
         if os.path.exists(TRIAL_CA):
-            seed['vendor-data'] = '#cloud-config\n' + json.dumps({'ca_certs': {'trusted': [open(TRIAL_CA).read()]}})
+            seed['vendor-data'] = '#cloud-config\n' + json.dumps({'ca_certs': {'trusted': [pathlib.Path(TRIAL_CA).read_text()]}})
         for name, text in seed.items():
             with open(f'{d}/seed/{name}', 'w') as f:
                 f.write(text)
@@ -202,13 +202,14 @@ def create_server(req):
         for fw in fws:
             for rule in iptables_rules(sid, firewalls[fw]['rules']):
                 run('iptables', '-A', 'build-vms', *rule)
-        proc = subprocess.Popen(['qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', str(CPUS), '-m', str(MIB),
-                                 '-name', f'build-vm-{sid}', '-display', 'none', '-serial', f'file:{d}/console.log',
-                                 '-drive', f'file={d}/disk.qcow2,if=virtio,cache=none,aio=native,discard=unmap',
-                                 '-drive', f'file={d}/seed.iso,if=virtio,format=raw,readonly=on',
-                                 '-netdev', f'tap,id=n0,ifname={TAP},script=no,downscript=no',
-                                 '-device', f'virtio-net-pci,netdev=n0,mac={MAC}'],
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(f'{d}/qemu.log', 'w'))
+        with open(f'{d}/qemu.log', 'w') as log:
+            proc = subprocess.Popen(['qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', str(CPUS), '-m', str(MIB),
+                                     '-name', f'build-vm-{sid}', '-display', 'none', '-serial', f'file:{d}/console.log',
+                                     '-drive', f'file={d}/disk.qcow2,if=virtio,cache=none,aio=native,discard=unmap',
+                                     '-drive', f'file={d}/seed.iso,if=virtio,format=raw,readonly=on',
+                                     '-netdev', f'tap,id=n0,ifname={TAP},script=no,downscript=no',
+                                     '-device', f'virtio-net-pci,netdev=n0,mac={MAC}'],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
         with open(f'{d}/pid', 'w') as f:
             f.write(str(proc.pid))
     except Exception:
@@ -280,7 +281,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 status, out = answer(self.command, u.path, urllib.parse.parse_qs(u.query), body)
         except Refusal as r:
             status, out = r.status, {'error': {'code': r.code, 'message': r.message}}
-        except Exception as e:  # noqa: BLE001 - the client gets Hetzner's error shape
+        except Exception as e:  # the client gets Hetzner's error shape
             status, out = 500, {'error': {'code': 'server_error', 'message': str(e)}}
         data = json.dumps(out).encode()
         self.send_response(status)
@@ -291,8 +292,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_DELETE = handle_one
 
-    def log_message(self, fmt, *args):
-        print(f'build-machines: {self.address_string()} {fmt % args}', flush=True)
+    def log_message(self, format, *args):
+        print(f'build-machines: {self.address_string()} {format % args}', flush=True)
 
 
 def clear():
@@ -300,11 +301,11 @@ def clear():
     for d in glob.glob(f'{STATE}/servers/*'):
         sid = os.path.basename(d)
         try:
-            stop_qemu(int(open(f'{d}/pid').read()), sid)
+            stop_qemu(int(pathlib.Path(f'{d}/pid').read_text()), sid)
         except (FileNotFoundError, ValueError):
             pass
         shutil.rmtree(d, ignore_errors=True)
-    subprocess.run(['ip', 'link', 'del', TAP], capture_output=True)
+    subprocess.run(['ip', 'link', 'del', TAP], capture_output=True, check=False)
     run('iptables', '-F', 'build-vms')
 
 

@@ -71,7 +71,7 @@ if send "$subnet.12" "http://$subnet.11:4318" app-a logs 2>/dev/null; then
   echo "FAIL the collector took telemetry before it could read the pods"; exit 1
 fi
 echo "PASS the collector takes no telemetry while it cannot read the pods"
-docker run -d --name "$net-api" --network "$net" --ip "$subnet.10" -e POD_IP="$subnet.12" --entrypoint python3 \
+docker run -d --name "$net-api" --network "$net" --ip "$subnet.10" -e API_IP="$subnet.10" -e POD_IP="$subnet.12" --entrypoint python3 \
   -v "$t:/t:ro" "$TOOLS" -u /t/stub.py >/dev/null
 for _ in $(seq 40); do
   grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" && break
