@@ -18,5 +18,5 @@ spec:
   providerRef: {name: forgejo-infra}
   eventSeverity: info
   eventSources:
-  - {kind: Kustomization, name: flux-system}
-  - {kind: Kustomization, name: platform}
+    - {kind: Kustomization, name: flux-system}
+    - {kind: Kustomization, name: platform}

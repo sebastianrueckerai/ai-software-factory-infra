@@ -11,7 +11,7 @@ spec:
     matchLabels: {app.kubernetes.io/instance: signoz, app.kubernetes.io/component: otel-collector}
   ingress:
     - fromEndpoints:
-        - matchLabels: {k8s:io.kubernetes.pod.namespace: k8s-infra}
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': k8s-infra}
       toPorts:
         - ports: [{port: "4319", protocol: TCP}]
     - fromEntities: [cluster]

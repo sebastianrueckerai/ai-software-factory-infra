@@ -281,7 +281,7 @@ spec:
         receivers:
           otlp/k8s-infra:
             protocols:
-              http: {endpoint: 0.0.0.0:4319}
+              http: {endpoint: '0.0.0.0:4319'}
         processors:
           # One insert per 10 seconds instead of each second: ClickHouse
           # made a part a second per table and spent its merges on them.

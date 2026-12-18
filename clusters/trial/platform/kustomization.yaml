@@ -7,51 +7,51 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-- ../../../k8s/platform
-- s3.yaml
+  - ../../../k8s/platform
+  - s3.yaml
 configMapGenerator:
-- name: fake-review
-  namespace: factory
-  files: [review.json=fake-review.json]
-  options: {disableNameSuffixHash: true}
+  - name: fake-review
+    namespace: factory
+    files: [review.json=fake-review.json]
+    options: {disableNameSuffixHash: true}
 patches:
-- target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|.*barman.*|sf-cluster-objectstore|sf-cluster-daily|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*|forgejo-runner"}
-  patch: |-
-    $patch: delete
-    apiVersion: v1
-    kind: Any
-    metadata: {name: any}
-# A new database on one instance, archived nowhere: never the live archive.
-- target: {kind: Cluster, name: sf-cluster}
-  patch: |-
-    - {op: replace, path: /spec/instances, value: 1}
-    - {op: replace, path: /spec/bootstrap, value: {initdb: {database: app, owner: app, secret: {name: app-secret}}}}
-    - {op: remove, path: /spec/externalClusters}
-    - {op: remove, path: /spec/plugins}
-    - {op: replace, path: /spec/resources/requests/memory, value: 512Mi}
-# Repositories, attachments and packages on the node's volume, not in the
-# live bucket.
-- target: {kind: HelmRelease, name: forgejo}
-  patch: |-
-    - {op: replace, path: /spec/values/gitea/config/storage, value: {STORAGE_TYPE: local}}
-    - {op: replace, path: /spec/values/gitea/config/packages, value: {STORAGE_TYPE: local}}
-    - op: replace
-      path: /spec/values/gitea/additionalConfigFromEnvs
-      value:
-      - {name: FORGEJO__database__PASSWD, valueFrom: {secretKeyRef: {name: forgejo-db-creds, key: password}}}
-      - {name: FORGEJO__security__SECRET_KEY, valueFrom: {secretKeyRef: {name: forgejo-secret-key, key: SECRET_KEY}}}
-    - {op: replace, path: /spec/values/resources/requests/memory, value: 384Mi}
-# The certificates come from the trial's own CA (secret platform/trial-ca),
-# which the node and Flux trust; the trial holds no Cloudflare token.
-- target: {kind: ClusterIssuer, name: letsencrypt-production}
-  patch: |-
-    - {op: replace, path: /spec, value: {ca: {secretName: trial-ca}}}
-# Requests at the measured working set of a factory with one card: LiteLLM
-# 714 MiB, OpenBao 51 MiB (live, 2026-12-16), so a coding session's 4 GiB
-# fits beside them on the trial's 12 GiB node. Limits stay.
-- target: {kind: HelmRelease, name: litellm}
-  patch: |-
-    - {op: replace, path: /spec/values/resources/requests/memory, value: 768Mi}
-- target: {kind: HelmRelease, name: openbao}
-  patch: |-
-    - {op: replace, path: /spec/values/server/resources/requests/memory, value: 64Mi}
+  - target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|.*barman.*|sf-cluster-objectstore|sf-cluster-daily|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*|forgejo-runner"}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Any
+      metadata: {name: any}
+  # A new database on one instance, archived nowhere: never the live archive.
+  - target: {kind: Cluster, name: sf-cluster}
+    patch: |-
+      - {op: replace, path: /spec/instances, value: 1}
+      - {op: replace, path: /spec/bootstrap, value: {initdb: {database: app, owner: app, secret: {name: app-secret}}}}
+      - {op: remove, path: /spec/externalClusters}
+      - {op: remove, path: /spec/plugins}
+      - {op: replace, path: /spec/resources/requests/memory, value: 512Mi}
+  # Repositories, attachments and packages on the node's volume, not in the
+  # live bucket.
+  - target: {kind: HelmRelease, name: forgejo}
+    patch: |-
+      - {op: replace, path: /spec/values/gitea/config/storage, value: {STORAGE_TYPE: local}}
+      - {op: replace, path: /spec/values/gitea/config/packages, value: {STORAGE_TYPE: local}}
+      - op: replace
+        path: /spec/values/gitea/additionalConfigFromEnvs
+        value:
+        - {name: FORGEJO__database__PASSWD, valueFrom: {secretKeyRef: {name: forgejo-db-creds, key: password}}}
+        - {name: FORGEJO__security__SECRET_KEY, valueFrom: {secretKeyRef: {name: forgejo-secret-key, key: SECRET_KEY}}}
+      - {op: replace, path: /spec/values/resources/requests/memory, value: 384Mi}
+  # The certificates come from the trial's own CA (secret platform/trial-ca),
+  # which the node and Flux trust; the trial holds no Cloudflare token.
+  - target: {kind: ClusterIssuer, name: letsencrypt-production}
+    patch: |-
+      - {op: replace, path: /spec, value: {ca: {secretName: trial-ca}}}
+  # Requests at the measured working set of a factory with one card: LiteLLM
+  # 714 MiB, OpenBao 51 MiB (live, 2026-12-16), so a coding session's 4 GiB
+  # fits beside them on the trial's 12 GiB node. Limits stay.
+  - target: {kind: HelmRelease, name: litellm}
+    patch: |-
+      - {op: replace, path: /spec/values/resources/requests/memory, value: 768Mi}
+  - target: {kind: HelmRelease, name: openbao}
+    patch: |-
+      - {op: replace, path: /spec/values/server/resources/requests/memory, value: 64Mi}

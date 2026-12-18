@@ -23,7 +23,7 @@ spec:
         - matchLabels:
             k8s:app.kubernetes.io/name: opencode-worker
           matchExpressions:
-            - {key: k8s:io.cilium.k8s.namespace.labels.factory.ai/task, operator: Exists}
+            - {key: 'k8s:io.cilium.k8s.namespace.labels.factory.ai/task', operator: Exists}
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
   egress:

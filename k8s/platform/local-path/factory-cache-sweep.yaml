@@ -22,31 +22,31 @@ spec:
       priorityClassName: factory-platform
       automountServiceAccountToken: false
       tolerations:
-      - operator: Exists
+        - operator: Exists
       containers:
-      - name: sweep
-        # pin docker.io/library/busybox
-        image: docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4
-        command: [sh, /scripts/setup.sh, sweep]
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 1000
-          runAsGroup: 1000
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities: {drop: [ALL]}
-        resources:
-          # 22 MiB median, 35 at the 95th percentile and 61 at most over
-          # the 10 days to 2026-12-03
-          requests: {cpu: 5m, memory: 48Mi}
-          limits: {memory: 128Mi}
-        volumeMounts:
-        - {name: scripts, mountPath: /scripts, readOnly: true}
-        - {name: cache, mountPath: /var/lib/factory-cache}
+        - name: sweep
+          # pin docker.io/library/busybox
+          image: docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4
+          command: [sh, /scripts/setup.sh, sweep]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            # 22 MiB median, 35 at the 95th percentile and 61 at most over
+            # the 10 days to 2026-12-03
+            requests: {cpu: 5m, memory: 48Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: cache, mountPath: /var/lib/factory-cache}
       volumes:
-      - name: scripts
-        configMap:
-          name: factory-cache-sweep-script
-          items: [{key: setup.sh, path: setup.sh}]
-      - name: cache
-        hostPath: {path: /var/lib/factory-cache, type: DirectoryOrCreate}
+        - name: scripts
+          configMap:
+            name: factory-cache-sweep-script
+            items: [{key: setup.sh, path: setup.sh}]
+        - name: cache
+          hostPath: {path: /var/lib/factory-cache, type: DirectoryOrCreate}
