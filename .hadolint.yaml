@@ -1,0 +1,3 @@
+ignored:
+  # the apt sources are snapshot.debian.org at a dated snapshot, which fixes every version
+  - DL3008
