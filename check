@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# modes: static changed fix
+# The checks of this repository, which a human runs before a push.
+# `bash check static` runs every program over every tracked file and ends with
+# a line that names the programs that failed. `bash check changed` runs them
+# over the files that changed since the branch point with origin/HEAD, the
+# untracked files included. `bash check fix` runs the programs that correct
+# their own findings: shfmt, ruff format, ruff check --fix, yamlfmt and tofu fmt.
+# shfmt, yamlfmt and kube-linter are Go modules at the versions of
+# tool-versions. shellcheck, hadolint, ruff, pyright and tofu are binaries of
+# the image. kubeconform is not run: it needs a folder of schemas that the
+# image does not hold. scripts/config-check is not run: it pulls factoryd's
+# image from the registry.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+mode=${1:-static}
+case $mode in static | changed | fix) ;; *)
+  echo "usage: bash check [static|changed|fix]" >&2
+  exit 2
+  ;;
+esac
+
+version() { sed -n "s/^$1=//p" tool-versions; }
+shfmt=(go run "mvdan.cc/sh/v3/cmd/shfmt@$(version SHFMT)")
+yamlfmt=(go run "github.com/google/yamlfmt/cmd/yamlfmt@$(version YAMLFMT)")
+kube_linter=(go run "golang.stackrox.io/kube-linter/cmd/kube-linter@$(version KUBE_LINTER)")
+
+if [ "$mode" = changed ]; then
+  base=$(git merge-base HEAD refs/remotes/origin/HEAD) || {
+    echo "bash check changed compares the change with origin/HEAD, which this clone lacks: run git remote set-head origin --auto" >&2
+    exit 1
+  }
+  mapfile -t files < <({
+    git diff --name-only "$base"
+    git ls-files --others --exclude-standard
+  } | sort -u | while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done)
+else
+  mapfile -t files < <(git ls-files)
+fi
+
+# the files by their first line: a script names its interpreter there
+shell_files=()
+python_files=()
+for f in "${files[@]}"; do
+  first=$(head -n 1 -- "$f")
+  if grep -qE '^#!.*[/ ](ba|da)?sh( |$)|^# shellcheck shell=' <<<"$first"; then
+    shell_files+=("$f")
+  elif [[ $f == *.py ]] || grep -qE '^#!.*python' <<<"$first"; then
+    python_files+=("$f")
+  fi
+done
+
+# a program over the files that match, none when no file matches
+over() {
+  local pattern=$1 list
+  shift
+  mapfile -t list < <(printf '%s\n' "${files[@]}" | grep -E "$pattern" || true)
+  [ ${#list[@]} -gt 0 ] || return 0
+  "$@" "${list[@]}"
+}
+over_shell() { [ ${#shell_files[@]} -eq 0 ] || "$@" "${shell_files[@]}"; }
+over_python() { [ ${#python_files[@]} -eq 0 ] || "$@" "${python_files[@]}"; }
+
+failed=()
+step() {
+  local name=$1
+  shift
+  "$@" || failed+=("$name")
+}
+finish() {
+  if [ ${#failed[@]} -gt 0 ]; then
+    local joined
+    joined=$(printf '%s, ' "${failed[@]}")
+    echo "failed: ${joined%, }"
+    exit 1
+  fi
+}
+
+if [ "$mode" = fix ]; then
+  step shfmt over_shell "${shfmt[@]}" -i 2 -ci -w
+  step "ruff format" over_python ruff format
+  step "ruff check" over_python ruff check --fix
+  step yamlfmt over '\.ya?ml$' "${yamlfmt[@]}"
+  step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt
+  finish
+  exit 0
+fi
+
+# the own manifests: the makers' copies and the Helm chart are left out
+own_manifests() {
+  printf '%s\n' "${files[@]}" | grep -E '^k8s/.*\.yaml$' |
+    grep -vE '/kustomization\.yaml$|/runner-chart/|/cnpg/(operator|barman)/manifest\.yaml$|/local-path-storage\.yaml$|/gateway-api/crds\.yaml$' || true
+}
+kube_linter_check() {
+  local list
+  mapfile -t list < <(own_manifests)
+  [ ${#list[@]} -eq 0 ] || "${kube_linter[@]}" lint "${list[@]}"
+}
+
+step shellcheck over_shell shellcheck
+step shfmt over_shell "${shfmt[@]}" -i 2 -ci -d
+step "ruff check" over_python ruff check
+step "ruff format" over_python ruff format --check
+step pyright over_python pyright
+step yamlfmt over '\.ya?ml$' "${yamlfmt[@]}" -lint
+step hadolint over '(^|/)Dockerfile[^/]*$' hadolint
+step kube-linter kube_linter_check
+step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
+finish
