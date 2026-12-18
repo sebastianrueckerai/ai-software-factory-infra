@@ -214,7 +214,10 @@ before that verdict, so the workflow's steps are one script,
 `scripts/config-check`, and `.githooks/pre-push` runs it on the pushed
 commit first (`git config core.hooksPath .githooks`; it needs docker and
 a login at the forge's registry). The hook leaves out the one step that
-reads the store. `day_eur: 0` stops all spend.
+reads the store. After it the hook runs `bash check static`, the checks
+of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
+the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,
+`ruff`, `pyright`, `tofu` and Go on the PATH. `day_eur: 0` stops all spend.
 Every activation is an append-only `policy_activations` row, so the
 history of what was in force when stays in Postgres. `GET /policy` on
 factoryd and the console's Policy page show the version in force.
