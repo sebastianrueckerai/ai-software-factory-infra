@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090
 # Creates every missing imperative secret of the rebuild recipe from .env.tools/.env.seed and leaves
 # an existing one as it is (to replace one, delete it first). Prints names, no values.
 set -euo pipefail
@@ -70,7 +69,6 @@ k -n $F create secret generic forgejo-admin-secret --from-literal=username=facto
 # are destroyed and it is written anew. Needs OpenBao unsealed with the
 # factory mount (Rebuild step 7): before that it is skipped.
 bao_admin() {
-  # shellcheck disable=SC2016
   printf '%s\n%s\n' "$OPENBAO_ROOT_TOKEN" "$FORGEJO_FACTORY_ADMIN_PASSWORD" | kubectl -n $P exec -i openbao-0 -- sh -c '
     IFS= read -r BAO_TOKEN; IFS= read -r pw; export BAO_TOKEN
     if ! bao secrets list -format=json 2>/dev/null | grep -q "\"factory/\""; then
@@ -294,12 +292,12 @@ else
       echo "$CR signing Actions secrets: skipped, OPENBAO_ROOT_TOKEN is not in .env.seed"
     elif ! cosign=$(printf '%s\n' "$OPENBAO_ROOT_TOKEN" | kubectl -n $P exec -i openbao-0 -- sh -c '
         IFS= read -r BAO_TOKEN; export BAO_TOKEN
-        bao kv get -mount=factory -format=json '$kv' 2>/dev/null' |
+        bao kv get -mount=factory -format=json '"$kv"' 2>/dev/null' |
       jq -ce '.data.data | select(.private_key != "" and .password != "")' 2>/dev/null); then
       echo "$CR signing Actions secrets: skipped, OpenBao holds no factory/$kv, is sealed or does not answer (scripts/cosign-keygen.sh makes the pair)"
     else
-      put_secret $CR ${var}_PRIVATE_KEY "$(printf '%s' "$cosign" | jq -r .private_key)" || exit 1
-      put_secret $CR ${var}_PASSWORD "$(printf '%s' "$cosign" | jq -r .password)" || exit 1
+      put_secret "$CR" "${var}_PRIVATE_KEY" "$(printf '%s' "$cosign" | jq -r .private_key)" || exit 1
+      put_secret "$CR" "${var}_PASSWORD" "$(printf '%s' "$cosign" | jq -r .password)" || exit 1
     fi
   done
   unset cosign
@@ -470,11 +468,11 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     echo "flux-system/forgejo-charts: written for factory-registry-read"
   fi
   for n in $A $P $F k8s-infra flux-system; do
-    pull=$(kubectl -n $n get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
+    pull=$(kubectl -n "$n" get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
     if [ "$pull" = "$(jq -nc --arg t "$rtok" '["factory-registry-read", $t]')" ]; then
       echo "$n/forgejo-registry: exists"
     else
-      kubectl -n $n create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+      kubectl -n "$n" create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
       echo "$n/forgejo-registry: written for factory-registry-read"
     fi
   done

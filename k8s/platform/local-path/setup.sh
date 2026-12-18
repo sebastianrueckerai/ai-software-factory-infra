@@ -43,7 +43,7 @@ if [ "${1:-}" = sweep ]; then
     sleep "${FACTORY_CACHE_SWEEP_SECONDS:-600}"
   done
 fi
-mkdir -m 0777 -p "$VOL_DIR"
+[ -d "$VOL_DIR" ] || { mkdir -p "$VOL_DIR" && chmod 0777 "$VOL_DIR"; }
 [ "$(dirname "$VOL_DIR")" = "$root" ] || exit 0
 chmod 0777 "$VOL_DIR"
 set +e
@@ -60,7 +60,7 @@ for d in "$root"/*/; do
   [ -e "$s" ] || touch "$s"
 done
 find "$stamps" -type f -mmin +20160 | while read -r s; do
-  rm -rf "$root/$(basename "$s")" "$s"
+  rm -rf "${root:?}/$(basename "$s")" "$s"
 done
 prune "$VOL_DIR" "$cap"
 exit 0

@@ -28,9 +28,9 @@ name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget, 
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
 case $name in
-  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN="--restart unless-stopped" ;;
-  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN="--memory 17g" ;;
-  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN="--memory 13g" ;;
+  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN=--memory=17g ;;
+  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g ;;
   *) echo "no instance $name: local, trial or trial3" >&2; exit 1 ;;
 esac
 # SIZES is each node's memory in MiB; MEM is their sum and the build VM's
@@ -70,12 +70,11 @@ box() {
     [ -n "$image" ] || { echo "upstream-files.txt has no debian-cloud line: copy the lists from the code repository" >&2; exit 1; }
   fi
   ports="6443 80 443"; for i in $nodes; do ports="$ports $((50000 + i))"; done
-  publish=""; for p in $ports; do publish="$publish -p 127.0.0.1:$((p + OFFSET)):$p"; done
+  set --; for p in $ports; do set -- "$@" -p "127.0.0.1:$((p + OFFSET)):$p"; done
   say "container $box"
-  # shellcheck disable=SC2086
   docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
     --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" -e BUILD_VM="$VM" -e BUILD_IMAGE="$image" \
-    -v "$STATE:/w" $publish --stop-timeout 300 $RUN factory-local-nodes:1 >/dev/null
+    -v "$STATE:/w" "$@" --stop-timeout 300 "$RUN" factory-local-nodes:1 >/dev/null
 }
 
 check() {
@@ -135,12 +134,9 @@ EOF
   # asked for now, then for Ready
   say "Flux's parts applied and healthy"
   at=$(date +%s)
-  # shellcheck disable=SC2086
-  kubectl -n flux-system annotate $ks reconcile.fluxcd.io/requestedAt="$at" --overwrite --field-manager=local-base >/dev/null
-  # shellcheck disable=SC2086
-  kubectl -n flux-system wait $ks --for=jsonpath='{.status.lastHandledReconcileAt}'="$at" --timeout=30m >/dev/null
-  # shellcheck disable=SC2086
-  kubectl -n flux-system wait $ks --for=condition=Ready --timeout=30m
+  kubectl -n flux-system annotate kustomization --all reconcile.fluxcd.io/requestedAt="$at" --overwrite --field-manager=local-base >/dev/null
+  kubectl -n flux-system wait kustomization --all --for=jsonpath='{.status.lastHandledReconcileAt}'="$at" --timeout=30m >/dev/null
+  kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=30m
 }
 
 # OpenBao seals itself whenever its node starts: unsealed with the instance's

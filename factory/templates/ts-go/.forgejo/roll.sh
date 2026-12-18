@@ -21,8 +21,7 @@ revert=
 if [ "${1:-}" = revert ]; then revert=1; shift; fi
 env=$1 digest=$2
 : "${DEPLOY_KEY:?}" "${FACTORY_SSH_HOST_KEY:?}" "${GIT_SSH_HOST:?}" "${GIT_SSH_PORT:?}" "${GIT_SSH_REPO:?}" "${GITHUB_SHA:?}"
-echo "$digest" | grep -qxE 'sha256:[0-9a-f]{64}' || { echo "not an image digest: $digest"; exit 1; }
-file=deploy/$env/kustomization.yaml
+grep -qxE 'sha256:[0-9a-f]{64}' <<<"$digest" || { echo "not an image digest: $digest"; exit 1; }
 image=${IMAGE:-$GIT_SSH_REPO}
 
 # the secret may hold a bare key, a known_hosts or an authorized_keys line
@@ -53,7 +52,7 @@ git -C "$d" config user.email factory-ci@aisoftwarefactory.world
 digest_of() { sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p' "$d/deploy/$1/kustomization.yaml" 2>/dev/null || true; }
 set_digest() { sed -i -E "s/^( *digest: )sha256:[0-9a-f]{64}$/\1$2/" "$d/deploy/$1/kustomization.yaml"; }
 if [ -n "$revert" ]; then
-  for attempt in 1 2 3; do
+  for _ in 1 2 3; do
     git -C "$d" fetch -q "$url" deploy || { echo "no deploy branch: nothing to revert"; exit 0; }
     git -C "$d" checkout -q -f -B deploy FETCH_HEAD
     if [ "$(digest_of "$env")" != "$digest" ]; then echo "$env no longer runs $digest; nothing to revert"; exit 0; fi
@@ -68,7 +67,7 @@ if [ -n "$revert" ]; then
   done
   echo "push to deploy refused three times"; exit 1
 fi
-for attempt in 1 2 3; do
+for _ in 1 2 3; do
   git -C "$d" fetch -q "$url" main
   if [ "$env" = staging ] && [ "$(git -C "$d" rev-list --count "$GITHUB_SHA..FETCH_HEAD" 2>/dev/null)" != 0 ]; then
     echo "main moved past ${GITHUB_SHA::7}; its own run rolls staging"

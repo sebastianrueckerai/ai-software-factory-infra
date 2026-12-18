@@ -38,7 +38,6 @@ in_bao() {
   { printf '%s\n' "$BAO_TOKEN"; cat; } | kubectl -n platform exec -i openbao-0 -- sh -c \
     "name=$name; IFS= read -r BAO_TOKEN; export BAO_TOKEN; in=\$(cat); printf '%s' \"\$in\" | { $1; }"
 }
-# shellcheck disable=SC2016
 state=$(in_bao 'if err=$(bao kv metadata get -mount=factory $name 2>&1 >/dev/null); then echo exists
   else case $err in *"No value found"*) echo none ;; *) printf "%s\n" "$err" >&2 ;; esac; fi' </dev/null)
 case $state in
@@ -55,14 +54,12 @@ COPY --from=$img:cosign /cosign /usr/local/bin/cosign
 DOCKERFILE
 run=(docker run --rm --read-only --network none --log-driver none --user "$(id -u):$(id -g)"
   --tmpfs /work:mode=1777 -e HOME=/work -w /work)
-# shellcheck disable=SC2016
 "${run[@]}" -v "$out:/out" $img sh -ec '
   COSIGN_PASSWORD=$(od -An -tx1 -N32 /dev/urandom | tr -d " \n"); export COSIGN_PASSWORD
   cosign generate-key-pair --output-key-prefix cosign >/dev/null 2>&1
   cp cosign.pub /out/
   jq -n --rawfile k cosign.key "{private_key: \$k, password: env.COSIGN_PASSWORD}"' |
   in_bao 'bao kv put -mount=factory $name - >/dev/null'
-# shellcheck disable=SC2016
 in_bao 'bao kv get -mount=factory -format=json $name' </dev/null |
   "${run[@]}" -i -v "$out:/out:ro" $img sh -ec '
   j=$(cat)

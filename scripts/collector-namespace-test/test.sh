@@ -74,10 +74,10 @@ echo "PASS the collector takes no telemetry while it cannot read the pods"
 docker run -d --name "$net-api" --network "$net" --ip "$subnet.10" -e POD_IP="$subnet.12" --entrypoint python3 \
   -v "$t:/t:ro" "$TOOLS" -u /t/stub.py >/dev/null
 for _ in $(seq 40); do
-  docker logs "$net-collector" 2>&1 | grep -q "Everything is ready" && break
+  grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" && break
   sleep 1
 done
-docker logs "$net-collector" 2>&1 | grep -q "Everything is ready" || { docker logs "$net-collector" 2>&1 | tail -20; exit 1; }
+grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" || { docker logs "$net-collector" 2>&1 | tail -20; exit 1; }
 send "$subnet.12" "http://$subnet.11:4318" app-a
 send "$subnet.13" "http://$subnet.11:4318" stranger
 send "$subnet.13" "http://$subnet.11:4319" k8s-infra logs

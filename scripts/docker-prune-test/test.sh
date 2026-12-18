@@ -8,6 +8,7 @@ GIB=1048576
 AGE="builder prune -af --filter until=24h;container prune -f --filter until=24h;network prune -f --filter until=24h;"
 SHRINK="builder prune -af;container prune -f --filter until=10m;"
 VOLUMES="volume prune -af;"
+export AGE SHRINK VOLUMES
 # new PASSES KIB: a daemon at second 100000 with no image and no container
 new() {
   STATE=$(mktemp -d); export STATE
@@ -15,6 +16,7 @@ new() {
   : > "$STATE/images"; : > "$STATE/containers"; : > "$STATE/calls"; : > "$STATE/volumes"
 }
 run() { out=$(timeout 10 sh /s/docker-prune.sh 2>&1); rc=$?; calls=$(tr '\n' ';' < "$STATE/calls"); }
+export out rc calls
 images() { cut -d' ' -f1 "$STATE/images" | sort | tr '\n' ' '; }
 removed() { grep '^image rm' "$STATE/calls" | sort | tr '\n' ';'; }
 

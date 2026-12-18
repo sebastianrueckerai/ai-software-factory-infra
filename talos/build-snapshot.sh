@@ -18,7 +18,7 @@ SSH=(ssh -i "$WORK/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/n
 hc() { curl -fsS --max-time 60 -H "Authorization: Bearer $HCLOUD_TOKEN" -H "Content-Type: application/json" "$@"; }
 status() { hc "$API/servers/$SRV" | jq -r .server.status; }
 
-SRV= FW= KEY=
+SRV="" FW="" KEY=""
 teardown() {
   [ -n "$SRV" ] && hc -X DELETE "$API/servers/$SRV" >/dev/null && \
     while hc "$API/servers/$SRV" >/dev/null 2>&1; do sleep 5; done

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090
 # The merge bot factory-merge, the approver bot factory-gate, the chat bot
 # factory-chat and main's protection on the code repository (README
 # "The merge bot"), idempotent: creates each user if

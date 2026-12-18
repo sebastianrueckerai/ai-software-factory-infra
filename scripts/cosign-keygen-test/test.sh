@@ -39,7 +39,7 @@ case_() {
   grep -qxF -- "$want_out" <<<"$out" || why="$why no line [$want_out];"
   [ "$(version)" = "$want_version" ] || why="$why version [$(version)], want [$want_version];"
   if [ "$want_pub" = new ]; then
-    { [ "$(cat "$t/code/k8s/$pair.pub")" != "$before" ] && head -n1 "$t/code/k8s/$pair.pub" | grep -qx -- '-----BEGIN PUBLIC KEY-----' && derives; } ||
+    { [ "$(cat "$t/code/k8s/$pair.pub")" != "$before" ] && [ "$(head -n1 "$t/code/k8s/$pair.pub")" = '-----BEGIN PUBLIC KEY-----' ] && derives; } ||
       why="$why no new $pair.pub of the stored pair;"
   else
     [ "$(cat "$t/code/k8s/$pair.pub" 2>/dev/null)" = "$before" ] || why="$why $pair.pub changed;"

@@ -16,7 +16,7 @@ changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standa
 echo "changed files:" >&2
 echo "$changed" >&2
 [ -n "$changed" ] || { echo "empty diff: nothing to test" >&2; exit 0; }
-if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
+if grep -qvE '\.go$' <<<"$changed"; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
 for d in "${dirs[@]}"; do
   compgen -G "$d/*.go" >/dev/null || full "$d holds no Go files"

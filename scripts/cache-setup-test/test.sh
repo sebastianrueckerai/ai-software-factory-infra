@@ -100,7 +100,7 @@ mib2 "$root/cache-sw/go-build/dd/old-d"; hours "$root/cache-sw/go-build/dd/old-d
 mib2 "$root/cache-sw/go-build/dd/new-d"; hours "$root/cache-sw/go-build/dd/new-d" 1
 mib2 "$root/cache-sw2/stale"; aged "$root/cache-sw2/stale" 4
 FACTORY_CACHE_CAP_MB=3 FACTORY_CACHE_SWEEP_SECONDS=1 timeout 4 sh /s/setup.sh sweep; rc=$?
-ok "the sweep keeps running until the timeout ends it (143, SIGTERM)" '[ $rc = 143 ]'
+ok "the sweep keeps running until the timeout ends it (143, SIGTERM)" "[ $rc = 143 ]"
 ok "the sweep prunes a cache above the cap that no claim touched: the oldest build file goes" '[ ! -e "$root/cache-sw/go-build/dd/old-d" ]'
 ok "the sweep keeps a file used within 2 hours" '[ -e "$root/cache-sw/go-build/dd/new-d" ]'
 ok "the sweep leaves a cache under the cap alone" '[ -e "$root/cache-sw2/stale" ]'

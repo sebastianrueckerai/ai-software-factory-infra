@@ -11,7 +11,7 @@
 #   check    every part healthy, and nothing of the live factory named
 set -eu
 # the image's Python, which has PyYAML, before the home directory's
-export PATH=/usr/bin:$PATH
+export PATH="/usr/bin:$PATH"
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 code=$HOME/repos/ai-software-factory-code
@@ -275,7 +275,7 @@ for doc in yaml.safe_load_all(open(f'{sys.argv[1]}/platform.yaml')):
     if c and c['sourceRef'] == {'kind': 'HelmRepository', 'name': 'upstream', 'namespace': 'flux-system'}:
         print('chart', f"{c['chart']}-{c['version']}.tgz", '-')
 PY
-  export DOCKER_CONFIG=$STATE/trial-docker
+  export DOCKER_CONFIG="$STATE/trial-docker"
   mkdir -p "$DOCKER_CONFIG" "$STATE/live" "$STATE/store"
   var FORGEJO_FACTORY_ADMIN_PASSWORD | "$crane" auth login git.aisoftwarefactory.world -u factory-admin --password-stdin >/dev/null 2>&1
   (umask 077; lk -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d |
@@ -407,29 +407,31 @@ card)
       while read -r line; do grep -qxF "$line" "$pods" || { echo "$line" >> "$pods"; echo "sandbox pod: $line"; }; done
     row=$(psql -d gateway -F ' ' -c "SELECT id, coalesce(nullif(track, ''), '-'), status, pr_number, coalesce(nullif(merge_commit, ''), '-'), coalesce(nullif(gate, ''), '-') FROM tasks WHERE repository = 'demo/demo' AND issue_number = $n")
     [ "$row" = "${last:-}" ] || { echo "card: $row"; last=$row since=$(date +%s); }
-    set -- $row
-    [ "${5:-}" = - ] || [ -z "${5:-}" ] || break
+    read -r id track _ pull merge gate <<EOF
+$row
+EOF
+    [ "$merge" = - ] || [ -z "$merge" ] || break
     # a card that waits for a human's approval does not merge by itself
-    if [ "${6:-}" = approval ] && [ $(($(date +%s) - since)) -gt 120 ]; then
-      fj "$FJ/api/v1/repos/demo/demo/issues/$4/comments" | jq -r '.[].body' | tail -40
-      die "card $1 waits for a human's approval of pull request #$4 (the comments above say why)"
+    if [ "$gate" = approval ] && [ $(($(date +%s) - since)) -gt 120 ]; then
+      fj "$FJ/api/v1/repos/demo/demo/issues/$pull/comments" | jq -r '.[].body' | tail -40
+      die "card $id waits for a human's approval of pull request #$pull (the comments above say why)"
     fi
     [ $(($(date +%s) - t0)) -lt 3600 ] || die "no merge after an hour; the card: $row"
     sleep 5
   done
-  pr=$(fj "$FJ/api/v1/repos/demo/demo/pulls/$4")
+  pr=$(fj "$FJ/api/v1/repos/demo/demo/pulls/$pull")
   head=$(printf "%s" "$pr" | jq -r .head.sha)
   echo "== the card's path"
   echo "filed:   demo/demo#$n by sebastian"
-  echo "track:   $2 (card $1)"
+  echo "track:   $track (card $id)"
   sed 's/^/session: /' "$pods"
   [ -s "$pods" ] || die "no sandbox pod under gVisor was seen"
   echo "handler: RuntimeClass gvisor runs $(kubectl get runtimeclass gvisor -o jsonpath='{.handler}')"
   echo "checks:  $(fj "$FJ/api/v1/repos/demo/demo/commits/$head/status" | jq -r '"\(.state): " + ([.statuses[] | "\(.context) \(.status)"] | join(", "))')"
-  echo "merged:  pull request #$4 $(printf "%s" "$pr" | jq -r '"\(.title) from \(.head.repo.full_name // .head.label), merged \(.merged) by \(.merged_by.login) at \(.merged_at), merge commit \(.merge_commit_sha)"')"
+  echo "merged:  pull request #$pull $(printf "%s" "$pr" | jq -r '"\(.title) from \(.head.repo.full_name // .head.label), merged \(.merged) by \(.merged_by.login) at \(.merged_at), merge commit \(.merge_commit_sha)"')"
   echo "main:    $(fj "$FJ/api/v1/repos/demo/demo/branches/main" | jq -r .commit.id), load.txt: $(fj "$FJ/api/v1/repos/demo/demo/raw/load.txt" | tr '\n' ' ')"
   echo "memory:  node working set peaked at $peak MiB during the card"
-  [ "$(printf "%s" "$pr" | jq -r .merged)" = true ] || die "pull request #$4 is not merged"
+  [ "$(printf "%s" "$pr" | jq -r .merged)" = true ] || die "pull request #$pull is not merged"
   ;;
 check)
   say "every part healthy"
