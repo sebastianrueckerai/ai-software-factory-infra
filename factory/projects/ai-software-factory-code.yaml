@@ -60,7 +60,25 @@ routines:
     files: report
     pass: long-waits
     tell: inbox
+  - name: code-review
+    title: Review the code every week
+    why: No single change shows code that grows worse over weeks, so each week the factory measures it and asks for a cleanup only when a number is clearly worse.
+    schedule:
+      - cron: "0 3 * * 6"
+    files: report
+    pass: code-review
 autonomy: manual
+# the vulnerability scan also says whether the code calls the vulnerable
+# function of each advisory for a Go module
+scan_call_analysis: true
+# the architect decides each case of a structure rule that refused a card
+# two times: the working agent has one attempt to correct its change first.
+# file is the rule file: a plan that switches rules off holds them off
+# there, and the architect's audit at the plan's end sets them anew
+architect:
+  rules: ["structure/*"]
+  attempts: 1
+  file: architecture/layers.json
 # the roll's commit status rides the chain: the head is green only when the
 # run is green and the roll succeeded; 24h covers human approval
 chain: {requires: [factory/roll], stall: 24h, test_context: "ci / check (push)"}
@@ -72,6 +90,12 @@ commands:
   classes:
     - name: check_changed
       match: ['(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+changed(\s|$)']
+    - name: check_fix
+      match: ['(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+fix(\s|$)']
+    - name: check_measure
+      match: ['(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+measure(\s|$)']
+    - name: check_deep
+      match: ['(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+deep(\s|$)']
     - name: check_static
       match: ['(^|[;&|(\s])(bash\s+(\./)?check|\./check)\s+static(\s|$)']
     - name: check

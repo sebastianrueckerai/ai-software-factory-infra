@@ -4,9 +4,11 @@
 # storage.googleapis.com, so the proxy itself must reach the host whose
 # admission it exists to take from the sandboxes. Ingress admits the
 # proxy's clients: the trusted main runner, the pods of the CI namespaces,
-# and the sandbox pods (sessions and reproductions) of the task
-# namespaces. A selector with no namespace term matches this namespace
-# alone, so the sandbox term names the task namespaces' label.
+# the sandbox pods (sessions and reproductions) of the task namespaces,
+# and the routine pods that build Go code there: the weekly update, the
+# vulnerability scan's call analysis and the two pods of the code review.
+# A selector with no namespace term matches this namespace alone, so the
+# sandbox and routine terms name the task namespaces' label.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: athens, namespace: platform}
@@ -23,6 +25,9 @@ spec:
         - matchLabels:
             k8s:app.kubernetes.io/name: opencode-worker
           matchExpressions:
+            - {key: 'k8s:io.cilium.k8s.namespace.labels.factory.ai/task', operator: Exists}
+        - matchExpressions:
+            - {key: 'k8s:app.kubernetes.io/name', operator: In, values: [upstream-update, vulnerability-scan, code-review, code-findings]}
             - {key: 'k8s:io.cilium.k8s.namespace.labels.factory.ai/task', operator: Exists}
       toPorts:
         - ports: [{port: "3000", protocol: TCP}]
