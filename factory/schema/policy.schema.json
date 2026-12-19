@@ -364,7 +364,8 @@
                 "deployment_health",
                 "analyze_image",
                 "digest",
-                "task_costs"
+                "task_costs",
+                "code_stats"
               ]
             }
           },
@@ -531,11 +532,12 @@
               },
               "outcome": {
                 "type": "string",
-                "description": "Outcome: forbidden fails an agent's task (a pull request factoryd opened waits for a human instead), requires_approval waits for a human, auto merges without one where the merge rule allows it.",
+                "description": "Outcome: forbidden fails an agent's task (a pull request factoryd opened waits for a human instead), requires_approval waits for a human, auto merges without one where the merge rule allows it, architect lets only the factory's switch of structure rules and the architect's cards change its paths (ArchitectPaths) and leaves them out of the pull request's class.",
                 "enum": [
                   "forbidden",
                   "requires_approval",
-                  "auto"
+                  "auto",
+                  "architect"
                 ]
               },
               "migration": {
@@ -862,6 +864,7 @@
               "alerts",
               "deployment_health",
               "cluster_facts",
+              "code_stats",
               "resources",
               "settings",
               "policy",
@@ -1039,14 +1042,15 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
             "enum": [
               "template",
               "long-waits",
               "update",
               "follow",
               "agentdoc",
-              "scan"
+              "scan",
+              "code-review"
             ]
           },
           "while_open": {
@@ -1081,6 +1085,38 @@
           "adapt_cards": {
             "type": "integer",
             "description": "AdaptCards bounds the adapt cards of one run of an update routine: a group that a trial dropped becomes an ordinary card, with the move on its branch, while the run has filed fewer than this many. 0, the default, files none: a dropped group stays dropped."
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "numbers",
+                "findings",
+                "comparison"
+              ]
+            },
+            "description": "Stages are the stages a code-review run does: numbers, findings and comparison. Absent: all three."
+          },
+          "factor": {
+            "type": "number",
+            "description": "Factor is the factor of a code-review run's comparison, above 0. Absent: 2.",
+            "exclusiveMinimum": 0
+          },
+          "starts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Starts are the names of the numbers a code-review run's comparison stage examines: each a non-empty name. Absent: every number it can compare."
+          },
+          "cleanup": {
+            "type": "string",
+            "description": "Cleanup says what a code-review run does when its comparison finds a number clearly worse: ask (the default) files a card for a human, start files the same text as a card for an agent.",
+            "enum": [
+              "ask",
+              "start"
+            ]
           }
         },
         "description": "Routine is recurring work the factory does on its own (roadmap 267): what a run files, when, and the rules of a run.",

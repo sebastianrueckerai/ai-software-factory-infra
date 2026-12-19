@@ -45,6 +45,51 @@
       "type": "boolean",
       "description": "Messengers forbids delivery on Telegram and Discord (roadmap 145): a notification line leaves the factory for the venue's servers. Absent or true: delivery is on."
     },
+    "scan_call_analysis": {
+      "type": "boolean",
+      "description": "The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy."
+    },
+    "architect": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the rules whose refusals open a case, as glob patterns."
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "How often the working agent may try to correct a refusal of one rule before the case opens.",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "file": {
+          "type": "string",
+          "description": "The rule file below architecture/, whose key off switches structure rules off for a plan."
+        }
+      },
+      "description": "An architect agent decides each case of a broken structure rule in this project.",
+      "required": [
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "code_page": {
+      "type": "object",
+      "properties": {
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the numbers the page does not show: a number the project's check measures, or a row the factory computes. The number is still measured and stored."
+        }
+      },
+      "description": "The metrics page's section Code leaves out the numbers this setting names.",
+      "additionalProperties": false
+    },
     "notify": {
       "type": "array",
       "items": {
@@ -508,6 +553,7 @@
               "alerts",
               "deployment_health",
               "cluster_facts",
+              "code_stats",
               "resources",
               "settings",
               "policy",
@@ -681,14 +727,15 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
             "enum": [
               "template",
               "long-waits",
               "update",
               "follow",
               "agentdoc",
-              "scan"
+              "scan",
+              "code-review"
             ]
           },
           "while_open": {
@@ -723,6 +770,38 @@
           "adapt_cards": {
             "type": "integer",
             "description": "AdaptCards bounds the adapt cards of one run of an update routine: a group that a trial dropped becomes an ordinary card, with the move on its branch, while the run has filed fewer than this many. 0, the default, files none: a dropped group stays dropped."
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "numbers",
+                "findings",
+                "comparison"
+              ]
+            },
+            "description": "Stages are the stages a code-review run does: numbers, findings and comparison. Absent: all three."
+          },
+          "factor": {
+            "type": "number",
+            "description": "Factor is the factor of a code-review run's comparison, above 0. Absent: 2.",
+            "exclusiveMinimum": 0
+          },
+          "starts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Starts are the names of the numbers a code-review run's comparison stage examines: each a non-empty name. Absent: every number it can compare."
+          },
+          "cleanup": {
+            "type": "string",
+            "description": "Cleanup says what a code-review run does when its comparison finds a number clearly worse: ask (the default) files a card for a human, start files the same text as a card for an agent.",
+            "enum": [
+              "ask",
+              "start"
+            ]
           }
         },
         "description": "Routine is recurring work the factory does on its own (roadmap 267): what a run files, when, and the rules of a run.",
