@@ -425,13 +425,17 @@ risk:
     # the prompts and the writing guide of the code repository, every text
     # that enters an agent's context: only Sebastian approves their merge
     - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
-    # a project's structure rules and its decision log: only the factory's
-    # switch of a plan that holds rules off and the architect's cards may
-    # change them, and the policy gate fails any other card that does
+    # a project's structure rules, its decision log and the code
+    # repository's rule program: only the factory's switch of a plan that
+    # holds rules off and the architect's cards may change them, and the
+    # policy gate fails any other card that does
     - {name: architecture, outcome: architect}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
+    # the rule program comes before the forbidden rest of .forgejo: the
+    # first matching rule decides
+    - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     # the code repository's internal/policy/risk_test.go mirrors this block
@@ -449,7 +453,7 @@ risk:
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay
-    # forbidden above)
+    # forbidden above, but for the rule program)
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
