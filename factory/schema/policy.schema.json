@@ -365,7 +365,8 @@
                 "analyze_image",
                 "digest",
                 "task_costs",
-                "code_stats"
+                "code_stats",
+                "ci_log"
               ]
             }
           },
