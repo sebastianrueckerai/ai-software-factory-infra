@@ -1,33 +1,55 @@
 #!/usr/bin/env bash
-# scripts/affected-packages.sh prints nothing for an empty change, so
-# `bash check changed` ends after its static checks, and ./... when a non-Go
-# input changed.
+# Runs bash check's modes in a rendered copy of this folder, with an npm that fails if called:
+# the modes, fix, measure with and without Go files, and scripts/affected-packages.sh.
+#   bash check_test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-git init -q -b main "$tmp/origin"
-mkdir -p "$tmp/origin/scripts"
-cp "$here/scripts/affected-packages.sh" "$tmp/origin/scripts/"
-cp "$here/check" "$tmp/origin/check"
-git -C "$tmp/origin" -c user.name=t -c user.email=t@t add -A
-git -C "$tmp/origin" -c user.name=t -c user.email=t@t commit -q -m base
-git clone -q "$tmp/origin" "$tmp/clone"
-base=$(git -C "$tmp/clone" merge-base HEAD refs/remotes/origin/HEAD)
-
-out=$(cd "$tmp/clone" && bash scripts/affected-packages.sh "$base" 2>"$tmp/err")
-[ -z "$out" ] || {
-  echo "empty change printed '$out', want nothing"; exit 1
-}
-grep -q "empty diff: nothing to test" "$tmp/err" || {
-  echo "empty change gave no reason:"
-  cat "$tmp/err"; exit 1
+fail() {
+  echo "$1"
+  exit 1
 }
 
-echo x >"$tmp/clone/Dockerfile"
-out=$(cd "$tmp/clone" && bash scripts/affected-packages.sh "$base" 2>/dev/null)
-[ "$out" = "./..." ] || {
-  echo "a non-Go change printed '$out', want ./..."; exit 1
-}
+app=$tmp/app
+mkdir -p "$app" "$tmp/bin"
+(cd "$here" && tar --exclude=node_modules --exclude=check_test.sh -cf - .) | tar -xf - -C "$app"
+find "$app" \( -name '*.go' -o -name go.mod \) -exec sed -i 's/\[\[\.Image\]\]/example.com\/app/' {} +
+printf '#!/bin/sh\necho npm >"%s/npm-ran"\nexit 1\n' "$tmp" >"$tmp/bin/npm"
+chmod +x "$tmp/bin/npm"
+export PATH="$tmp/bin:$PATH"
+git init -q -b main "$app"
+git -C "$app" add -A
+git -C "$app" -c user.name=t -c user.email=t@t commit -q -m base
+git -C "$app" update-ref refs/remotes/origin/HEAD HEAD
+cd "$app"
 
+status=0
+bash check statik >/dev/null 2>&1 || status=$?
+[ "$status" = 2 ] || fail "an unknown mode ended with $status, want 2"
+grep -q 'bash check measure' <<<"$(bash check --help)" || fail "--help does not name measure"
+
+printf 'package server\nfunc  Messy( ) {\n}\n' >internal/server/messy.go
+bash check fix
+grep -q 'func Messy() {' internal/server/messy.go || fail "fix left a Go file unformatted"
+rm internal/server/messy.go
+
+out=$(bash check measure 2>"$tmp/err") || fail "measure failed: $(tail -5 "$tmp/err")"
+want='[{"metric":"code_lines","path":".","value":'
+case $out in "$want"*) ;; *) fail "measure printed '$out'" ;; esac
+grep -q '"metric":"coverage"' <<<"$out" || fail "measure printed no coverage: $out"
+[ ! -e web/dist/index.html ] || fail "measure left its stand-in page behind"
+[ ! -e "$tmp/npm-ran" ] || fail "measure ran npm"
+
+find . -name '*.go' -not -path './web/node_modules/*' -delete
+[ "$(bash check measure)" = '[]' ] || fail "measure of a repository with no Go file did not print []"
+
+git checkout -q -- .
+echo x >Dockerfile.extra
+base=$(git merge-base HEAD refs/remotes/origin/HEAD)
+[ "$(bash scripts/affected-packages.sh "$base" 2>/dev/null)" = "./..." ] || fail "a non-Go change did not select ./..."
+rm Dockerfile.extra
+out=$(bash scripts/affected-packages.sh "$base" 2>"$tmp/err")
+[ -z "$out" ] || fail "an empty change printed '$out', want nothing"
+grep -q "empty diff: nothing to test" "$tmp/err" || fail "an empty change gave no reason"
 echo ok
