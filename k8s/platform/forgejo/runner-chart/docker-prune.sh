@@ -80,12 +80,16 @@ while :; do
     docker builder prune -af >/dev/null
     docker container prune -f --filter until=10m >/dev/null
     # the daemon refuses an image a container uses, a running job's base
-    { dangling; stale; } | rmi
+    {
+      dangling
+      stale
+    } | rmi
     # the Go caches go last: a warm one shortens main's test job
     if over; then
       echo "docker-prune: still ${kb:-?} KiB: removing unused volumes"
       docker volume prune -af >/dev/null
     fi
   fi
-  sleep "$CHECK" & wait $!
+  sleep "$CHECK" &
+  wait $!
 done

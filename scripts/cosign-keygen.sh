@@ -27,7 +27,9 @@ while [ $# -gt 1 ]; do
   shift
 done
 code=${1:?usage: BAO_TOKEN=<root token> $0 [--images] [--rotate] <code checkout>}
-[ -f "$code/Dockerfile.runner" ] && [ -d "$code/k8s" ] || { echo "cosign-keygen: $code is no checkout of the code repository"; exit 1; }
+[ -f "$code/Dockerfile.runner" ] && [ -d "$code/k8s" ] || {
+  echo "cosign-keygen: $code is no checkout of the code repository"; exit 1
+}
 out=$(mktemp -d)
 trap '[ $? = 0 ] || echo "cosign-keygen: failed; $code/k8s/$name.pub untouched"; rm -r "$out"' EXIT
 # <script>: runs it in openbao-0 with the token, this function's stdin after
@@ -35,16 +37,22 @@ trap '[ $? = 0 ] || echo "cosign-keygen: failed; $code/k8s/$name.pub untouched";
 # exec stream has ended: bao reading the stream itself reads EOF for input
 # that arrives after it started (kubectl 1.33, Kubernetes 1.37, 2026-10-15).
 in_bao() {
-  { printf '%s\n' "$BAO_TOKEN"; cat; } | kubectl -n platform exec -i openbao-0 -- sh -c \
+  {
+    printf '%s\n' "$BAO_TOKEN"
+    cat
+  } | kubectl -n platform exec -i openbao-0 -- sh -c \
     "name=$name; IFS= read -r BAO_TOKEN; export BAO_TOKEN; in=\$(cat); printf '%s' \"\$in\" | { $1; }"
 }
-# shellcheck disable=SC2016
 state=$(in_bao 'if err=$(bao kv metadata get -mount=factory $name 2>&1 >/dev/null); then echo exists
   else case $err in *"No value found"*) echo none ;; *) printf "%s\n" "$err" >&2 ;; esac; fi' </dev/null)
 case $state in
   none) ;;
-  exists) $rotate || { echo "cosign-keygen: OpenBao holds factory/$name already; --rotate replaces it"; exit 1; } ;;
-  *) echo "cosign-keygen: cannot read factory/$name (OpenBao sealed, the token refused, or no mount factory)"; exit 1 ;;
+  exists) $rotate || {
+    echo "cosign-keygen: OpenBao holds factory/$name already; --rotate replaces it"; exit 1
+  } ;;
+  *)
+    echo "cosign-keygen: cannot read factory/$name (OpenBao sealed, the token refused, or no mount factory)"; exit 1
+    ;;
 esac
 img=factory-cosign-keygen
 docker build -q -f "$code/Dockerfile.runner" --target cosign -t $img:cosign "$code" >/dev/null
@@ -55,14 +63,12 @@ COPY --from=$img:cosign /cosign /usr/local/bin/cosign
 DOCKERFILE
 run=(docker run --rm --read-only --network none --log-driver none --user "$(id -u):$(id -g)"
   --tmpfs /work:mode=1777 -e HOME=/work -w /work)
-# shellcheck disable=SC2016
 "${run[@]}" -v "$out:/out" $img sh -ec '
   COSIGN_PASSWORD=$(od -An -tx1 -N32 /dev/urandom | tr -d " \n"); export COSIGN_PASSWORD
   cosign generate-key-pair --output-key-prefix cosign >/dev/null 2>&1
   cp cosign.pub /out/
   jq -n --rawfile k cosign.key "{private_key: \$k, password: env.COSIGN_PASSWORD}"' |
   in_bao 'bao kv put -mount=factory $name - >/dev/null'
-# shellcheck disable=SC2016
 in_bao 'bao kv get -mount=factory -format=json $name' </dev/null |
   "${run[@]}" -i -v "$out:/out:ro" $img sh -ec '
   j=$(cat)

@@ -5,7 +5,9 @@
 # Usage: scripts/dns-address <ip>
 set -eu
 ip=${1:?usage: scripts/dns-address <ip>}
-set -a; . "${TOOLS_ENV:-$HOME/repos/ai-software-factory/.env.tools}"; set +a
+set -a
+. "${TOOLS_ENV:-$HOME/repos/ai-software-factory/.env.tools}"
+set +a
 api=https://api.cloudflare.com/client/v4
 cf() { curl -sS --fail-with-body -H "Authorization: Bearer $CLOUDFLARE_DNS_TOKEN" -H 'Content-Type: application/json' "$@"; }
 zone=$(cf "$api/zones?name=aisoftwarefactory.world" | jq -er '.result[0].id')

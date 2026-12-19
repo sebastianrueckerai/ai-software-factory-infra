@@ -1,0 +1,12 @@
+# bash check hands kube-linter the repository's own manifests as a list of files: the makers'
+# copies and the Helm chart are left out there, and this file reads no list of paths.
+checks:
+  exclude:
+    # scripts/cronjob-check decides the ttl of every job
+    - job-ttl-seconds-after-finished
+    # The own CronJobs run short jobs on alpine/k8s. No measure of what they use exists, so a
+    # request or a limit made up here could stop a job. A read-only root would stop the tools
+    # that write to /tmp and to their home, and no measure says which jobs they are.
+    - no-read-only-root-fs
+    - unset-cpu-requirements
+    - unset-memory-requirements

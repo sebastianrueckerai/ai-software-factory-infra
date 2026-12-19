@@ -24,21 +24,31 @@ DENY="push failed: remote: Permission to sebastianrueckerai/REPO.git denied to s
 fatal: unable to access 'https://github.com/sebastianrueckerai/REPO.git/': The requested URL returned error: 403
 "
 export PATH="/t/bin:$PATH" GITHUB_TOKEN=tok FORGEJO_USER=u FORGEJO_PASSWORD=p
-pass=0; fail=0
+pass=0
+fail=0
 # m NAME LAST_ERROR REPO [BRANCH_FILTER, default main]
 m() { jq -nc --arg n "$1" --arg e "$2" --arg r "$3" --arg b "${4-main}" '{remote_name: $n, remote_address: ("https://github.com/sebastianrueckerai/" + $r + ".git"), last_error: $e, branch_filter: $b}'; }
 # case NAME CODE_MIRRORS INFRA_MIRRORS CODE_SYNCERR WANT_EXIT WANT_LOG WANT_CALLS
 case_() {
-  STATE=$(mktemp -d); export STATE
-  echo "$2" > "$STATE"/ai-software-factory-code.json; echo "$3" > "$STATE"/ai-software-factory-infra.json
-  [ -z "$4" ] || printf '%s' "$4" > "$STATE"/ai-software-factory-code.syncerr
-  : > "$STATE"/calls
-  out=$(sh /s/push-mirrors.sh 2>&1); rc=$?
+  STATE=$(mktemp -d)
+  export STATE
+  echo "$2" >"$STATE"/ai-software-factory-code.json
+  echo "$3" >"$STATE"/ai-software-factory-infra.json
+  [ -z "$4" ] || printf '%s' "$4" >"$STATE"/ai-software-factory-code.syncerr
+  : >"$STATE"/calls
+  out=$(sh /s/push-mirrors.sh 2>&1)
+  rc=$?
   calls=$(grep -v '^GET' "$STATE"/calls | tr '\n' ';')
-  if [ "$rc" = "$5" ] && [ "$out" = "$6" ] && [ "$calls" = "$7" ]; then pass=$((pass+1)); echo "PASS $1"
-  else fail=$((fail+1)); printf 'FAIL %s\n  rc=%s want %s\n  out=%s\n want=%s\n  calls=%s\n want=%s\n' "$1" "$rc" "$5" "$out" "$6" "$calls" "$7"; fi
+  if [ "$rc" = "$5" ] && [ "$out" = "$6" ] && [ "$calls" = "$7" ]; then
+    pass=$((pass + 1))
+    echo "PASS $1"
+  else
+    fail=$((fail + 1))
+    printf 'FAIL %s\n  rc=%s want %s\n  out=%s\n want=%s\n  calls=%s\n want=%s\n' "$1" "$rc" "$5" "$out" "$6" "$calls" "$7"
+  fi
 }
-C=ai-software-factory-code; I=ai-software-factory-infra
+C=ai-software-factory-code
+I=ai-software-factory-infra
 ok_i="[$(m mi '' $I)]"
 case_ gh007-both "[$(m mc "$GH007" $C)]" "[$(m mi "$GH007" $I)]" "" 0 \
   "push-mirrors: $C: mc left alone, sync failing: PushRejected Error: remote: error: GH007: Your push would publish a private email address.; $I: mi left alone, sync failing: PushRejected Error: remote: error: GH007: Your push would publish a private email address.;" ""
@@ -75,4 +85,5 @@ case_ none "[]" "$ok_i" "" 0 \
 case_ notfound-recreate "[$(m mc "$NF" $C)]" "$ok_i" "$NF" 1 \
   "push-mirrors: $C: deleted mc created, sync failed: push failed: remote: Repository not found.;" \
   "DELETE /repos/sf/$C/push_mirrors/mc;POST /repos/sf/$C/push_mirrors;POST /repos/sf/$C/push_mirrors-sync;"
-echo "pass=$pass fail=$fail"; [ $fail = 0 ]
+echo "pass=$pass fail=$fail"
+[ $fail = 0 ]

@@ -440,16 +440,7 @@ risk:
     # top-level dot directory or file (.forgejo, .gitea, .github stay
     # forbidden above)
     - class: high
-      paths: ["k8s/**", "deploy/**", "**/Dockerfile*",
-        "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum",
-        "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml",
-        "**/Cargo.toml", "**/Cargo.lock",
-        "**/bun.lock", "**/bun.lockb",
-        "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock",
-        "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile",
-        "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock",
-        "**/CODEOWNERS",
-        ".*/**"]
+      paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
   # a pull request over this many changed lines is class large
   # (requires_approval) unless a path rule puts it in a stricter class; a

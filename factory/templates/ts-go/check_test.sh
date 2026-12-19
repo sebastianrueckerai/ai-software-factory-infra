@@ -16,11 +16,18 @@ git clone -q "$tmp/origin" "$tmp/clone"
 base=$(git -C "$tmp/clone" merge-base HEAD refs/remotes/origin/HEAD)
 
 out=$(cd "$tmp/clone" && bash scripts/affected-packages.sh "$base" 2>"$tmp/err")
-[ -z "$out" ] || { echo "empty change printed '$out', want nothing"; exit 1; }
-grep -q "empty diff: nothing to test" "$tmp/err" || { echo "empty change gave no reason:"; cat "$tmp/err"; exit 1; }
+[ -z "$out" ] || {
+  echo "empty change printed '$out', want nothing"; exit 1
+}
+grep -q "empty diff: nothing to test" "$tmp/err" || {
+  echo "empty change gave no reason:"
+  cat "$tmp/err"; exit 1
+}
 
 echo x >"$tmp/clone/Dockerfile"
 out=$(cd "$tmp/clone" && bash scripts/affected-packages.sh "$base" 2>/dev/null)
-[ "$out" = "./..." ] || { echo "a non-Go change printed '$out', want ./..."; exit 1; }
+[ "$out" = "./..." ] || {
+  echo "a non-Go change printed '$out', want ./..."; exit 1
+}
 
 echo ok

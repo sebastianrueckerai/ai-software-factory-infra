@@ -23,15 +23,18 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
-name=${1:?instance}; cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
+name=${1:?instance}
+cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
 case $name in
-  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN="--restart unless-stopped" ;;
-  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN="--memory 17g" ;;
-  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN="--memory 13g" ;;
-  *) echo "no instance $name: local, trial or trial3" >&2; exit 1 ;;
+  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN=--memory=17g ;;
+  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g ;;
+  *)
+    echo "no instance $name: local, trial or trial3" >&2; exit 1
+    ;;
 esac
 # SIZES is each node's memory in MiB; MEM is their sum and the build VM's
 COUNT=0 MEM=$VM NODES=""
@@ -51,7 +54,10 @@ schematic=${installer% *}
 pin() { sed -n "s|^$1:\([^@]*\)@\([^ ]*\) .*|\1 \2|p" "$list"; }
 node() { echo "10.0.1.1$1"; }
 api() { echo "127.0.0.1:$((50000 + $1 + OFFSET))"; }
-t() { n=$1; shift; talosctl -e "$(api "$n")" -n "$(node "$n")" "$@"; }
+t() {
+  n=$1; shift
+  talosctl -e "$(api "$n")" -n "$(node "$n")" "$@"
+}
 talos_of() { t "$1" version --short | sed -n 's/^\s*Tag:\s*//p' | tail -1; }
 extensions() { t "$1" get extensions | awk 'NR > 1 {print $6, $7}'; }
 all=$(seq -s, -f '10.0.1.1%g' 0 $((COUNT - 1)))
@@ -65,17 +71,23 @@ factory() { INSTANCE=$name "$here/shell" sh "$here/factory.sh" "$@"; }
 box() {
   image=""
   if [ "$VM" != 0 ]; then
-    [ -s "$STATE/build-machines.token" ] || (umask 077; openssl rand -hex 32 | tr -d '\n' > "$STATE/build-machines.token")
+    [ -s "$STATE/build-machines.token" ] || (
+      umask 077
+      openssl rand -hex 32 | tr -d '\n' >"$STATE/build-machines.token"
+    )
     image=$(awk '$1 == "debian-cloud" {print $1 "/" $2 "/" $3 "@" $5}' "$repo/upstream-files.txt")
-    [ -n "$image" ] || { echo "upstream-files.txt has no debian-cloud line: copy the lists from the code repository" >&2; exit 1; }
+    [ -n "$image" ] || {
+      echo "upstream-files.txt has no debian-cloud line: copy the lists from the code repository" >&2; exit 1
+    }
   fi
-  ports="6443 80 443"; for i in $nodes; do ports="$ports $((50000 + i))"; done
-  publish=""; for p in $ports; do publish="$publish -p 127.0.0.1:$((p + OFFSET)):$p"; done
+  ports="6443 80 443"
+  for i in $nodes; do ports="$ports $((50000 + i))"; done
+  set --
+  for p in $ports; do set -- "$@" -p "127.0.0.1:$((p + OFFSET)):$p"; done
   say "container $box"
-  # shellcheck disable=SC2086
   docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
     --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" -e BUILD_VM="$VM" -e BUILD_IMAGE="$image" \
-    -v "$STATE:/w" $publish --stop-timeout 300 $RUN factory-local-nodes:1 >/dev/null
+    -v "$STATE:/w" "$@" --stop-timeout 300 "$RUN" factory-local-nodes:1 >/dev/null
 }
 
 check() {
@@ -84,14 +96,14 @@ check() {
   say "Cilium healthy"
   cilium status --wait --wait-duration 10m
   say "gVisor pod on each node"
-  read -r tag digest << EOF
+  read -r tag digest <<EOF
 $(pin docker.io/library/busybox)
 EOF
   kubectl apply -f "$repo/k8s/platform/gvisor-runtimeclass.yaml" >/dev/null
   for i in $nodes; do
     pod=gvisor-check-$i
     kubectl delete pod "$pod" --ignore-not-found --wait >/dev/null
-    kubectl apply -f - << EOF >/dev/null
+    kubectl apply -f - <<EOF >/dev/null
 apiVersion: v1
 kind: Pod
 metadata: {name: $pod, namespace: default}
@@ -107,13 +119,16 @@ spec:
     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
 EOF
     kubectl wait --for=condition=Ready "pod/$pod" --timeout=5m >/dev/null
-    banner=$(kubectl exec "$pod" -- dmesg | grep -m1 gVisor) || { echo "sf-$i: $pod runs, but not under gVisor" >&2; exit 1; }
+    banner=$(kubectl exec "$pod" -- dmesg | grep -m1 gVisor) || {
+      echo "sf-$i: $pod runs, but not under gVisor" >&2; exit 1
+    }
     echo "sf-$i: $pod dmesg: $banner; kernel $(kubectl exec "$pod" -- uname -r)"
     kubectl delete pod "$pod" --wait=false >/dev/null
   done
   say "versions"
   for i in $nodes; do
-    echo "sf-$i: Talos $(talos_of "$i"), extensions:"; extensions "$i" | sed 's/^/  /'
+    echo "sf-$i: Talos $(talos_of "$i"), extensions:"
+    extensions "$i" | sed 's/^/  /'
   done
   kubectl get nodes -o custom-columns='NODE:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion,RUNTIME:.status.nodeInfo.containerRuntimeVersion'
   echo "kube-apiserver: $(kubectl version -o json | jq -r .serverVersion.gitVersion)"
@@ -135,12 +150,9 @@ EOF
   # asked for now, then for Ready
   say "Flux's parts applied and healthy"
   at=$(date +%s)
-  # shellcheck disable=SC2086
-  kubectl -n flux-system annotate $ks reconcile.fluxcd.io/requestedAt="$at" --overwrite --field-manager=local-base >/dev/null
-  # shellcheck disable=SC2086
-  kubectl -n flux-system wait $ks --for=jsonpath='{.status.lastHandledReconcileAt}'="$at" --timeout=30m >/dev/null
-  # shellcheck disable=SC2086
-  kubectl -n flux-system wait $ks --for=condition=Ready --timeout=30m
+  kubectl -n flux-system annotate kustomization --all reconcile.fluxcd.io/requestedAt="$at" --overwrite --field-manager=local-base >/dev/null
+  kubectl -n flux-system wait kustomization --all --for=jsonpath='{.status.lastHandledReconcileAt}'="$at" --timeout=30m >/dev/null
+  kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=30m
 }
 
 # OpenBao seals itself whenever its node starts: unsealed with the instance's
@@ -148,20 +160,30 @@ EOF
 wake() {
   kubectl -n platform get statefulset openbao >/dev/null 2>&1 || return 0
   say "OpenBao unsealed"
-  seed=$HOME/repos/ai-software-factory/.env.seed; [ "$name" = local ] || seed=$STATE/seed.env
+  seed=$HOME/repos/ai-software-factory/.env.seed
+  [ "$name" = local ] || seed=$STATE/seed.env
   key=$(sed -n 's/^OPENBAO_UNSEAL_KEY=//p' "$seed" | tail -1)
-  [ -n "$key" ] || { echo "no OPENBAO_UNSEAL_KEY in $seed" >&2; exit 1; }
+  [ -n "$key" ] || {
+    echo "no OPENBAO_UNSEAL_KEY in $seed" >&2; exit 1
+  }
   while [ $((${#key} % 4)) != 0 ]; do key="$key="; done
   # bao status prints the seal state, sealed or not, once the server answers
   tries=0
   until sealed=$(kubectl -n platform exec openbao-0 -- bao status -format=json 2>/dev/null | jq -r .sealed 2>/dev/null) &&
     { [ "$sealed" = true ] || [ "$sealed" = false ]; }; do
-    tries=$((tries + 1)); [ "$tries" -lt 90 ] || { echo "OpenBao does not answer within 15 minutes" >&2; exit 1; }
+    tries=$((tries + 1))
+    [ "$tries" -lt 90 ] || {
+      echo "OpenBao does not answer within 15 minutes" >&2; exit 1
+    }
     sleep 10
   done
-  [ "$sealed" = true ] || { echo "OpenBao: unsealed already"; return 0; }
+  [ "$sealed" = true ] || {
+    echo "OpenBao: unsealed already"; return 0
+  }
   printf '%s\n' "$key" | kubectl -n platform exec -i openbao-0 -- sh -c 'read -r k; bao operator unseal -format=json "$k"' | jq -e '.sealed == false' >/dev/null ||
-    { echo "OpenBao is still sealed after the unseal" >&2; exit 1; }
+    {
+      echo "OpenBao is still sealed after the unseal" >&2; exit 1
+    }
   echo "OpenBao: was sealed, unsealed"
 }
 
@@ -170,7 +192,10 @@ wake() {
 api_up() {
   tries=0
   until kubectl get --raw /readyz >/dev/null 2>&1; do
-    tries=$((tries + 1)); [ "$tries" -lt 180 ] || { echo "the Kubernetes API of $name is not back within 15 minutes" >&2; exit 1; }
+    tries=$((tries + 1))
+    [ "$tries" -lt 180 ] || {
+      echo "the Kubernetes API of $name is not back within 15 minutes" >&2; exit 1
+    }
     sleep 5
   done
 }
@@ -208,202 +233,250 @@ versions() {
 }
 
 case $cmd in
-up)
-  [ ! -e "$STATE" ] && ! docker container inspect "$box" >/dev/null 2>&1 ||
-    { echo "$box or $STATE exists: $name is built already" >&2; exit 1; }
-  mkdir -p "$STATE"
-  if [ "$name" != local ]; then
-    # heavy work on this machine takes turns: the trial holds the lock for
-    # as long as its state exists, and down releases it
-    say "waiting for $lock"
-    flock -w 14400 "$lock" sh -c 'touch "$1/.lock"; while [ -e "$1" ]; do sleep 10; done' - "$STATE" </dev/null >/dev/null 2>&1 &
-    until [ -e "$STATE/.lock" ]; do
-      kill -0 $! 2>/dev/null || { rm -rf "$STATE"; echo "$lock stayed taken for 4 hours" >&2; exit 1; }
-      sleep 2
-    done
-    # the trial shares the memory limit of the machine's capped work
-    # (factory-work.slice, when the machine has one): it takes its own
-    # memory out of that limit, and down gives it back
-    max=$(systemctl --user show "$slice" -P MemoryMax 2>/dev/null || echo infinity)
-    if [ "$max" != infinity ]; then
-      left=$((max - (MEM + COUNT * 1024) * 1048576))
-      # finished work leaves its page cache in the slice, where it counts as
-      # used until reclaimed (4.4 GiB with no task left, 2026-12-17)
-      cg=/sys/fs/cgroup$(systemctl --user show "$slice" -P ControlGroup)
-      cat "$cg/memory.current" > "$cg/memory.reclaim" 2>/dev/null || true
-      used=$(systemctl --user show "$slice" -P MemoryCurrent); case $used in '' | *[!0-9]*) used=0 ;; esac
-      [ "$used" -le "$left" ] ||
-        { rm -rf "$STATE"; echo "the work in $slice holds $((used >> 30)) GiB, and beside $name it may hold $((left >> 30)): wait until it ends" >&2; exit 1; }
-      systemctl --user set-property --runtime "$slice" MemoryMax="$left"
-      say "$slice is held to $((left >> 30)) GiB while $name exists"
+  up)
+    if [ -e "$STATE" ] || docker container inspect "$box" >/dev/null 2>&1; then
+      echo "$box or $STATE exists: $name is built already" >&2
+      exit 1
     fi
-  fi
-  avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
-  [ "$avail" -ge $((MEM / 1024 + 9)) ] ||
-    { rm -rf "$STATE"; echo "$avail GiB available, $name needs $((MEM / 1024 + 9)): wait until memory is free" >&2; exit 1; }
-  docker build -q -t factory-local-nodes:1 "$here" >/dev/null
-  say "node image, Talos ${installer#* } of schematic $schematic"
-  mkdir -p "$STATE/images" "$STATE/disks" "$STATE/talos"
-  curl -fL "https://factory.talos.dev/image/$schematic/${installer#* }/metal-amd64.raw.zst" | zstd -dq -o "$STATE/images/metal-amd64.raw"
-  for i in $nodes; do
-    docker run --rm --user "$(id -u):$(id -g)" -v "$STATE:/w" --entrypoint qemu-img factory-local-nodes:1 \
-      create -q -f qcow2 -F raw -b /w/images/metal-amd64.raw "/w/disks/sf-$i.qcow2" 320G
-  done
-  say "Talos configs"
-  talosctl gen secrets -o "$STATE/talos/secrets.yaml"
-  if [ "$name" = trial ]; then
-    # the trial's own CA: its store's certificate, trusted by the node
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=factory trial CA" \
-      -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
-      -keyout "$STATE/ca.key" -out "$STATE/ca.crt" 2>/dev/null
-    { printf 'apiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: trial-ca\ncertificates: |\n'; sed 's/^/  /' "$STATE/ca.crt"; } > "$STATE/talos/ca.patch.yaml"
-  fi
-  ENDPOINT=$(api 0) "$here/talos-config.sh"
-  box
-  for i in $nodes; do
-    say "config to sf-$i"
-    until talosctl apply-config --insecure -n "$(api "$i")" -f "$STATE/talos/controlplane-$i.yaml" 2>/dev/null; do sleep 5; done
-  done
-  say "etcd bootstrap"
-  until t 0 bootstrap 2>/dev/null; do sleep 5; done
-  t 0 kubeconfig --force "$STATE/kubeconfig.inside"
-  cp "$STATE/kubeconfig.inside" "$KUBECONFIG"
-  kubectl config set-cluster sf --server "https://127.0.0.1:$((6443 + OFFSET))" >/dev/null
-  until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
-  say "Cilium"
-  kubectl apply --server-side -f "$repo/k8s/platform/gateway-api/crds.yaml" >/dev/null
-  "$repo/scripts/cilium-install"
-  say "Flux controllers"
-  kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
-  kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
-  [ "$name" != trial ] || factory factory
-  check
-  [ "$name" != trial ] || factory check
-  ;;
-check)
-  check
-  [ "$name" != trial ] || [ ! -e "$STATE/seed.env" ] || factory check
-  ;;
-card)
-  [ "$name" = trial ] || { echo "a card runs on the trial only" >&2; exit 1; }
-  factory card
-  ;;
-upgrade)
-  talos=${3:?Talos version} k8s=${4:?Kubernetes version}
-  failed() { say "STOPPED at: $step"; talosctl -e "$(api 0)" -n "$all" version --short 2>&1 | grep -E 'NODE|Tag'; kubectl get nodes -o wide 2>&1; }
-  trap 'test $? = 0 || failed' EXIT
-  for i in $nodes; do
-    step="Talos $talos on sf-$i"
-    running=$(extensions "$i" | sed -n 's/^schematic //p')
-    [ "$running" = "$schematic" ] || { echo "sf-$i runs schematic '$running', this repository pins $schematic" >&2; exit 1; }
-    [ "$(talos_of "$i")" != "$talos" ] || continue
-    say "$step: factory.talos.dev/installer/$schematic:$talos"
-    # talosctl's own drain reaches the API at the node's address, which only
-    # the instance's network routes; a lone node has nowhere to move a pod to,
-    # so its disruption budgets cannot hold the drain. OpenBao's budget lets
-    # its one server go never, and its volume ties it to its node: it stays
-    # until the reboot stops it, and wake unseals it
-    evict=""; [ "$COUNT" != 1 ] || evict=--disable-eviction
-    kubectl drain "sf-$i" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
-      --pod-selector 'app.kubernetes.io/name!=openbao'
-    t "$i" upgrade --image "factory.talos.dev/installer/$schematic:$talos" --drain=false --progress plain
-    api_up
-    kubectl uncordon "sf-$i"
-    # every etcd member back and agreeing, every node Ready
-    step="health after sf-$i"
-    t "$i" health --wait-timeout 15m --control-plane-nodes "$all" >/dev/null
-    step="OpenBao after sf-$i"
-    wake
-    step="check after sf-$i"
+    mkdir -p "$STATE"
+    if [ "$name" != local ]; then
+      # heavy work on this machine takes turns: the trial holds the lock for
+      # as long as its state exists, and down releases it
+      say "waiting for $lock"
+      flock -w 14400 "$lock" sh -c 'touch "$1/.lock"; while [ -e "$1" ]; do sleep 10; done' - "$STATE" </dev/null >/dev/null 2>&1 &
+      until [ -e "$STATE/.lock" ]; do
+        kill -0 $! 2>/dev/null || {
+          rm -rf "$STATE"
+          echo "$lock stayed taken for 4 hours" >&2; exit 1
+        }
+        sleep 2
+      done
+      # the trial shares the memory limit of the machine's capped work
+      # (factory-work.slice, when the machine has one): it takes its own
+      # memory out of that limit, and down gives it back
+      max=$(systemctl --user show "$slice" -P MemoryMax 2>/dev/null || echo infinity)
+      if [ "$max" != infinity ]; then
+        left=$((max - (MEM + COUNT * 1024) * 1048576))
+        # finished work leaves its page cache in the slice, where it counts as
+        # used until reclaimed (4.4 GiB with no task left, 2026-12-17)
+        cg=/sys/fs/cgroup$(systemctl --user show "$slice" -P ControlGroup)
+        cat "$cg/memory.current" >"$cg/memory.reclaim" 2>/dev/null || true
+        used=$(systemctl --user show "$slice" -P MemoryCurrent)
+        case $used in '' | *[!0-9]*) used=0 ;; esac
+        [ "$used" -le "$left" ] ||
+          {
+            rm -rf "$STATE"
+            echo "the work in $slice holds $((used >> 30)) GiB, and beside $name it may hold $((left >> 30)): wait until it ends" >&2; exit 1
+          }
+        systemctl --user set-property --runtime "$slice" MemoryMax="$left"
+        say "$slice is held to $((left >> 30)) GiB while $name exists"
+      fi
+    fi
+    avail=$(awk '/MemAvailable/ {print int($2 / 1048576)}' /proc/meminfo)
+    [ "$avail" -ge $((MEM / 1024 + 9)) ] ||
+      {
+        rm -rf "$STATE"
+        echo "$avail GiB available, $name needs $((MEM / 1024 + 9)): wait until memory is free" >&2; exit 1
+      }
+    docker build -q -t factory-local-nodes:1 "$here" >/dev/null
+    say "node image, Talos ${installer#* } of schematic $schematic"
+    mkdir -p "$STATE/images" "$STATE/disks" "$STATE/talos"
+    curl -fL "https://factory.talos.dev/image/$schematic/${installer#* }/metal-amd64.raw.zst" | zstd -dq -o "$STATE/images/metal-amd64.raw"
+    for i in $nodes; do
+      docker run --rm --user "$(id -u):$(id -g)" -v "$STATE:/w" --entrypoint qemu-img factory-local-nodes:1 \
+        create -q -f qcow2 -F raw -b /w/images/metal-amd64.raw "/w/disks/sf-$i.qcow2" 320G
+    done
+    say "Talos configs"
+    talosctl gen secrets -o "$STATE/talos/secrets.yaml"
+    if [ "$name" = trial ]; then
+      # the trial's own CA: its store's certificate, trusted by the node
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=factory trial CA" \
+        -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+        -keyout "$STATE/ca.key" -out "$STATE/ca.crt" 2>/dev/null
+      {
+        printf 'apiVersion: v1alpha1\nkind: TrustedRootsConfig\nname: trial-ca\ncertificates: |\n'
+        sed 's/^/  /' "$STATE/ca.crt"
+      } >"$STATE/talos/ca.patch.yaml"
+    fi
+    ENDPOINT=$(api 0) "$here/talos-config.sh"
+    box
+    for i in $nodes; do
+      say "config to sf-$i"
+      until talosctl apply-config --insecure -n "$(api "$i")" -f "$STATE/talos/controlplane-$i.yaml" 2>/dev/null; do sleep 5; done
+    done
+    say "etcd bootstrap"
+    until t 0 bootstrap 2>/dev/null; do sleep 5; done
+    t 0 kubeconfig --force "$STATE/kubeconfig.inside"
+    cp "$STATE/kubeconfig.inside" "$KUBECONFIG"
+    kubectl config set-cluster sf --server "https://127.0.0.1:$((6443 + OFFSET))" >/dev/null
+    until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+    say "Cilium"
+    kubectl apply --server-side -f "$repo/k8s/platform/gateway-api/crds.yaml" >/dev/null
+    "$repo/scripts/cilium-install"
+    say "Flux controllers"
+    kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
+    kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
+    [ "$name" != trial ] || factory factory
     check
-  done
-  step="Kubernetes $k8s"
-  if [ "$(kubectl version -o json | jq -r .serverVersion.gitVersion)" != "$k8s" ]; then
-    say "$step"
-    t 0 upgrade-k8s --to "${k8s#v}" --endpoint "https://127.0.0.1:$((6443 + OFFSET))" --with-docs=false --with-examples=false
+    [ "$name" != trial ] || factory check
+    ;;
+  check)
     check
-  fi
-  step="Cilium"
-  read -r want _ << EOF
+    [ "$name" != trial ] || [ ! -e "$STATE/seed.env" ] || factory check
+    ;;
+  card)
+    [ "$name" = trial ] || {
+      echo "a card runs on the trial only" >&2; exit 1
+    }
+    factory card
+    ;;
+  upgrade)
+    talos=${3:?Talos version} k8s=${4:?Kubernetes version}
+    failed() {
+      say "STOPPED at: $step"
+      talosctl -e "$(api 0)" -n "$all" version --short 2>&1 | grep -E 'NODE|Tag'
+      kubectl get nodes -o wide 2>&1
+    }
+    trap 'test $? = 0 || failed' EXIT
+    for i in $nodes; do
+      step="Talos $talos on sf-$i"
+      running=$(extensions "$i" | sed -n 's/^schematic //p')
+      [ "$running" = "$schematic" ] || {
+        echo "sf-$i runs schematic '$running', this repository pins $schematic" >&2; exit 1
+      }
+      [ "$(talos_of "$i")" != "$talos" ] || continue
+      say "$step: factory.talos.dev/installer/$schematic:$talos"
+      # talosctl's own drain reaches the API at the node's address, which only
+      # the instance's network routes; a lone node has nowhere to move a pod to,
+      # so its disruption budgets cannot hold the drain. OpenBao's budget lets
+      # its one server go never, and its volume ties it to its node: it stays
+      # until the reboot stops it, and wake unseals it
+      evict=""
+      [ "$COUNT" != 1 ] || evict=--disable-eviction
+      kubectl drain "sf-$i" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
+        --pod-selector 'app.kubernetes.io/name!=openbao'
+      t "$i" upgrade --image "factory.talos.dev/installer/$schematic:$talos" --drain=false --progress plain
+      api_up
+      kubectl uncordon "sf-$i"
+      # every etcd member back and agreeing, every node Ready
+      step="health after sf-$i"
+      t "$i" health --wait-timeout 15m --control-plane-nodes "$all" >/dev/null
+      step="OpenBao after sf-$i"
+      wake
+      step="check after sf-$i"
+      check
+    done
+    step="Kubernetes $k8s"
+    if [ "$(kubectl version -o json | jq -r .serverVersion.gitVersion)" != "$k8s" ]; then
+      say "$step"
+      t 0 upgrade-k8s --to "${k8s#v}" --endpoint "https://127.0.0.1:$((6443 + OFFSET))" --with-docs=false --with-examples=false
+      check
+    fi
+    step="Cilium"
+    read -r want _ <<EOF
 $(pin quay.io/cilium/cilium)
 EOF
-  if [ "$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:\([^@]*\)@.*/\1/')" != "$want" ]; then
-    say "Cilium $want"
-    "$repo/scripts/cilium-install"
-    check
-  fi
-  say "upgraded"
-  ;;
-save)
-  [ "$(docker inspect -f '{{.State.Running}}' "$box")" = true ] || { echo "$box is not running: save copies a running instance" >&2; exit 1; }
-  size=$(du -sk "$STATE" | cut -f1) free=$(df -k --output=avail "$HOME" | tail -1)
-  [ "$free" -ge $((2 * size)) ] ||
-    { echo "$((free / 1048576)) GiB free, saving $STATE needs twice its $((size / 1048576)) GiB" >&2; exit 1; }
-  stop
-  code=$(docker inspect -f '{{.State.ExitCode}}' "$box")
-  [ "$code" = 0 ] || { start; echo "$box exited $code: its nodes did not power down cleanly, nothing saved" >&2; exit 1; }
-  say "copy $STATE to $saved, $((size / 1048576)) GiB"
-  rm -rf "$saved.new"
-  cp -a --sparse=always "$STATE" "$saved.new" || { rm -rf "$saved.new"; start; echo "the copy failed, nothing saved" >&2; exit 1; }
-  rm -rf "$saved"
-  mv "$saved.new" "$saved"
-  start
-  say "saved"
-  ;;
-restore)
-  [ -d "$saved" ] || { echo "no $saved to restore" >&2; exit 1; }
-  stop
-  # the directory itself stays: the trial's hold on $lock lasts as long as it
-  say "put $saved back in place of $STATE"
-  find "$STATE" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf {} +
-  cp -a --sparse=always "$saved/." "$STATE/"
-  start
-  say "restored"
-  ;;
-round)
-  talos=${3:?Talos version} k8s=${4:?Kubernetes version}
-  before=$(versions)
-  at=$(date +%T)
-  "$here/base" "$name" save || { echo "round: save failed, nothing was upgraded" >&2; exit 1; }
-  steps="upgrade check"; [ "$name" != trial ] || steps="$steps card"
-  for step in $steps; do
-    [ "$step" = upgrade ] && set -- upgrade "$talos" "$k8s" || set -- "$step"
-    "$here/base" "$name" "$@" && continue
-    if "$here/base" "$name" restore && "$here/base" "$name" check; then
-      echo "round: $step failed; $name is back at the state saved at $at, $(versions)" >&2
-    else
-      echo "round: $step failed, and so did the restore of the state saved at $at: $name is neither upgraded nor back" >&2
+    if [ "$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:\([^@]*\)@.*/\1/')" != "$want" ]; then
+      say "Cilium $want"
+      "$repo/scripts/cilium-install"
+      check
     fi
-    exit 1
-  done
-  echo "before: $before"
-  echo "after:  $(versions)"
-  echo "the saved state of $at stays in $saved until the next save"
-  ;;
-forget)
-  rm -rf "$saved"
-  ;;
-recreate)
-  # for a new nodes.sh or agent: the nodes power down as on a stop and
-  # start from their disks in the new container
-  docker container inspect "$box" >/dev/null 2>&1 || { echo "no $box to recreate" >&2; exit 1; }
-  stop
-  code=$(docker inspect -f '{{.State.ExitCode}}' "$box")
-  [ "$code" = 0 ] || { echo "$box exited $code: its nodes did not power down cleanly; it stays stopped, nothing recreated" >&2; exit 1; }
-  docker rm "$box" >/dev/null
-  docker build -q -t factory-local-nodes:1 "$here" >/dev/null
-  box
-  started
-  say "recreated"
-  ;;
-down)
-  [ "$name" != local ] || { echo "down refuses the live base" >&2; exit 1; }
-  say "removing container $box and $STATE"
-  docker rm -f "$box" >/dev/null 2>&1 || true
-  [ ! -e "$STATE" ] || docker run --rm -v "$STATE:/w" --entrypoint rm factory-local-nodes:1 -rf /w/disks /w/images /w/talos
-  rm -rf "$STATE" "$saved" "$saved.new"
-  flock -w 30 "$lock" true && echo "$lock released" || echo "$lock is taken by other work"
-  systemctl --user revert "$slice" 2>/dev/null || true
-  ;;
-*) echo "unknown command $cmd" >&2; exit 1 ;;
+    say "upgraded"
+    ;;
+  save)
+    [ "$(docker inspect -f '{{.State.Running}}' "$box")" = true ] || {
+      echo "$box is not running: save copies a running instance" >&2; exit 1
+    }
+    size=$(du -sk "$STATE" | cut -f1) free=$(df -k --output=avail "$HOME" | tail -1)
+    [ "$free" -ge $((2 * size)) ] ||
+      {
+        echo "$((free / 1048576)) GiB free, saving $STATE needs twice its $((size / 1048576)) GiB" >&2; exit 1
+      }
+    stop
+    code=$(docker inspect -f '{{.State.ExitCode}}' "$box")
+    [ "$code" = 0 ] || {
+      start
+      echo "$box exited $code: its nodes did not power down cleanly, nothing saved" >&2; exit 1
+    }
+    say "copy $STATE to $saved, $((size / 1048576)) GiB"
+    rm -rf "$saved.new"
+    cp -a --sparse=always "$STATE" "$saved.new" || {
+      rm -rf "$saved.new"
+      start
+      echo "the copy failed, nothing saved" >&2; exit 1
+    }
+    rm -rf "$saved"
+    mv "$saved.new" "$saved"
+    start
+    say "saved"
+    ;;
+  restore)
+    [ -d "$saved" ] || {
+      echo "no $saved to restore" >&2; exit 1
+    }
+    stop
+    # the directory itself stays: the trial's hold on $lock lasts as long as it
+    say "put $saved back in place of $STATE"
+    find "$STATE" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf {} +
+    cp -a --sparse=always "$saved/." "$STATE/"
+    start
+    say "restored"
+    ;;
+  round)
+    talos=${3:?Talos version} k8s=${4:?Kubernetes version}
+    before=$(versions)
+    at=$(date +%T)
+    "$here/base" "$name" save || {
+      echo "round: save failed, nothing was upgraded" >&2; exit 1
+    }
+    steps="upgrade check"
+    [ "$name" != trial ] || steps="$steps card"
+    for step in $steps; do
+      if [ "$step" = upgrade ]; then set -- upgrade "$talos" "$k8s"; else set -- "$step"; fi
+      "$here/base" "$name" "$@" && continue
+      if "$here/base" "$name" restore && "$here/base" "$name" check; then
+        echo "round: $step failed; $name is back at the state saved at $at, $(versions)" >&2
+      else
+        echo "round: $step failed, and so did the restore of the state saved at $at: $name is neither upgraded nor back" >&2
+      fi
+      exit 1
+    done
+    echo "before: $before"
+    echo "after:  $(versions)"
+    echo "the saved state of $at stays in $saved until the next save"
+    ;;
+  forget)
+    rm -rf "$saved"
+    ;;
+  recreate)
+    # for a new nodes.sh or agent: the nodes power down as on a stop and
+    # start from their disks in the new container
+    docker container inspect "$box" >/dev/null 2>&1 || {
+      echo "no $box to recreate" >&2; exit 1
+    }
+    stop
+    code=$(docker inspect -f '{{.State.ExitCode}}' "$box")
+    [ "$code" = 0 ] || {
+      echo "$box exited $code: its nodes did not power down cleanly; it stays stopped, nothing recreated" >&2; exit 1
+    }
+    docker rm "$box" >/dev/null
+    docker build -q -t factory-local-nodes:1 "$here" >/dev/null
+    box
+    started
+    say "recreated"
+    ;;
+  down)
+    [ "$name" != local ] || {
+      echo "down refuses the live base" >&2; exit 1
+    }
+    say "removing container $box and $STATE"
+    docker rm -f "$box" >/dev/null 2>&1 || true
+    [ ! -e "$STATE" ] || docker run --rm -v "$STATE:/w" --entrypoint rm factory-local-nodes:1 -rf /w/disks /w/images /w/talos
+    rm -rf "$STATE" "$saved" "$saved.new"
+    flock -w 30 "$lock" true && echo "$lock released" || echo "$lock is taken by other work"
+    systemctl --user revert "$slice" 2>/dev/null || true
+    ;;
+  *)
+    echo "unknown command $cmd" >&2; exit 1
+    ;;
 esac

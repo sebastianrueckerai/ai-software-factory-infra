@@ -15,16 +15,16 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: signoz-objects}
 rules:
-- apiGroups: [""]
-  resources: [namespaces, configmaps]
-  verbs: [list]
+  - apiGroups: [""]
+    resources: [namespaces, configmaps]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata: {name: signoz-objects}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: signoz-objects}
 subjects:
-- {kind: ServiceAccount, name: signoz-objects, namespace: platform}
+  - {kind: ServiceAccount, name: signoz-objects, namespace: platform}
 ---
 apiVersion: batch/v1
 kind: CronJob

@@ -5,9 +5,12 @@ case "$*" in
   "-skx /var/lib/docker/volumes/"*)
     v=${2#/var/lib/docker/volumes/}
     awk -v v="$v" -v p="$2" '$1 == v { print $2 "\t" p }' "$STATE/volumes"
-    exit 0 ;;
+    exit 0
+    ;;
 esac
-[ "$*" = "-skx /var/lib/docker" ] || { echo "unexpected: du $*" >> "$STATE/calls"; exit 99; }
+[ "$*" = "-skx /var/lib/docker" ] || {
+  echo "unexpected: du $*" >>"$STATE/calls"; exit 99
+}
 [ ! -e "$STATE/du.err" ] || cat "$STATE/du.err" >&2
 [ ! -e "$STATE/kb" ] || printf '%s\t/var/lib/docker\n' "$(cat "$STATE/kb")"
 exit "$(cat "$STATE/du.rc" 2>/dev/null || echo 0)"

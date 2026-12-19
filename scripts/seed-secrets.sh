@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1090
 # Creates every missing imperative secret of the rebuild recipe from .env.tools/.env.seed and leaves
 # an existing one as it is (to replace one, delete it first). Prints names, no values.
 set -euo pipefail
 TOOLS_ENV=${TOOLS_ENV:-$HOME/repos/ai-software-factory/.env.tools}
 SEED_ENV=${SEED_ENV:-$HOME/repos/ai-software-factory/.env.seed}
-set -a; source "$TOOLS_ENV"; source "$SEED_ENV"; set +a
+set -a
+source "$TOOLS_ENV"
+source "$SEED_ENV"
+set +a
 # The machine accounts' passwords are generated into the seed env
 # once, never printed.
 for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD; do
@@ -70,7 +72,6 @@ k -n $F create secret generic forgejo-admin-secret --from-literal=username=facto
 # are destroyed and it is written anew. Needs OpenBao unsealed with the
 # factory mount (Rebuild step 7): before that it is skipped.
 bao_admin() {
-  # shellcheck disable=SC2016
   printf '%s\n%s\n' "$OPENBAO_ROOT_TOKEN" "$FORGEJO_FACTORY_ADMIN_PASSWORD" | kubectl -n $P exec -i openbao-0 -- sh -c '
     IFS= read -r BAO_TOKEN; IFS= read -r pw; export BAO_TOKEN
     if ! bao secrets list -format=json 2>/dev/null | grep -q "\"factory/\""; then
@@ -97,51 +98,60 @@ k -n $F create secret generic forgejo-db-creds --from-literal=password="$SF_PG_F
 # opened and closed (roadmap 190). A read-only token never passes. Runs at
 # creation only: to replace the token, delete the secret and run again.
 github_mirror() {
-if [ -n "${GITHUB_MIRROR_PAT:-}" ]; then
-  if kubectl -n $F get secret github-mirror >/dev/null 2>&1; then
-    echo "$F/github-mirror: exists"
-  else
-    GR=sebastianrueckerai/ai-software-factory-code
-    gh() { curl -sS -H "Authorization: Bearer $GITHUB_MIRROR_PAT" -H 'Accept: application/vnd.github+json' "$@"; }
-    body=$(mktemp)
-    code=$(gh -o "$body" -w '%{http_code}' "https://api.github.com/repos/$GR")
-    [ "$code" = 200 ] || { echo "github-mirror: GITHUB_MIRROR_PAT cannot read $GR (HTTP $code): the write probe cannot run; not stored"; rm -f "$body"; return 1; }
-    db=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("default_branch", "main"))' "$body")
-    rm -f "$body"
-    # the first branch without an open pull request (such a head answers 422)
-    hb=""
-    for b in $(gh "https://api.github.com/repos/$GR/branches?per_page=100" |
-      python3 -c 'import json,sys
+  if [ -n "${GITHUB_MIRROR_PAT:-}" ]; then
+    if kubectl -n $F get secret github-mirror >/dev/null 2>&1; then
+      echo "$F/github-mirror: exists"
+    else
+      GR=sebastianrueckerai/ai-software-factory-code
+      gh() { curl -sS -H "Authorization: Bearer $GITHUB_MIRROR_PAT" -H 'Accept: application/vnd.github+json' "$@"; }
+      body=$(mktemp)
+      code=$(gh -o "$body" -w '%{http_code}' "https://api.github.com/repos/$GR")
+      [ "$code" = 200 ] || {
+        echo "github-mirror: GITHUB_MIRROR_PAT cannot read $GR (HTTP $code): the write probe cannot run; not stored"
+        rm -f "$body"; return 1
+      }
+      db=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("default_branch", "main"))' "$body")
+      rm -f "$body"
+      # the first branch without an open pull request (such a head answers 422)
+      hb=""
+      for b in $(gh "https://api.github.com/repos/$GR/branches?per_page=100" |
+        python3 -c 'import json,sys
 try:
     bs = json.load(sys.stdin)
     print("\n".join(b["name"] for b in bs if isinstance(bs, list) and b["name"] != sys.argv[1]))
 except ValueError:
     pass' "$db"); do
-      open=$(gh "https://api.github.com/repos/$GR/pulls?state=open&head=sebastianrueckerai:$b" |
-        python3 -c 'import json,sys
+        open=$(gh "https://api.github.com/repos/$GR/pulls?state=open&head=sebastianrueckerai:$b" |
+          python3 -c 'import json,sys
 try: print(len(json.load(sys.stdin)))
 except ValueError: print(0)')
-      [ "$open" = 0 ] && { hb=$b; break; }
-    done
-    [ -n "$hb" ] || { echo "github-mirror: no branch on $GR without an open pull request to probe from; not stored"; return 1; }
-    body=$(mktemp)
-    code=$(gh -o "$body" -w '%{http_code}' -X POST -d "{\"title\":\"throwaway token probe (seed-secrets)\",\"head\":\"$hb\",\"base\":\"$db\"}" "https://api.github.com/repos/$GR/pulls")
-    if [ "$code" != 201 ]; then
+        [ "$open" = 0 ] && {
+          hb=$b; break
+        }
+      done
+      [ -n "$hb" ] || {
+        echo "github-mirror: no branch on $GR without an open pull request to probe from; not stored"; return 1
+      }
+      body=$(mktemp)
+      code=$(gh -o "$body" -w '%{http_code}' -X POST -d "{\"title\":\"throwaway token probe (seed-secrets)\",\"head\":\"$hb\",\"base\":\"$db\"}" "https://api.github.com/repos/$GR/pulls")
+      if [ "$code" != 201 ]; then
+        rm -f "$body"
+        echo "github-mirror: GITHUB_MIRROR_PAT cannot open a pull request on $GR (HTTP $code): a token with a write duty is verified by a write; not stored"
+        return 1
+      fi
+      n=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["number"])' "$body")
       rm -f "$body"
-      echo "github-mirror: GITHUB_MIRROR_PAT cannot open a pull request on $GR (HTTP $code): a token with a write duty is verified by a write; not stored"
-      return 1
+      code=$(gh -o /dev/null -w '%{http_code}' -X PATCH -d '{"state":"closed"}' "https://api.github.com/repos/$GR/pulls/$n")
+      [ "$code" = 200 ] || {
+        echo "github-mirror: throwaway pull request #$n opened but would not close (HTTP $code); not stored"; return 1
+      }
+      echo "github-mirror: probe passed (throwaway pull request #$n on $GR opened and closed)"
+      k -n $F create secret generic github-mirror --from-literal=token="$GITHUB_MIRROR_PAT"
+      unset db hb b open body code n
     fi
-    n=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["number"])' "$body")
-    rm -f "$body"
-    code=$(gh -o /dev/null -w '%{http_code}' -X PATCH -d '{"state":"closed"}' "https://api.github.com/repos/$GR/pulls/$n")
-    [ "$code" = 200 ] || { echo "github-mirror: throwaway pull request #$n opened but would not close (HTTP $code); not stored"; return 1; }
-    echo "github-mirror: probe passed (throwaway pull request #$n on $GR opened and closed)"
-    k -n $F create secret generic github-mirror --from-literal=token="$GITHUB_MIRROR_PAT"
-    unset db hb b open body code n
+  else
+    echo "github-mirror: skipped, GITHUB_MIRROR_PAT is not in .env.tools (CronJob push-mirrors waits for it)"
   fi
-else
-  echo "github-mirror: skipped, GITHUB_MIRROR_PAT is not in .env.tools (CronJob push-mirrors waits for it)"
-fi
 }
 github_mirror || echo "github-mirror: not stored; the rest of the seed goes on (CronJob push-mirrors waits for it)"
 k -n $F create secret generic hetzner-s3-creds --from-literal=access-key="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-key="$HETZNER_S3_SECRET_ACCESS_KEY"
@@ -271,7 +281,9 @@ else
   else
     revoke factory-registry
     tok=$(fj -X POST "$FJ/users/factory-admin/tokens" -d '{"name":"factory-registry","scopes":["write:package","read:repository"]}' | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || { echo "$CR registry Actions secrets: mint failed, nothing written"; exit 1; }
+    [ -n "$tok" ] || {
+      echo "$CR registry Actions secrets: mint failed, nothing written"; exit 1
+    }
     if ! { put_secret $CR REGISTRY_USER factory-admin && put_secret $CR REGISTRY_PASSWORD "$tok"; }; then
       revoke factory-registry
       exit 1
@@ -294,12 +306,12 @@ else
       echo "$CR signing Actions secrets: skipped, OPENBAO_ROOT_TOKEN is not in .env.seed"
     elif ! cosign=$(printf '%s\n' "$OPENBAO_ROOT_TOKEN" | kubectl -n $P exec -i openbao-0 -- sh -c '
         IFS= read -r BAO_TOKEN; export BAO_TOKEN
-        bao kv get -mount=factory -format=json '$kv' 2>/dev/null' |
+        bao kv get -mount=factory -format=json '"$kv"' 2>/dev/null' |
       jq -ce '.data.data | select(.private_key != "" and .password != "")' 2>/dev/null); then
       echo "$CR signing Actions secrets: skipped, OpenBao holds no factory/$kv, is sealed or does not answer (scripts/cosign-keygen.sh makes the pair)"
     else
-      put_secret $CR ${var}_PRIVATE_KEY "$(printf '%s' "$cosign" | jq -r .private_key)" || exit 1
-      put_secret $CR ${var}_PASSWORD "$(printf '%s' "$cosign" | jq -r .password)" || exit 1
+      put_secret "$CR" "${var}_PRIVATE_KEY" "$(printf '%s' "$cosign" | jq -r .private_key)" || exit 1
+      put_secret "$CR" "${var}_PASSWORD" "$(printf '%s' "$cosign" | jq -r .password)" || exit 1
     fi
   done
   unset cosign
@@ -312,7 +324,9 @@ else
     tok=$(fj -X POST "$FJ/users/factory-config/tokens?sudo=factory-config" \
       -d '{"name":"factory-config","scopes":["read:repository"],"repositories":[{"owner":"sf","name":"ai-software-factory-infra"}]}' |
       python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("sha1", ""))' || true)
-    [ -n "$tok" ] || { echo "$A/forgejo-config: mint failed, no secret written"; exit 1; }
+    [ -n "$tok" ] || {
+      echo "$A/forgejo-config: mint failed, no secret written"; exit 1
+    }
     kubectl -n $A create secret generic forgejo-config --from-literal=token="$tok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     echo "$A/forgejo-config: created (${#tok} chars)"
     unset tok
@@ -345,7 +359,9 @@ else
     revoke_docs
     tok=$(fj -X POST "$FJ/users/factory-docs/tokens?sudo=factory-docs" \
       -d '{"name":"factory-docs","scopes":["write:repository"],"repositories":[{"owner":"sf","name":"ai-software-factory"}]}' | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || { echo "$A/forgejo-docs: mint failed, no secret written"; exit 1; }
+    [ -n "$tok" ] || {
+      echo "$A/forgejo-docs: mint failed, no secret written"; exit 1
+    }
     probe=docs-probe-$(date +%s)
     code=$(jq -n --arg b "$probe" --arg c "$(printf 'write probe of the docs token' | base64)" \
       '{branch: "master", new_branch: $b, message: "docs token write probe", files: [{operation: "create", path: "probe.md", content: $c}]}' |
@@ -384,7 +400,9 @@ else
   if [ -z "$tid" ]; then
     tid=$(fj -X POST "$FJ/orgs/sf/teams" -d '{"name":"factory-issues-infra","description":"factory-agent: issue labels on the infra repository","includes_all_repositories":false,"can_create_org_repo":false,"units":["repo.code","repo.issues"],"units_map":{"repo.code":"read","repo.issues":"write"}}' |
       python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))' || true)
-    [ -n "$tid" ] || { echo "team factory-issues-infra: create failed"; exit 1; }
+    [ -n "$tid" ] || {
+      echo "team factory-issues-infra: create failed"; exit 1
+    }
     echo "team factory-issues-infra: created ($tid)"
   fi
   UNITS='{"name":"factory-issues-infra","includes_all_repositories":false,"can_create_org_repo":false,"units":["repo.code","repo.issues"],"units_map":{"repo.code":"read","repo.issues":"write"}}'
@@ -418,7 +436,9 @@ for r in json.load(sys.stdin):
   rtid=$(fj "$FJ/orgs/sf/teams?limit=50" | python3 -c 'import json,sys; print(next((str(t["id"]) for t in json.load(sys.stdin) if t["name"]=="factory-registry-read"), ""))')
   if [ -z "$rtid" ]; then
     rtid=$(fj -X POST "$FJ/orgs/sf/teams" -d "$RUNITS" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id", ""))' || true)
-    [ -n "$rtid" ] || { echo "team factory-registry-read: create failed"; exit 1; }
+    [ -n "$rtid" ] || {
+      echo "team factory-registry-read: create failed"; exit 1
+    }
     echo "team factory-registry-read: created ($rtid)"
   fi
   fj -o /dev/null -w "team factory-registry-read units: %{http_code}\n" -X PATCH "$FJ/teams/$rtid" -d "$RUNITS"
@@ -447,7 +467,9 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     done
     tok=$(fj -X POST "$FJ/users/factory-registry-read/tokens?sudo=factory-registry-read" -d '{"name":"factory-registry-read","scopes":["read:package"]}' |
       python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("sha1", ""))' || true)
-    [ -n "$tok" ] || { echo "$A/forgejo-registry-read: mint failed, no secret written"; exit 1; }
+    [ -n "$tok" ] || {
+      echo "$A/forgejo-registry-read: mint failed, no secret written"; exit 1
+    }
     kubectl -n $A create secret generic forgejo-registry-read --from-literal=token="$tok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     echo "$A/forgejo-registry-read: created (${#tok} chars)"
     unset tok
@@ -470,11 +492,11 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     echo "flux-system/forgejo-charts: written for factory-registry-read"
   fi
   for n in $A $P $F k8s-infra flux-system; do
-    pull=$(kubectl -n $n get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
+    pull=$(kubectl -n "$n" get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
     if [ "$pull" = "$(jq -nc --arg t "$rtok" '["factory-registry-read", $t]')" ]; then
       echo "$n/forgejo-registry: exists"
     else
-      kubectl -n $n create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+      kubectl -n "$n" create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
       echo "$n/forgejo-registry: written for factory-registry-read"
     fi
   done
@@ -492,7 +514,9 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
       -d '{"username":"upstream","visibility":"public","description":"Copies of the outside images the factory uses (upstream-images.txt of the code repository)"}'
   fi
   vis=$(fj "$FJ/orgs/upstream" | jq -r .visibility)
-  [ "$vis" = public ] || { echo "org upstream: visibility $vis, want public"; exit 1; }
+  [ "$vis" = public ] || {
+    echo "org upstream: visibility $vis, want public"; exit 1
+  }
   echo "org upstream: public"
   unset vis
   # forgejo-commit-status (flux-system): Flux posts its Kustomizations'
@@ -507,7 +531,9 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     done
     tok=$(fj -X POST "$FJ/users/controller/tokens?sudo=controller" \
       -d '{"name":"forgejo-commit-status","scopes":["write:repository"],"repositories":[{"owner":"sf","name":"ai-software-factory-infra"}]}' | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || { echo "flux-system/forgejo-commit-status: mint failed, no secret written"; exit 1; }
+    [ -n "$tok" ] || {
+      echo "flux-system/forgejo-commit-status: mint failed, no secret written"; exit 1
+    }
     kubectl -n flux-system create secret generic forgejo-commit-status --from-literal=token="$tok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     echo "flux-system/forgejo-commit-status: created (${#tok} chars)"
     unset tok

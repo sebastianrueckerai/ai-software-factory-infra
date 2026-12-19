@@ -31,4 +31,4 @@ store='sh scripts/upstream-images-test/test.sh'
 [ "${1:-}" = offline ] && store=:
 echo "config-check: every HelmRelease retries and waits its timeout, every CronJob deletes its finished runs${1:+ (the store is not read)}"
 git ls-files -z | tar -c --null -T - | docker run -q -i --rm -e REGISTRY_USER -e REGISTRY_PASSWORD --entrypoint sh "$CHECK_IMAGE" \
-	-c 'set -e; cd "$(mktemp -d)"; tar -x; ./scripts/helmrelease-check; ./scripts/cronjob-check; '"$store"
+  -c 'set -e; cd "$(mktemp -d)"; tar -x; ./scripts/helmrelease-check; ./scripts/cronjob-check; '"$store"

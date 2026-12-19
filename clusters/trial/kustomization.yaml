@@ -5,78 +5,78 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-- ../sf
+  - ../sf
 patches:
-- target: {kind: Kustomization, name: flux-system}
-  patch: |-
-    - {op: replace, path: /spec/path, value: ./clusters/trial}
-- target: {kind: Kustomization, name: platform}
-  patch: |-
-    - {op: replace, path: /spec/path, value: ./clusters/trial/platform}
-# The trial's store serves a certificate of the trial's own CA (secret
-# trial-ca, made by bases/local/parts): the controllers that fetch from it
-# trust that CA alone.
-- target: {kind: Deployment, name: source-controller|notification-controller}
-  patch: |-
-    apiVersion: apps/v1
-    kind: Deployment
-    metadata: {name: any}
-    spec:
-      template:
-        spec:
-          containers:
-          - name: manager
-            env: [{name: SSL_CERT_FILE, value: /etc/trial-ca/ca.crt}]
-            volumeMounts: [{name: trial-ca, mountPath: /etc/trial-ca, readOnly: true}]
-          volumes: [{name: trial-ca, secret: {secretName: trial-ca}}]
-- target: {kind: Kustomization, name: factory}
-  patch: |-
-    # the sessions' objects go to the trial's own S3 (clusters/trial/platform/s3.yaml)
-    - op: add
-      path: /spec/patches/-
-      value:
-        target: {kind: Deployment, name: factoryd}
-        patch: |-
-          apiVersion: apps/v1
-          kind: Deployment
-          metadata: {name: factoryd}
+  - target: {kind: Kustomization, name: flux-system}
+    patch: |-
+      - {op: replace, path: /spec/path, value: ./clusters/trial}
+  - target: {kind: Kustomization, name: platform}
+    patch: |-
+      - {op: replace, path: /spec/path, value: ./clusters/trial/platform}
+  # The trial's store serves a certificate of the trial's own CA (secret
+  # trial-ca, made by bases/local/parts): the controllers that fetch from it
+  # trust that CA alone.
+  - target: {kind: Deployment, name: source-controller|notification-controller}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: any}
+      spec:
+        template:
           spec:
-            template:
-              spec:
-                containers:
-                - name: factoryd
-                  env:
-                  - {name: S3_ENDPOINT, value: "http://s3.factory.svc.cluster.local:7070"}
-                  - {name: S3_BUCKET, value: sessions}
-    - op: add
-      path: /spec/patches/-
-      value:
-        target: {kind: CiliumNetworkPolicy, name: factoryd-egress}
-        patch: |-
-          - op: add
-            path: /spec/egress/-
-            value:
-              toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
-              toPorts: [{ports: [{port: "53", protocol: ANY}], rules: {dns: [{matchName: s3.factory.svc.cluster.local}]}}]
-          - op: add
-            path: /spec/egress/-
-            value:
-              toEndpoints: [{matchLabels: {app: s3}}]
-              toPorts: [{ports: [{port: "7070", protocol: TCP}]}]
-    # the review's canned answer finds the change a strict improvement, so
-    # the demo card merges without a human (clusters/trial/platform/fake-review.json)
-    - op: add
-      path: /spec/patches/-
-      value:
-        target: {kind: Deployment, name: fake-provider}
-        patch: |-
-          apiVersion: apps/v1
-          kind: Deployment
-          metadata: {name: fake-provider}
-          spec:
-            template:
-              spec:
-                containers:
-                - name: fake-provider
-                  volumeMounts: [{name: review, mountPath: "/testdata/claims,findings,strict_improvement,summary,verdict.json", subPath: review.json}]
-                volumes: [{name: review, configMap: {name: fake-review}}]
+            containers:
+            - name: manager
+              env: [{name: SSL_CERT_FILE, value: /etc/trial-ca/ca.crt}]
+              volumeMounts: [{name: trial-ca, mountPath: /etc/trial-ca, readOnly: true}]
+            volumes: [{name: trial-ca, secret: {secretName: trial-ca}}]
+  - target: {kind: Kustomization, name: factory}
+    patch: |-
+      # the sessions' objects go to the trial's own S3 (clusters/trial/platform/s3.yaml)
+      - op: add
+        path: /spec/patches/-
+        value:
+          target: {kind: Deployment, name: factoryd}
+          patch: |-
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata: {name: factoryd}
+            spec:
+              template:
+                spec:
+                  containers:
+                  - name: factoryd
+                    env:
+                    - {name: S3_ENDPOINT, value: "http://s3.factory.svc.cluster.local:7070"}
+                    - {name: S3_BUCKET, value: sessions}
+      - op: add
+        path: /spec/patches/-
+        value:
+          target: {kind: CiliumNetworkPolicy, name: factoryd-egress}
+          patch: |-
+            - op: add
+              path: /spec/egress/-
+              value:
+                toEndpoints: [{matchLabels: {k8s:io.kubernetes.pod.namespace: kube-system, k8s:k8s-app: kube-dns}}]
+                toPorts: [{ports: [{port: "53", protocol: ANY}], rules: {dns: [{matchName: s3.factory.svc.cluster.local}]}}]
+            - op: add
+              path: /spec/egress/-
+              value:
+                toEndpoints: [{matchLabels: {app: s3}}]
+                toPorts: [{ports: [{port: "7070", protocol: TCP}]}]
+      # the review's canned answer finds the change a strict improvement, so
+      # the demo card merges without a human (clusters/trial/platform/fake-review.json)
+      - op: add
+        path: /spec/patches/-
+        value:
+          target: {kind: Deployment, name: fake-provider}
+          patch: |-
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata: {name: fake-provider}
+            spec:
+              template:
+                spec:
+                  containers:
+                  - name: fake-provider
+                    volumeMounts: [{name: review, mountPath: "/testdata/claims,findings,strict_improvement,summary,verdict.json", subPath: review.json}]
+                  volumes: [{name: review, configMap: {name: fake-review}}]

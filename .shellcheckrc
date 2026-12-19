@@ -1,0 +1,4 @@
+# SC2016: single quotes that hold a program for envsubst, bash -c or kubectl are meant.
+# SC1090: a dynamic source cannot be followed.
+disable=SC2016,SC1090
+external-sources=true

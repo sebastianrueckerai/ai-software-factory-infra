@@ -11,12 +11,20 @@
 set -euo pipefail
 base=${1:?usage: $0 <base>}
 cd "$(git rev-parse --show-toplevel)"
-full() { echo "$1: full suite" >&2; echo "./..."; exit 0; }
-changed=$({ git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u) || full "cannot diff against $base"
+full() {
+  echo "$1: full suite" >&2
+  echo "./..."; exit 0
+}
+changed=$({
+  git diff --name-only "$base"
+  git ls-files --others --exclude-standard
+} | sort -u) || full "cannot diff against $base"
 echo "changed files:" >&2
 echo "$changed" >&2
-[ -n "$changed" ] || { echo "empty diff: nothing to test" >&2; exit 0; }
-if echo "$changed" | grep -qvE '\.go$'; then full "a non-Go input changed"; fi
+[ -n "$changed" ] || {
+  echo "empty diff: nothing to test" >&2; exit 0
+}
+if grep -qvE '\.go$' <<<"$changed"; then full "a non-Go input changed"; fi
 mapfile -t dirs < <(echo "$changed" | while IFS= read -r f; do dirname "$f"; done | sort -u)
 for d in "${dirs[@]}"; do
   compgen -G "$d/*.go" >/dev/null || full "$d holds no Go files"

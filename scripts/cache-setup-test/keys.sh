@@ -30,10 +30,17 @@ check() {
 }
 if [ "${1:-}" = --self-test ]; then
   f=$(mktemp)
-  printf '%s\n' 'data:' '  setup.sh: |' '    x' 'kind: ConfigMap' 'metadata:' '  name: c' '---' 'kind: DaemonSet' 'spec:' '  volumes:' '  - name: s' '    configMap:' '      items:' '      - key: setup' '        path: setup.sh' '      name: c' > "$f"
-  if check < "$f" > /dev/null; then echo "FAIL the check passes a missing key"; rm -f "$f"; exit 1; fi
+  printf '%s\n' 'data:' '  setup.sh: |' '    x' 'kind: ConfigMap' 'metadata:' '  name: c' '---' 'kind: DaemonSet' 'spec:' '  volumes:' '  - name: s' '    configMap:' '      items:' '      - key: setup' '        path: setup.sh' '      name: c' >"$f"
+  if check <"$f" >/dev/null; then
+    echo "FAIL the check passes a missing key"
+    rm -f "$f"; exit 1
+  fi
   sed -i 's/key: setup$/key: setup.sh/' "$f"
-  check < "$f" || { echo "FAIL the check refuses a present key"; rm -f "$f"; exit 1; }
-  rm -f "$f"; echo "PASS keys.sh self-test"; exit 0
+  check <"$f" || {
+    echo "FAIL the check refuses a present key"
+    rm -f "$f"; exit 1
+  }
+  rm -f "$f"
+  echo "PASS keys.sh self-test"; exit 0
 fi
 kubectl kustomize "$1" | check && echo "PASS every ConfigMap volume key of $1 exists"

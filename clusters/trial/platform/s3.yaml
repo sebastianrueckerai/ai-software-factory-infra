@@ -16,22 +16,22 @@ spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
       containers:
-      - name: s3
-        image: ghcr.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
-        command: [sh, -c, 'mkdir -p /data/sessions && exec versitygw --port :7070 --region fsn1 posix /data']
-        env:
-        - {name: ROOT_ACCESS_KEY, valueFrom: {secretKeyRef: {name: factory-s3-creds, key: access-key-id}}}
-        - {name: ROOT_SECRET_KEY, valueFrom: {secretKeyRef: {name: factory-s3-creds, key: secret-access-key}}}
-        ports: [{containerPort: 7070}]
-        readinessProbe: {tcpSocket: {port: 7070}}
-        resources:
-          requests: {cpu: 10m, memory: 32Mi}
-          limits: {memory: 256Mi}
-        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-        volumeMounts: [{name: data, mountPath: /data}]
+        - name: s3
+          image: ghcr.io/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+          command: [sh, -c, 'mkdir -p /data/sessions && exec versitygw --port :7070 --region fsn1 posix /data']
+          env:
+            - {name: ROOT_ACCESS_KEY, valueFrom: {secretKeyRef: {name: factory-s3-creds, key: access-key-id}}}
+            - {name: ROOT_SECRET_KEY, valueFrom: {secretKeyRef: {name: factory-s3-creds, key: secret-access-key}}}
+          ports: [{containerPort: 7070}]
+          readinessProbe: {tcpSocket: {port: 7070}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /data}]
       volumes:
-      - name: data
-        persistentVolumeClaim: {claimName: s3}
+        - name: data
+          persistentVolumeClaim: {claimName: s3}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -32,7 +32,7 @@ prune() {
 }
 capof() {
   c=$(cat "$stamps/$(basename "$1")" 2>/dev/null)
-  case $c in ''|*[!0-9]*) echo "$default" ;; *) echo "$c" ;; esac
+  case $c in '' | *[!0-9]*) echo "$default" ;; *) echo "$c" ;; esac
 }
 if [ "${1:-}" = sweep ]; then
   set +e
@@ -43,7 +43,7 @@ if [ "${1:-}" = sweep ]; then
     sleep "${FACTORY_CACHE_SWEEP_SECONDS:-600}"
   done
 fi
-mkdir -m 0777 -p "$VOL_DIR"
+[ -d "$VOL_DIR" ] || { mkdir -p "$VOL_DIR" && chmod 0777 "$VOL_DIR"; }
 [ "$(dirname "$VOL_DIR")" = "$root" ] || exit 0
 chmod 0777 "$VOL_DIR"
 set +e
@@ -52,15 +52,15 @@ while [ $# -gt 0 ]; do
   [ "$1" = -s ] && size=${2:-}
   shift
 done
-case $size in ''|*[!0-9]*|0) cap=$default ;; *) cap=$((size / 1048576)) ;; esac
+case $size in '' | *[!0-9]* | 0) cap=$default ;; *) cap=$((size / 1048576)) ;; esac
 mkdir -p "$stamps"
-echo "$cap" > "$stamps/$(basename "$VOL_DIR")"
+echo "$cap" >"$stamps/$(basename "$VOL_DIR")"
 for d in "$root"/*/; do
   s=$stamps/$(basename "$d")
   [ -e "$s" ] || touch "$s"
 done
 find "$stamps" -type f -mmin +20160 | while read -r s; do
-  rm -rf "$root/$(basename "$s")" "$s"
+  rm -rf "${root:?}/$(basename "$s")" "$s"
 done
 prune "$VOL_DIR" "$cap"
 exit 0

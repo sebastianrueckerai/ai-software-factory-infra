@@ -1,0 +1,12 @@
+{
+  "include": [
+    "bases/local/build-machines.py",
+    "scripts",
+    "scripts/cluster-facts",
+    "scripts/cronjob-check",
+    "scripts/factory-off",
+    "scripts/factory-on",
+    "scripts/helmrelease-check"
+  ],
+  "typeCheckingMode": "basic"
+}

@@ -8,9 +8,13 @@
 # token anew; on nodes generated with the mirrors only the login changes:
 #   sh talos/registry-mirrors.sh <node address>...
 set -eu
-[ $# -gt 0 ] || { echo "usage: sh talos/registry-mirrors.sh <node address>..."; exit 2; }
+[ $# -gt 0 ] || {
+  echo "usage: sh talos/registry-mirrors.sh <node address>..."; exit 2
+}
 tok=$(kubectl -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d)
-[ -n "$tok" ] || { echo "factory/forgejo-registry-read holds no token: run scripts/seed-secrets.sh first"; exit 1; }
+[ -n "$tok" ] || {
+  echo "factory/forgejo-registry-read holds no token: run scripts/seed-secrets.sh first"; exit 1
+}
 mirrors=$(awk 'BEGIN { RS = "\n---\n" } /kind: RegistryMirrorConfig/ { printf "%s\n---\n", $0 }' talos/patches.yaml)
 # the patch travels by pipe, so the token is in no file and no argument
 for n in "$@"; do

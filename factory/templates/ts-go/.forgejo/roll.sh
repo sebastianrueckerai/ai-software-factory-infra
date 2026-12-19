@@ -18,16 +18,21 @@
 # image is named by GIT_SSH_REPO, the project's repository.
 set -euo pipefail
 revert=
-if [ "${1:-}" = revert ]; then revert=1; shift; fi
+if [ "${1:-}" = revert ]; then
+  revert=1; shift
+fi
 env=$1 digest=$2
 : "${DEPLOY_KEY:?}" "${FACTORY_SSH_HOST_KEY:?}" "${GIT_SSH_HOST:?}" "${GIT_SSH_PORT:?}" "${GIT_SSH_REPO:?}" "${GITHUB_SHA:?}"
-echo "$digest" | grep -qxE 'sha256:[0-9a-f]{64}' || { echo "not an image digest: $digest"; exit 1; }
-file=deploy/$env/kustomization.yaml
+grep -qxE 'sha256:[0-9a-f]{64}' <<<"$digest" || {
+  echo "not an image digest: $digest"; exit 1
+}
 image=${IMAGE:-$GIT_SSH_REPO}
 
 # the secret may hold a bare key, a known_hosts or an authorized_keys line
 pinned=$(printf '%s\n' "$FACTORY_SSH_HOST_KEY" | awk '{for (i = 1; i < NF; i++) if ($i ~ /^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp(256|384|521))$/) {print $i, $(i+1); exit}}')
-[ -n "$pinned" ] || { echo "FACTORY_SSH_HOST_KEY holds no SSH host key"; exit 1; }
+[ -n "$pinned" ] || {
+  echo "FACTORY_SSH_HOST_KEY holds no SSH host key"; exit 1
+}
 tmp=$(mktemp -d)
 scanned=$(ssh-keyscan -T 10 -t "${pinned%% *}" -p "$GIT_SSH_PORT" "$GIT_SSH_HOST" 2>/dev/null | awk -v t="${pinned%% *}" '$2 == t {print $2, $3}')
 if [ "$scanned" != "$pinned" ]; then
@@ -38,7 +43,7 @@ if [ "$scanned" != "$pinned" ]; then
 fi
 known=$GIT_SSH_HOST
 [ "$GIT_SSH_PORT" = 22 ] || known="[$GIT_SSH_HOST]:$GIT_SSH_PORT"
-echo "$known $pinned" > "$tmp/known_hosts"
+echo "$known $pinned" >"$tmp/known_hosts"
 eval "$(ssh-agent -s)" >/dev/null
 trap 'ssh-agent -k >/dev/null' EXIT
 printf '%s\n' "$DEPLOY_KEY" | ssh-add -q -
@@ -53,26 +58,37 @@ git -C "$d" config user.email factory-ci@aisoftwarefactory.world
 digest_of() { sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p' "$d/deploy/$1/kustomization.yaml" 2>/dev/null || true; }
 set_digest() { sed -i -E "s/^( *digest: )sha256:[0-9a-f]{64}$/\1$2/" "$d/deploy/$1/kustomization.yaml"; }
 if [ -n "$revert" ]; then
-  for attempt in 1 2 3; do
-    git -C "$d" fetch -q "$url" deploy || { echo "no deploy branch: nothing to revert"; exit 0; }
+  for _ in 1 2 3; do
+    git -C "$d" fetch -q "$url" deploy || {
+      echo "no deploy branch: nothing to revert"; exit 0
+    }
     git -C "$d" checkout -q -f -B deploy FETCH_HEAD
-    if [ "$(digest_of "$env")" != "$digest" ]; then echo "$env no longer runs $digest; nothing to revert"; exit 0; fi
+    if [ "$(digest_of "$env")" != "$digest" ]; then
+      echo "$env no longer runs $digest; nothing to revert"; exit 0
+    fi
     rolled=$(git -C "$d" log -1 --format=%H -- "deploy/$env")
-    case "$(git -C "$d" log -1 --format=%s "$rolled")" in "Revert the roll of "*) echo "$env's newest commit already reverts a roll; nothing to revert"; exit 0 ;; esac
+    case "$(git -C "$d" log -1 --format=%s "$rolled")" in "Revert the roll of "*)
+      echo "$env's newest commit already reverts a roll; nothing to revert"; exit 0
+      ;;
+    esac
     if ! git -C "$d" rev-parse -q --verify "$rolled^" >/dev/null; then
       echo "$env's roll to $digest is the first commit of deploy: there is no earlier digest to return to; a human reverts it"; exit 1
     fi
-    git -C "$d" revert --no-commit "$rolled" || { echo "the revert of $env's roll ${rolled::7} conflicts on deploy; a human reverts it"; exit 1; }
+    git -C "$d" revert --no-commit "$rolled" || {
+      echo "the revert of $env's roll ${rolled::7} conflicts on deploy; a human reverts it"; exit 1
+    }
     git -C "$d" commit -qm "Revert the roll of $env to ${GITHUB_SHA::7}" -m "deploy/$env of main ${GITHUB_SHA} did not hold${ROLL_NOTE:+: $ROLL_NOTE}; $image@$digest runs no more"
-    if git -C "$d" push -q "$url" HEAD:refs/heads/deploy; then echo "$env returned from $digest on deploy"; exit 0; fi
+    if git -C "$d" push -q "$url" HEAD:refs/heads/deploy; then
+      echo "$env returned from $digest on deploy"; exit 0
+    fi
   done
   echo "push to deploy refused three times"; exit 1
 fi
-for attempt in 1 2 3; do
+for _ in 1 2 3; do
   git -C "$d" fetch -q "$url" main
   if [ "$env" = staging ] && [ "$(git -C "$d" rev-list --count "$GITHUB_SHA..FETCH_HEAD" 2>/dev/null)" != 0 ]; then
     echo "main moved past ${GITHUB_SHA::7}; its own run rolls staging"
-    echo "superseded=true" >> "${GITHUB_OUTPUT:-/dev/null}"; exit 0
+    echo "superseded=true" >>"${GITHUB_OUTPUT:-/dev/null}"; exit 0
   fi
   if git -C "$d" fetch -q "$url" deploy 2>/dev/null; then
     git -C "$d" checkout -q -f -B deploy FETCH_HEAD
@@ -93,13 +109,19 @@ for attempt in 1 2 3; do
   mv "$tmp/src/deploy/$env" "$d/deploy/$env"
   mv "$tmp/src/deploy/base" "$d/deploy/$env/base"
   sed -i -E 's#^resources: \[\.\./base\]$#resources: [base]#' "$d/deploy/$env/kustomization.yaml"
-  grep -qx 'resources: \[base\]' "$d/deploy/$env/kustomization.yaml" || { echo "deploy/$env/kustomization.yaml does not read 'resources: [../base]'"; exit 1; }
+  grep -qx 'resources: \[base\]' "$d/deploy/$env/kustomization.yaml" || {
+    echo "deploy/$env/kustomization.yaml does not read 'resources: [../base]'"; exit 1
+  }
   set_digest "$env" "$digest"
   # the shared base goes once no environment reads it any more
   grep -qs '\.\./base' "$d"/deploy/*/kustomization.yaml || rm -rf "$d/deploy/base"
   git -C "$d" add -A deploy
-  if [ -n "$base" ] && git -C "$d" diff --cached --quiet; then echo "$env already runs $digest"; exit 0; fi
+  if [ -n "$base" ] && git -C "$d" diff --cached --quiet; then
+    echo "$env already runs $digest"; exit 0
+  fi
   git -C "$d" commit -qm "Roll $env to ${GITHUB_SHA::7}" -m "deploy/$env of main ${GITHUB_SHA}; $image@$digest${ROLL_NOTE:+, $ROLL_NOTE}"
-  if git -C "$d" push -q "$url" HEAD:refs/heads/deploy; then echo "$env rolled to $digest on deploy"; exit 0; fi
+  if git -C "$d" push -q "$url" HEAD:refs/heads/deploy; then
+    echo "$env rolled to $digest on deploy"; exit 0
+  fi
 done
 echo "push to deploy refused three times"; exit 1

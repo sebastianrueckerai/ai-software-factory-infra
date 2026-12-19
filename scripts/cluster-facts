@@ -5,14 +5,15 @@
 # after a rebuild's first tofu apply, or on the local base after the home
 # address changed.
 # Run from the repo: scripts/cluster-facts [hetzner|local]
-import os, sys
+import os
+import sys
 from pathlib import Path
 
 from factory_switch import write_cluster_facts
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else 'hetzner'
-if BASE not in ('hetzner', 'local'):
-    sys.exit(f'usage: scripts/cluster-facts [hetzner|local], not {BASE!r}')
-if BASE == 'local':
-    os.environ.setdefault('KUBECONFIG', str(Path.home() / 'factory-local/kubeconfig'))
+BASE = sys.argv[1] if len(sys.argv) > 1 else "hetzner"
+if BASE not in ("hetzner", "local"):
+    sys.exit(f"usage: scripts/cluster-facts [hetzner|local], not {BASE!r}")
+if BASE == "local":
+    os.environ.setdefault("KUBECONFIG", str(Path.home() / "factory-local/kubeconfig"))
 write_cluster_facts(BASE)

@@ -37,10 +37,12 @@ docker network create --subnet "$subnet.0/24" "$net" >/dev/null
 docker run -d --name "$net-collector" --network "$net" --ip "$subnet.11" \
   -v "$w:/w:ro" -v "$w/out:/out" "$collector" --config /w/config.yaml >/dev/null
 for _ in $(seq 40); do
-  docker logs "$net-collector" 2>&1 | grep -q "Everything is ready" && break
+  grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" && break
   sleep 1
 done
-docker logs "$net-collector" 2>&1 | grep -q "Everything is ready" || { docker logs "$net-collector" 2>&1 | tail -20; exit 1; }
+grep -q "Everything is ready" <<<"$(docker logs "$net-collector" 2>&1)" || {
+  docker logs "$net-collector" 2>&1 | tail -20; exit 1
+}
 docker run --rm --network "$net" --ip "$subnet.12" --entrypoint python3 -v "$t:/t:ro" "$TOOLS" -I /t/send.py "$subnet.11" 5170
 sleep 3
 docker stop -t 10 "$net-collector" >/dev/null

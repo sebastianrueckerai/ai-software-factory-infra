@@ -42,8 +42,7 @@ spec:
           command: [/bin/sh, -c]
           args:
             - >-
-              [ ! -d /var/lib/registry/docker/registry/v2/repositories ] ||
-              exec registry garbage-collect --delete-untagged /etc/distribution/config.yml
+              [ ! -d /var/lib/registry/docker/registry/v2/repositories ] || exec registry garbage-collect --delete-untagged /etc/distribution/config.yml
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {memory: 512Mi}

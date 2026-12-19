@@ -34,7 +34,7 @@ spec:
               image: git.aisoftwarefactory.world/upstream/quay.io/openbao/openbao:2.6.3@sha256:99c8dd178200d9a5f1a0420d6b1923514280e31e9271bdd92c69f765738c42aa
               command: [sh, /scripts/config.sh]
               env:
-                - {name: BAO_ADDR, value: http://openbao.platform.svc.cluster.local:8200}
+                - {name: BAO_ADDR, value: 'http://openbao.platform.svc.cluster.local:8200'}
                 - {name: HOME, value: /tmp}
               securityContext:
                 runAsNonRoot: true
