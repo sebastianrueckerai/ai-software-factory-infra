@@ -2,22 +2,37 @@
 # dashboards (dashboards/*.json), the alert rules (alerts/*.json and every
 # project's ConfigMaps labelled factory/signoz-rules=true) and the retention
 # (HOT_DAYS on the local volume, then S3, deleted after RETENTION_DAYS) into
-# SigNoz, which loses all of it with its volumes on a rebuild. Edits made in
-# the UI to the platform's objects are overwritten on the next run: change
-# the files or the values here.
+# SigNoz, which loses all of it with its volumes on a rebuild, and keeps the
+# key the factory's gate reads SigNoz with. Edits made in the UI to the
+# platform's objects are overwritten on the next run: change the files or the
+# values here.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: signoz-objects, namespace: platform}
 ---
 # the project namespaces and their rule ConfigMaps; RBAC cannot select by
-# label, so list reaches every ConfigMap
+# label, so list reaches every ConfigMap. get on namespaces is the factory
+# gate's, which the job waits for
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata: {name: signoz-objects}
 rules:
   - apiGroups: [""]
     resources: [namespaces, configmaps]
-    verbs: [list]
+    verbs: [get, list]
+---
+# The factory gate's Secret gate-keys, key signoz: the viewer key the gate
+# proxies SigNoz with, which the job keeps. The role is bound in the gate's
+# namespace alone, by the code repository's k8s/gate-factory.yaml, where the
+# namespace is.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: signoz-objects-gate}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [gate-keys]
+    verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
