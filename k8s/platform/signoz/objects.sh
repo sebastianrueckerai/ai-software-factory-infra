@@ -13,7 +13,9 @@
 # untouched object compares equal and is left alone.
 set -euo pipefail
 rc=0
-trap '[ $? = 0 ] || echo "signoz-objects: failed"' EXIT
+# Every end of the run removes the job's credential files, the session's token
+# and a key it made, on a failure too.
+trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys' EXIT
 base=http://signoz.platform.svc.cluster.local:8080
 ORG_ID=$(curl -fsS -G "$base/api/v2/sessions/context" --data-urlencode "email=$SIGNOZ_EMAIL" --data-urlencode "ref=$base" |
   jq -er '.data.orgs[0].id')
