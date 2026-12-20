@@ -52,9 +52,11 @@ fi
 # role alone: the proxy adds the account's key to every request, from Secret
 # gate-keys key signoz in the gate's namespace. SigNoz shows a key once, at its
 # creation, so the Secret is the only copy: a key that is there is left alone,
-# and one is made only when the Secret is there to keep it (the seed writes the
-# Secret, scripts/seed-secrets.sh). The namespace comes with the code
-# repository, which Flux applies after the platform: all of it waits for it.
+# and when the Secret holds none, the account's keys, none of them in use, are
+# deleted before one is made for the Secret (the seed writes the Secret,
+# scripts/seed-secrets.sh). The job's own files of a key go with the write. The
+# namespace comes with the code repository, which Flux applies after the
+# platform: all of it waits for it.
 gate=factory-agents-gate-factory
 if ! kubectl get namespace $gate >/dev/null 2>&1; then
   say "gate key: skipped, the namespace $gate is not there yet"
@@ -78,9 +80,16 @@ else
   elif [ -n "$(kubectl -n $gate get secret gate-keys -o 'jsonpath={.data.signoz}')" ]; then
     say "gate key no change"
   else
+    f "$base/api/v1/service_accounts/$id/keys" >/tmp/gate-keys
+    jq -r '.data[] | [.id, .name] | @tsv' /tmp/gate-keys |
+      while IFS="$(printf '\t')" read -r kid kname; do
+        f -X DELETE "$base/api/v1/service_accounts/$id/keys/$kid" >/dev/null
+        say "gate key '$kname' deleted ($kid): the Secret holds none"
+      done
     jq -nc '{name: "factory-gate", expiresAt: null}' | f -X POST "$base/api/v1/service_accounts/$id/keys" -d @- | jq -ej .data.key >/tmp/gate-key
     jq -nc --rawfile v /tmp/gate-key '{stringData: {signoz: $v}}' >/tmp/gate-patch
     kubectl -n $gate patch secret gate-keys --type merge --patch-file /tmp/gate-patch >/dev/null
+    rm -f /tmp/gate-key /tmp/gate-patch /tmp/gate-keys
     say "gate key created (kept as $gate/gate-keys signoz)"
   fi
 fi
