@@ -27,7 +27,9 @@ this bundle.
       threshold-1 init; values in the Stage 2 task reports, task 17)
 - [x] Talos secrets bundle (created in Stage 1, secrets.yaml)
 - [x] CNPG passwords (app, forgejo, litellm, temporal,
-      gateway — `SF_PG_GATEWAY_PASSWORD`, the imperative `gateway` role)
+      gateway — `SF_PG_GATEWAY_PASSWORD`, the imperative `gateway` role — and
+      factory_reader — `SF_PG_FACTORY_READER_PASSWORD`, the imperative
+      read-only role)
 - [x] Forgejo admin password
 - [x] LiteLLM master key (created in Stage 2, secret litellm-master-key
       in namespace platform)

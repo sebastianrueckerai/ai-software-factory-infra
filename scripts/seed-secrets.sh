@@ -10,7 +10,7 @@ source "$SEED_ENV"
 set +a
 # The machine accounts' passwords are generated into the seed env
 # once, never printed.
-for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD; do
+for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD SF_PG_FACTORY_READER_PASSWORD; do
   if [ -z "${!key:-}" ]; then
     v=$(openssl rand -hex 16)
     printf -v "$key" '%s' "$v"
@@ -157,6 +157,10 @@ github_mirror || echo "github-mirror: not stored; the rest of the seed goes on (
 k -n $F create secret generic hetzner-s3-creds --from-literal=access-key="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-key="$HETZNER_S3_SECRET_ACCESS_KEY"
 A=factory
 k -n $A create secret generic factory-db-creds --from-literal=username=gateway --from-literal=password="$SF_PG_GATEWAY_PASSWORD"
+# The read-only role the factory's gate reads the database as. bases/local/factory.sh
+# creates it beside gateway, and the README's rebuild step names it for the rented
+# base. gate-keys below copies its password as pg, which the gate's pgbouncer logs in with.
+k -n $A create secret generic factory-reader-creds --from-literal=username=factory_reader --from-literal=password="$SF_PG_FACTORY_READER_PASSWORD"
 k -n $A create secret generic litellm-master-key --from-literal=masterkey="$LITELLM_MASTER_KEY"
 k -n $A create secret generic forgejo-bot-creds --from-literal=password="$FORGEJO_BOT_PASSWORD"
 k -n $A create secret generic factory-s3-creds --from-literal=access-key-id="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-access-key="$HETZNER_S3_SECRET_ACCESS_KEY"
@@ -491,15 +495,91 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     kubectl -n flux-system create secret generic forgejo-charts --from-literal=username=factory-registry-read --from-literal=password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     echo "flux-system/forgejo-charts: written for factory-registry-read"
   fi
-  for n in $A $P $F k8s-infra flux-system; do
-    pull=$(kubectl -n "$n" get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
+  # <namespace>: its pull secret forgejo-registry, written when it differs from the token's
+  pull_secret() {
+    local pull
+    pull=$(kubectl -n "$1" get secret forgejo-registry -o 'jsonpath={.data.\.dockerconfigjson}' 2>/dev/null | base64 -d | jq -c '[.auths[] | .username, .password]' 2>/dev/null || true)
     if [ "$pull" = "$(jq -nc --arg t "$rtok" '["factory-registry-read", $t]')" ]; then
-      echo "$n/forgejo-registry: exists"
+      echo "$1/forgejo-registry: exists"
     else
-      kubectl -n "$n" create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-      echo "$n/forgejo-registry: written for factory-registry-read"
+      kubectl -n "$1" create secret docker-registry forgejo-registry --docker-server=git.aisoftwarefactory.world --docker-username=factory-registry-read --docker-password="$rtok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+      echo "$1/forgejo-registry: written for factory-registry-read"
     fi
-  done
+  }
+  for n in $A $P $F k8s-infra flux-system; do pull_secret "$n"; done
+  # The factory's own gate (the code repository's k8s/gate-factory.yaml,
+  # namespace factory-agents-gate-factory) pulls its image with
+  # forgejo-registry and reads the factory's three repositories with a
+  # read-only deploy key each, titled factory-read-gate as every gate's
+  # (internal/projects/gate.go). Secret gate-keys holds the private halves
+  # under owner_name and known_hosts, Forgejo's host key scanned in its own
+  # pod and named as the gate reaches it. The Secret is written before
+  # Forgejo gets a key, as factoryd writes a customer's, so a run cut
+  # between the two leaves no key without its half. All of it waits for
+  # Flux to have applied the namespace.
+  GATE=factory-agents-gate-factory
+  if ! kubectl get namespace $GATE >/dev/null 2>&1; then
+    echo "$GATE: skipped, Flux has not applied the factory's gate yet; run this script again after it did"
+  else
+    pull_secret $GATE
+    gate_data() { kubectl -n $GATE get secret gate-keys -o "jsonpath={.data.$1}" 2>/dev/null | base64 -d || true; }
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    # <key> <file>: gate-keys holds key with the file's content, by a patch that
+    # leaves its other keys. The content goes through the file, never a command line.
+    gate_key() {
+      if kubectl -n $GATE get secret gate-keys >/dev/null 2>&1; then
+        jq -nc --arg k "$1" --rawfile v "$2" '{stringData: {($k): $v}}' >"$work/patch"
+        kubectl -n $GATE patch secret gate-keys --type merge --patch-file "$work/patch" >/dev/null
+      else
+        kubectl -n $GATE create secret generic gate-keys --from-file="$1=$2" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+      fi
+    }
+    gate_data known_hosts >"$work/known_hosts"
+    if [ -s "$work/known_hosts" ]; then
+      echo "$GATE/gate-keys known_hosts: exists"
+    else
+      # scanned in Forgejo's own pod, one line per key its server offers, named as the gate reaches it
+      kubectl -n $F exec deploy/forgejo -c forgejo -- ssh-keyscan -T 10 -p 2222 127.0.0.1 2>/dev/null |
+        awk '!/^#/ {print "forgejo-ssh.forgejo.svc.cluster.local", $2, $3}' >"$work/known_hosts" || true
+      [ -s "$work/known_hosts" ] || {
+        echo "$GATE/gate-keys: Forgejo's SSH answered no host key; nothing written"; exit 1
+      }
+      gate_key known_hosts "$work/known_hosts"
+      echo "$GATE/gate-keys known_hosts: created"
+    fi
+    printf '%s' "$(kubectl -n $A get secret factory-reader-creds -o 'jsonpath={.data.password}' | base64 -d)" >"$work/pg"
+    if [ "$(gate_data pg)" = "$(cat "$work/pg")" ]; then
+      echo "$GATE/gate-keys pg: exists"
+    else
+      gate_key pg "$work/pg"
+      echo "$GATE/gate-keys pg: written for factory_reader"
+    fi
+    for r in sf/ai-software-factory-code $IR sf/ai-software-factory; do
+      key=${r%/*}_${r#*/}
+      gate_data "$key" >"$work/$key"
+      if [ -s "$work/$key" ]; then
+        echo "$GATE/gate-keys $key: exists"
+        chmod 600 "$work/$key" # ssh-keygen refuses a key file others may read
+      else
+        rm -f "$work/$key"
+        ssh-keygen -q -t ed25519 -N '' -C 'factory read gate' -f "$work/$key"
+        gate_key "$key" "$work/$key"
+        echo "$GATE/gate-keys $key: created"
+      fi
+      public=$(ssh-keygen -y -f "$work/$key")
+      # a key of the title that may write is junk: it goes
+      for id in $(fj "$FJ/repos/$r/keys" | jq -r '.[] | select(.title == "factory-read-gate" and .read_only != true) | .id'); do
+        fj -o /dev/null -w "$r deploy key factory-read-gate $id, writable, removed: %{http_code}\n" -X DELETE "$FJ/repos/$r/keys/$id"
+      done
+      if fj "$FJ/repos/$r/keys" | jq -e --arg p "$public" 'any(.[]; .title == "factory-read-gate" and .read_only == true and (.key | split(" ")[1]) == ($p | split(" ")[1]))' >/dev/null; then
+        echo "$r deploy key factory-read-gate: exists"
+      else
+        V=$public jq -n '{title: "factory-read-gate", key: $ENV.V, read_only: true}' |
+          fj -o /dev/null -w "$r deploy key factory-read-gate: %{http_code}\n" -X POST "$FJ/repos/$r/keys" -d @-
+      fi
+    done
+  fi
   put_secret $IR REGISTRY_USER factory-registry-read || exit 1
   put_secret $IR REGISTRY_PASSWORD "$rtok" || exit 1
   [ -z "$minted" ] || echo "factory-registry-read: minted anew; the nodes still hold the old login, run: sh talos/registry-mirrors.sh <node address>..."

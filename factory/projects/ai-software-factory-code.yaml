@@ -20,6 +20,10 @@ tokens: {read: forgejo-ci-registrar, actions: forgejo-ci-registrar, merge: forge
 # the factory's document repository: the chat's documents, and what its
 # agent sessions read at /workspace/docs
 chat: {doc_repo: sf/ai-software-factory}
+# the infra repository beside its own: a session also clones it read-only
+# to /workspace/companions/ai-software-factory-infra, so a repair card runs
+# with INFRA_FACTORY_DIR
+companions: [{repository: sf/ai-software-factory-infra, sandbox: true}]
 # What each CI job's runner pod requests, from the jobs' measured peaks
 # (2026-12-03, with debug information in the test build): check builds the
 # tests of internal/factoryd and vet at about 3.9 GiB, and the image jobs

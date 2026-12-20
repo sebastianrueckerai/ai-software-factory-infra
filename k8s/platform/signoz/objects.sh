@@ -5,13 +5,19 @@
 # platform's alert rules (alerts/*.json), every project's alert rules (the
 # ConfigMaps labelled factory/signoz-rules=true in its namespaces) and
 # the retention of traces, metrics and logs (on the local volume
-# for HOT_DAYS, then on the S3 volume, deleted after RETENTION_DAYS).
+# for HOT_DAYS, then on the S3 volume, deleted after RETENTION_DAYS); and keeps
+# the key the factory's gate reads SigNoz with (the service account
+# factory-gate, its key as gate-keys key signoz in the gate's namespace).
 # SigNoz keeps all of it on local-path volumes, which a rebuild loses. Each
 # platform file holds its object as SigNoz v0.143.0 returns it, so an
 # untouched object compares equal and is left alone.
 set -euo pipefail
 rc=0
-trap '[ $? = 0 ] || echo "signoz-objects: failed"' EXIT
+# Every end of the run, a failure too, removes the job's credential files:
+# /tmp/auth (the session's token), /tmp/gate-key, /tmp/gate-patch and
+# /tmp/gate-keys (a key it makes), /tmp/channel and /tmp/channels (the
+# webhook channel's password).
+trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys /tmp/channel /tmp/channels' EXIT
 base=http://signoz.platform.svc.cluster.local:8080
 ORG_ID=$(curl -fsS -G "$base/api/v2/sessions/context" --data-urlencode "email=$SIGNOZ_EMAIL" --data-urlencode "ref=$base" |
   jq -er '.data.orgs[0].id')
@@ -43,6 +49,53 @@ else
     f -X POST "$base/api/v2/factor_password/reset" -d @- >/dev/null
   viewer_login
   say "viewer $VIEWER_EMAIL password set"
+fi
+
+# The factory's gate (the code repository's k8s/gate-factory.yaml) reads SigNoz
+# through its proxy as the service account factory-gate, which holds the viewer
+# role alone: the proxy adds the account's key to every request, from Secret
+# gate-keys key signoz in the gate's namespace. SigNoz shows a key once, at its
+# creation, so the Secret is the only copy: a key that is there is left alone,
+# and when the Secret holds none, the account's keys, none of them in use, are
+# deleted before one is made for the Secret (the seed writes the Secret,
+# scripts/seed-secrets.sh). The job's own files of a key go with the write. The
+# namespace comes with the code repository, which Flux applies after the
+# platform: all of it waits for it.
+gate=factory-agents-gate-factory
+if ! kubectl get namespace $gate >/dev/null 2>&1; then
+  say "gate key: skipped, the namespace $gate is not there yet"
+else
+  id=$(f "$base/api/v1/service_accounts" | jq -r '[.data[] | select(.name == "factory-gate" and .status != "deleted")][0].id // ""')
+  if [ -z "$id" ]; then
+    id=$(jq -nc '{name: "factory-gate"}' | f -X POST "$base/api/v1/service_accounts" -d @- | jq -er .data.id)
+    say "gate account factory-gate created ($id)"
+  else
+    say "gate account factory-gate no change"
+  fi
+  role=$(f "$base/api/v1/roles" | jq -er '[.data[] | select(.name == "signoz-viewer")][0].id')
+  if f "$base/api/v1/service_accounts/$id/roles" | jq -e --arg r "$role" 'any(.data[]; .id == $r)' >/dev/null; then
+    say "gate account factory-gate viewer role no change"
+  else
+    jq -nc --arg a "$id" --arg r "$role" '{serviceAccountId: $a, roleId: $r}' | f -X POST "$base/api/v1/service_account_roles" -d @- >/dev/null
+    say "gate account factory-gate viewer role assigned"
+  fi
+  if ! kubectl -n $gate get secret gate-keys >/dev/null 2>&1; then
+    say "gate key: waits, Secret gate-keys is not in $gate yet (the seed writes it)"
+  elif [ -n "$(kubectl -n $gate get secret gate-keys -o 'jsonpath={.data.signoz}')" ]; then
+    say "gate key no change"
+  else
+    f "$base/api/v1/service_accounts/$id/keys" >/tmp/gate-keys
+    jq -r '.data[] | [.id, .name] | @tsv' /tmp/gate-keys |
+      while IFS="$(printf '\t')" read -r kid kname; do
+        f -X DELETE "$base/api/v1/service_accounts/$id/keys/$kid" >/dev/null
+        say "gate key '$kname' deleted ($kid): the Secret holds none"
+      done
+    jq -nc '{name: "factory-gate", expiresAt: null}' | f -X POST "$base/api/v1/service_accounts/$id/keys" -d @- | jq -ej .data.key >/tmp/gate-key
+    jq -nc --rawfile v /tmp/gate-key '{stringData: {signoz: $v}}' >/tmp/gate-patch
+    kubectl -n $gate patch secret gate-keys --type merge --patch-file /tmp/gate-patch >/dev/null
+    rm -f /tmp/gate-key /tmp/gate-patch /tmp/gate-keys
+    say "gate key created (kept as $gate/gate-keys signoz)"
+  fi
 fi
 
 # The webhook channel factoryd: SigNoz posts firing and resolved alerts to
