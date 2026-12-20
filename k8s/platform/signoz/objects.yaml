@@ -40,6 +40,9 @@ spec:
       backoffLimit: 0
       activeDeadlineSeconds: 300
       template:
+        # the label policy.yaml admits to SigNoz's server
+        metadata:
+          labels: {app.kubernetes.io/name: signoz-objects}
         spec:
           serviceAccountName: signoz-objects
           restartPolicy: Never

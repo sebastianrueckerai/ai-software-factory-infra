@@ -48,3 +48,36 @@ spec:
             - {port: "8123", protocol: TCP}
             - {port: "9009", protocol: TCP}
     - fromEntities: [host]
+---
+# Ingress of SigNoz's server, the UI and its API on 8080: the edge gateway
+# (signoz.aisoftwarefactory.world), factoryd's SigNoz sweep in factory, the
+# objects job that keeps its objects, and the factory's gate (the code
+# repository's k8s/gate-factory.yaml), which proxies it to the inspection
+# pods with the key. Its internal ports answer SigNoz's own components
+# alone, and any other pod, in any namespace, is denied; the node still
+# probes it.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: signoz, namespace: platform}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/instance: signoz, app.kubernetes.io/component: signoz}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels: {app: factoryd, 'k8s:io.kubernetes.pod.namespace': factory}
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': platform, app.kubernetes.io/name: signoz-objects}
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': factory-agents-gate-factory, app.kubernetes.io/name: gate}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels: {app.kubernetes.io/instance: signoz}
+          matchExpressions:
+            - {key: app.kubernetes.io/component, operator: In, values: [signoz, otel-collector]}
+      toPorts:
+        - ports:
+            - {port: "8085", protocol: TCP}
+            - {port: "4320", protocol: TCP}
+    - fromEntities: [host]
