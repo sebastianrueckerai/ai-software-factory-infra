@@ -10,7 +10,7 @@ source "$SEED_ENV"
 set +a
 # The machine accounts' passwords are generated into the seed env
 # once, never printed.
-for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD; do
+for key in FORGEJO_FACTORY_ADMIN_PASSWORD FORGEJO_CONTROLLER_PASSWORD SF_PG_FACTORY_READER_PASSWORD; do
   if [ -z "${!key:-}" ]; then
     v=$(openssl rand -hex 16)
     printf -v "$key" '%s' "$v"
@@ -157,6 +157,10 @@ github_mirror || echo "github-mirror: not stored; the rest of the seed goes on (
 k -n $F create secret generic hetzner-s3-creds --from-literal=access-key="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-key="$HETZNER_S3_SECRET_ACCESS_KEY"
 A=factory
 k -n $A create secret generic factory-db-creds --from-literal=username=gateway --from-literal=password="$SF_PG_GATEWAY_PASSWORD"
+# The read-only role the factory's gate reads the database as. bases/local/factory.sh
+# creates it beside gateway, and the README's rebuild step names it for the rented
+# base. gate-keys below copies its password as pg, which the gate's pgbouncer logs in with.
+k -n $A create secret generic factory-reader-creds --from-literal=username=factory_reader --from-literal=password="$SF_PG_FACTORY_READER_PASSWORD"
 k -n $A create secret generic litellm-master-key --from-literal=masterkey="$LITELLM_MASTER_KEY"
 k -n $A create secret generic forgejo-bot-creds --from-literal=password="$FORGEJO_BOT_PASSWORD"
 k -n $A create secret generic factory-s3-creds --from-literal=access-key-id="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=secret-access-key="$HETZNER_S3_SECRET_ACCESS_KEY"
@@ -543,6 +547,13 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
       }
       gate_key known_hosts "$work/known_hosts"
       echo "$GATE/gate-keys known_hosts: created"
+    fi
+    printf '%s' "$(kubectl -n $A get secret factory-reader-creds -o 'jsonpath={.data.password}' | base64 -d)" >"$work/pg"
+    if [ "$(gate_data pg)" = "$(cat "$work/pg")" ]; then
+      echo "$GATE/gate-keys pg: exists"
+    else
+      gate_key pg "$work/pg"
+      echo "$GATE/gate-keys pg: written for factory_reader"
     fi
     for r in sf/ai-software-factory-code $IR sf/ai-software-factory; do
       key=${r%/*}_${r#*/}

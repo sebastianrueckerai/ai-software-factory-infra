@@ -49,6 +49,12 @@ yaml.safe_dump_all(docs, sys.stdout)
 PY
 }
 psql() { kubectl -n platform exec -i sf-cluster-1 -c postgres -- psql -qtA "$@"; }
+# <name> <seed env's password variable>: the login role, created once; CNPG's Database CR cannot make it
+role() {
+  [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = '$1'")" = 1 ] && return
+  printf '\\set pw %s\n' "$(var "$2")"
+  echo "CREATE ROLE $1 LOGIN PASSWORD :'pw';"
+}
 
 # clusters/trial and the live factory's code at the commit it runs, as Flux
 # renders them
@@ -110,6 +116,7 @@ envs() {
     echo "HETZNER_S3_ACCESS_KEY_ID=trial$(openssl rand -hex 8)" >>"$TOOLS_ENV"
     echo "HETZNER_S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)" >>"$TOOLS_ENV"
     for k in SF_PG_APP_PASSWORD SF_PG_FORGEJO_PASSWORD SF_PG_LITELLM_PASSWORD SF_PG_TEMPORAL_PASSWORD SF_PG_GATEWAY_PASSWORD \
+      SF_PG_FACTORY_READER_PASSWORD \
       FORGEJO_SECRET_KEY FORGEJO_ADMIN_PASSWORD FORGEJO_BOT_PASSWORD FORGEJO_WEBHOOK_SECRET SIGNOZ_ADMIN_PASSWORD; do
       echo "$k=$(openssl rand -hex 24)"
     done >"$SEED_ENV"
@@ -369,11 +376,10 @@ case $1 in
     say "Postgres"
     pick "$R/platform.yaml" 'Cluster|Database' '.*' | kubectl apply -f - >/dev/null
     until kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null 2>&1; do sleep 10; done
-    [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = 'gateway'")" = 1 ] ||
-      {
-        printf '\\set pw %s\n' "$(var SF_PG_GATEWAY_PASSWORD)"
-        echo "CREATE ROLE gateway LOGIN PASSWORD :'pw';"
-      } | psql -v ON_ERROR_STOP=1
+    # the read-only role factory_reader before factoryd boots: its grant migration
+    # applies once, and only when the role is there
+    role gateway SF_PG_GATEWAY_PASSWORD | psql -v ON_ERROR_STOP=1
+    role factory_reader SF_PG_FACTORY_READER_PASSWORD | psql -v ON_ERROR_STOP=1
     say "the edge and Forgejo"
     certs
     pick "$R/platform.yaml" 'Gateway|HTTPRoute' '.*' | kubectl apply -f - >/dev/null
