@@ -9,8 +9,8 @@ name=${INSTANCE:-local}
 docker exec "factory-$name" sh -c 'grep -q aisoftwarefactory /etc/hosts || echo "10.0.1.10 git.aisoftwarefactory.world console.aisoftwarefactory.world signoz.aisoftwarefactory.world" >> /etc/hosts'
 tty=""
 [ -t 0 ] && tty="-t"
-docker image inspect factory-local-tools:1 >/dev/null 2>&1 ||
-  docker build -q -t factory-local-tools:1 -f "$(dirname "$0")/Dockerfile.tools" "$(dirname "$0")" >/dev/null
+docker image inspect factory-local-tools:2 >/dev/null 2>&1 ||
+  docker build -q -t factory-local-tools:2 -f "$(dirname "$0")/Dockerfile.tools" "$(dirname "$0")" >/dev/null
 exec docker run --rm -i $tty --network "container:factory-$name" \
   --user "$(id -u):$(id -g)" -e HOME="$HOME" -w "$PWD" \
   -v /etc/passwd:/etc/passwd:ro \
@@ -20,4 +20,4 @@ exec docker run --rm -i $tty --network "container:factory-$name" \
   -v /usr/local/go:/usr/local/go:ro -v /etc/localtime:/etc/localtime:ro \
   -v /var/run/docker.sock:/var/run/docker.sock -v /usr/bin/docker:/usr/local/bin/docker:ro \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
-  factory-local-tools:1 "${@:-bash}"
+  factory-local-tools:2 "${@:-bash}"

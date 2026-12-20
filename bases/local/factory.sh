@@ -36,7 +36,7 @@ live() {
   docker run --rm --network host --add-host git.aisoftwarefactory.world:127.0.0.1 \
     --user "$(id -u):$(id -g)" -e HOME="$HOME" -e DOCKER_CONFIG="$STATE/live" -v "$HOME:$HOME" \
     -v /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro -v "$crane:/usr/local/bin/crane:ro" \
-    factory-local-tools:1 "$@"
+    factory-local-tools:2 "$@"
 }
 lk() { live kubectl --kubeconfig "$HOME/factory-local/kubeconfig" "$@"; }
 # the documents of a rendering by kind and name (regular expressions)

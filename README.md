@@ -1145,7 +1145,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `gate-keys`: a read-only deploy key `factory-read-gate` on each of
    `sf`'s three repositories with its private half in the Secret, and
    `known_hosts` of Forgejo's SSH. Before the namespace exists it says
-   `skipped`: run the script again after Flux applied it.
+   `skipped`: run the script again after Flux applied it. On the local
+   base the script's tools image is `factory-local-tools:2`, which
+   `bases/local/shell` builds when it is missing and never rebuilds: bump
+   the tag there and in `bases/local/factory.sh` whenever
+   `Dockerfile.tools` changes, as it did for the gate's `openssh-client`.
 7. OpenBao: throwaway init, ship the snapshot, `bao operator raft
    snapshot restore -force`, restart, unseal with the original key.
    Pass the throwaway root token over stdin (`kubectl exec -i ... -- sh

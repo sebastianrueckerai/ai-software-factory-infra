@@ -55,7 +55,7 @@ spec:
 # repository's k8s/gate-factory.yaml), which proxies it to the inspection
 # pods with the key. Its internal ports answer SigNoz's own components
 # alone, and any other pod, in any namespace, is denied; the node still
-# probes it.
+# probes it, on 8080 alone.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: signoz, namespace: platform}
@@ -81,3 +81,5 @@ spec:
             - {port: "8085", protocol: TCP}
             - {port: "4320", protocol: TCP}
     - fromEntities: [host]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]

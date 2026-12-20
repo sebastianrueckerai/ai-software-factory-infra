@@ -519,41 +519,43 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   else
     pull_secret $GATE
     gate_data() { kubectl -n $GATE get secret gate-keys -o "jsonpath={.data.$1}" 2>/dev/null | base64 -d || true; }
-    # <key> <value>: gate-keys holds key, by a patch that leaves its other keys
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    # <key> <file>: gate-keys holds key with the file's content, by a patch that
+    # leaves its other keys. The content goes through the file, never a command line.
     gate_key() {
-      local patch
       if kubectl -n $GATE get secret gate-keys >/dev/null 2>&1; then
-        patch=$(jq -nc --arg k "$1" --arg v "$2" '{stringData: {($k): $v}}')
-        kubectl -n $GATE patch secret gate-keys --type merge -p "$patch" >/dev/null
+        jq -nc --arg k "$1" --rawfile v "$2" '{stringData: {($k): $v}}' >"$work/patch"
+        kubectl -n $GATE patch secret gate-keys --type merge --patch-file "$work/patch" >/dev/null
       else
-        kubectl -n $GATE create secret generic gate-keys --from-literal="$1=$2" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+        kubectl -n $GATE create secret generic gate-keys --from-file="$1=$2" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
       fi
     }
-    known=$(gate_data known_hosts)
-    if [ -n "$known" ]; then
+    gate_data known_hosts >"$work/known_hosts"
+    if [ -s "$work/known_hosts" ]; then
       echo "$GATE/gate-keys known_hosts: exists"
     else
-      known=$(kubectl -n $F exec deploy/forgejo -c forgejo -- ssh-keyscan -T 10 -p 2222 127.0.0.1 2>/dev/null | awk '!/^#/ {print "forgejo-ssh.forgejo.svc.cluster.local", $2, $3}' || true)
-      [ -n "$known" ] || {
+      # scanned in Forgejo's own pod, one line per key its server offers, named as the gate reaches it
+      kubectl -n $F exec deploy/forgejo -c forgejo -- ssh-keyscan -T 10 -p 2222 127.0.0.1 2>/dev/null |
+        awk '!/^#/ {print "forgejo-ssh.forgejo.svc.cluster.local", $2, $3}' >"$work/known_hosts" || true
+      [ -s "$work/known_hosts" ] || {
         echo "$GATE/gate-keys: Forgejo's SSH answered no host key; nothing written"; exit 1
       }
-      gate_key known_hosts "$known"
+      gate_key known_hosts "$work/known_hosts"
       echo "$GATE/gate-keys known_hosts: created"
     fi
-    work=$(mktemp -d)
     for r in sf/ai-software-factory-code $IR sf/ai-software-factory; do
       key=${r%/*}_${r#*/}
-      private=$(gate_data "$key")
-      if [ -n "$private" ]; then
+      gate_data "$key" >"$work/$key"
+      if [ -s "$work/$key" ]; then
         echo "$GATE/gate-keys $key: exists"
+        chmod 600 "$work/$key" # ssh-keygen refuses a key file others may read
       else
+        rm -f "$work/$key"
         ssh-keygen -q -t ed25519 -N '' -C 'factory read gate' -f "$work/$key"
-        private=$(cat "$work/$key")
-        gate_key "$key" "$private"
+        gate_key "$key" "$work/$key"
         echo "$GATE/gate-keys $key: created"
       fi
-      printf '%s\n' "$private" >"$work/$key"
-      chmod 600 "$work/$key" # ssh-keygen refuses a key file others may read
       public=$(ssh-keygen -y -f "$work/$key")
       # a key of the title that may write is junk: it goes
       for id in $(fj "$FJ/repos/$r/keys" | jq -r '.[] | select(.title == "factory-read-gate" and .read_only != true) | .id'); do
@@ -566,8 +568,6 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
           fj -o /dev/null -w "$r deploy key factory-read-gate: %{http_code}\n" -X POST "$FJ/repos/$r/keys" -d @-
       fi
     done
-    rm -rf "$work"
-    unset known private public work
   fi
   put_secret $IR REGISTRY_USER factory-registry-read || exit 1
   put_secret $IR REGISTRY_PASSWORD "$rtok" || exit 1
