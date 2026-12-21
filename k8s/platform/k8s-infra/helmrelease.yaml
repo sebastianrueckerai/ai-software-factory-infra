@@ -5,9 +5,13 @@
 # platform. It also takes one stream in: its own node's kernel log, with
 # Talos's own lines in it (the memory guard's kills), which Talos sends to
 # the agent's hostPort. Log files never read: the agent sandboxes
-# (factory-agents-*, an agent's transcript), the trusted runner (it echoes
-# every job step's output, already kept in Forgejo), SigNoz and these
+# (factory-agents-t-*, an agent's transcript), the pull request runner pods
+# (factory-agents-ci-*), the upstream copy pods (factory-agents-upstream-*),
+# the trusted runner (it echoes every job step's output, already kept in
+# Forgejo), SigNoz and these
 # collectors themselves (every insert would log lines that are inserted next).
+# The gates' logs (factory-agents-gate-*) are read: they are the gates'
+# audit trail of the git daemon, pgbouncer and the kubectl proxy.
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata: {name: k8s-infra, namespace: platform}
@@ -59,7 +63,7 @@ spec:
       logsCollection:
         blacklist:
           signozLogs: false
-          namespaces: [factory-agents-*, k8s-infra]
+          namespaces: [factory-agents-t-*, factory-agents-ci-*, factory-agents-upstream-*, k8s-infra]
           pods: [forgejo-runner]
           additionalExclude:
             - /var/log/pods/platform_signoz-0_*/*/*.log
