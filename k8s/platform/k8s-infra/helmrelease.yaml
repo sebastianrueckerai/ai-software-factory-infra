@@ -108,13 +108,13 @@ spec:
       # no capability. The kube-apiserver's audit log (Talos writes it to
       # /var/log/audit/kube, which the agent already mounts with /var/log) is
       # in a directory of mode 0700 owned by uid 65534, so reading it needs
-      # DAC_READ_OVERRIDE, and the agent holds no other capability.
+      # DAC_READ_SEARCH, and the agent holds no other capability.
       securityContext:
         runAsUser: 0
         runAsGroup: 0
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
-        capabilities: {drop: [ALL], add: [DAC_READ_OVERRIDE]}
+        capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}
         seccompProfile: {type: RuntimeDefault}
       # The agent receives one stream: its own node's kernel log, which
       # Talos's KmsgLogConfig (talos/patches.yaml) sends from the host to
