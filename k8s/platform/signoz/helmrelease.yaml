@@ -30,7 +30,9 @@ spec:
   # alone); no password value is passed and the chart's public default
   # lands in those spots, so the post-renderer below swaps every one for a
   # reference to the secret before Helm stores the release — no consumer
-  # reads a value that could authenticate.
+  # reads a value that could authenticate. The root password reaches the
+  # server's env as a value through valuesFrom, and the patch of StatefulSet
+  # signoz swaps it too: a pod spec is readable by every gate's view.
   valuesFrom:
     - kind: Secret
       name: signoz-root
@@ -91,7 +93,10 @@ spec:
                 template:
                   spec:
                     containers:
-                      - {name: signoz, env: [{name: CLICKHOUSE_PASSWORD, value: null, valueFrom: {secretKeyRef: {name: signoz-clickhouse, key: password}}}]}
+                      - name: signoz
+                        env:
+                          - {name: CLICKHOUSE_PASSWORD, value: null, valueFrom: {secretKeyRef: {name: signoz-clickhouse, key: password}}}
+                          - {name: SIGNOZ_USER_ROOT_PASSWORD, value: null, valueFrom: {secretKeyRef: {name: signoz-root, key: password}}}
           - target: {kind: Job, name: signoz-telemetrystore-migrator}
             patch: |
               apiVersion: batch/v1

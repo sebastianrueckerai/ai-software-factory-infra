@@ -49,11 +49,13 @@ yaml.safe_dump_all(docs, sys.stdout)
 PY
 }
 psql() { kubectl -n platform exec -i sf-cluster-1 -c postgres -- psql -qtA "$@"; }
-# <name> <seed env's password variable>: the login role, created once; CNPG's Database CR cannot make it
+# <name> <seed env's password variable> [<ALTER ROLE clause>]: the login role, created once, then the clause applied each run; CNPG's Database CR cannot make it
 role() {
-  [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = '$1'")" = 1 ] && return
-  printf '\\set pw %s\n' "$(var "$2")"
-  echo "CREATE ROLE $1 LOGIN PASSWORD :'pw';"
+  if [ "$(psql -c "SELECT 1 FROM pg_roles WHERE rolname = '$1'")" != 1 ]; then
+    printf '\\set pw %s\n' "$(var "$2")"
+    echo "CREATE ROLE $1 LOGIN PASSWORD :'pw';"
+  fi
+  [ -z "${3:-}" ] || echo "ALTER ROLE $1 $3;"
 }
 
 # clusters/trial and the live factory's code at the commit it runs, as Flux
@@ -379,7 +381,7 @@ case $1 in
     # the read-only role factory_reader before factoryd boots: its grant migration
     # applies once, and only when the role is there
     role gateway SF_PG_GATEWAY_PASSWORD | psql -v ON_ERROR_STOP=1
-    role factory_reader SF_PG_FACTORY_READER_PASSWORD | psql -v ON_ERROR_STOP=1
+    role factory_reader SF_PG_FACTORY_READER_PASSWORD "SET statement_timeout = '30s'" | psql -v ON_ERROR_STOP=1
     say "the edge and Forgejo"
     certs
     pick "$R/platform.yaml" 'Gateway|HTTPRoute' '.*' | kubectl apply -f - >/dev/null

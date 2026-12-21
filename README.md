@@ -1324,7 +1324,9 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    brought back, and create it only if missing: the `gateway` role and the
    read-only `factory_reader` role (the seed env's `SF_PG_GATEWAY_PASSWORD`
    and `SF_PG_FACTORY_READER_PASSWORD`, and `factory_reader` before any
-   factoryd or gateway that carries its grant migration boots), the
+   factoryd or gateway that carries its grant migration boots, then
+   `ALTER ROLE factory_reader SET statement_timeout = '30s'`, which bounds
+   every query of the factory's gate), the
    `factory-agent` bot as a write collaborator on the code repository,
    the `factory-ci` user in org `sf`'s Owners team (Forgejo's repository
    runner API demands the owner), the code
