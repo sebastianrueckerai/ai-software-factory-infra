@@ -864,6 +864,7 @@
               "ci",
               "alerts",
               "deployment_health",
+              "inspect",
               "cluster_facts",
               "code_stats",
               "resources",
