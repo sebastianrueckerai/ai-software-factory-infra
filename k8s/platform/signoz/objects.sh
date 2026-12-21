@@ -15,9 +15,9 @@ set -euo pipefail
 rc=0
 # Every end of the run, a failure too, removes the job's credential files:
 # /tmp/auth (the session's token), /tmp/gate-key, /tmp/gate-patch and
-# /tmp/gate-keys (a key it makes), /tmp/channel and /tmp/channels (the
+# /tmp/gate-keys (a key it makes), /tmp/gate-hdr (the stored key's header), /tmp/channel and /tmp/channels (the
 # webhook channel's password).
-trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys /tmp/channel /tmp/channels' EXIT
+trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys /tmp/gate-hdr /tmp/channel /tmp/channels' EXIT
 base=http://signoz.platform.svc.cluster.local:8080
 ORG_ID=$(curl -fsS -G "$base/api/v2/sessions/context" --data-urlencode "email=$SIGNOZ_EMAIL" --data-urlencode "ref=$base" |
   jq -er '.data.orgs[0].id')
@@ -55,9 +55,10 @@ fi
 # through its proxy as the service account factory-gate, which holds the viewer
 # role alone: the proxy adds the account's key to every request, from Secret
 # gate-keys key signoz in the gate's namespace. SigNoz shows a key once, at its
-# creation, so the Secret is the only copy: a key that is there is left alone,
-# and when the Secret holds none, the account's keys, none of them in use, are
-# deleted before one is made for the Secret (the seed writes the Secret,
+# creation, so the Secret is the only copy: a key that is there and that
+# SigNoz accepts (GET /api/v1/rules answers 200) is left alone, and when the
+# Secret holds none or one SigNoz refuses, the account's keys, none of them in
+# use, are deleted before one is made for the Secret (the seed writes the Secret,
 # scripts/seed-secrets.sh). The job's own files of a key go with the write. The
 # namespace comes with the code repository, which Flux applies after the
 # platform: all of it waits for it.
@@ -81,20 +82,30 @@ else
   fi
   if ! kubectl -n $gate get secret gate-keys >/dev/null 2>&1; then
     say "gate key: waits, Secret gate-keys is not in $gate yet (the seed writes it)"
-  elif [ -n "$(kubectl -n $gate get secret gate-keys -o 'jsonpath={.data.signoz}')" ]; then
-    say "gate key no change"
   else
-    f "$base/api/v1/service_accounts/$id/keys" >/tmp/gate-keys
-    jq -r '.data[] | [.id, .name] | @tsv' /tmp/gate-keys |
-      while IFS="$(printf '\t')" read -r kid kname; do
-        f -X DELETE "$base/api/v1/service_accounts/$id/keys/$kid" >/dev/null
-        say "gate key '$kname' deleted ($kid): the Secret holds none"
-      done
-    jq -nc '{name: "factory-gate", expiresAt: null}' | f -X POST "$base/api/v1/service_accounts/$id/keys" -d @- | jq -ej .data.key >/tmp/gate-key
-    jq -nc --rawfile v /tmp/gate-key '{stringData: {signoz: $v}}' >/tmp/gate-patch
-    kubectl -n $gate patch secret gate-keys --type merge --patch-file /tmp/gate-patch >/dev/null
-    rm -f /tmp/gate-key /tmp/gate-patch /tmp/gate-keys
-    say "gate key created (kept as $gate/gate-keys signoz)"
+    stored=$(kubectl -n $gate get secret gate-keys -o 'jsonpath={.data.signoz}')
+    reason="the Secret holds none"
+    if [ -n "$stored" ]; then
+      printf 'SIGNOZ-API-KEY: %s\n' "$(printf %s "$stored" | base64 -d)" >/tmp/gate-hdr
+      code=$(curl -s -o /dev/null -w '%{http_code}' -H @/tmp/gate-hdr "$base/api/v1/rules" || true)
+      rm -f /tmp/gate-hdr
+      if [ "$code" = 200 ]; then reason=""; else reason="SigNoz refuses the Secret's key with $code"; fi
+    fi
+    if [ -z "$reason" ]; then
+      say "gate key no change"
+    else
+      f "$base/api/v1/service_accounts/$id/keys" >/tmp/gate-keys
+      jq -r '.data[] | [.id, .name] | @tsv' /tmp/gate-keys |
+        while IFS="$(printf '\t')" read -r kid kname; do
+          f -X DELETE "$base/api/v1/service_accounts/$id/keys/$kid" >/dev/null
+          say "gate key '$kname' deleted ($kid): $reason"
+        done
+      jq -nc '{name: "factory-gate", expiresAt: null}' | f -X POST "$base/api/v1/service_accounts/$id/keys" -d @- | jq -ej .data.key >/tmp/gate-key
+      jq -nc --rawfile v /tmp/gate-key '{stringData: {signoz: $v}}' >/tmp/gate-patch
+      kubectl -n $gate patch secret gate-keys --type merge --patch-file /tmp/gate-patch >/dev/null
+      rm -f /tmp/gate-key /tmp/gate-patch /tmp/gate-keys
+      say "gate key created (kept as $gate/gate-keys signoz)"
+    fi
   fi
 fi
 
