@@ -65,7 +65,7 @@ spec:
           containers:
             - name: objects
               # pin docker.io/alpine/k8s
-              image: git.aisoftwarefactory.world/upstream/docker.io/alpine/k8s:1.36.6@sha256:2b33c17a9e7fa4a7bc25b3194fefbc3363c863e6c073a5a81bf07fb00b99d92b
+              image: git.aisoftwarefactory.world/upstream/docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
               command: [sh, /scripts/objects.sh]
               env:
                 - name: SIGNOZ_EMAIL
