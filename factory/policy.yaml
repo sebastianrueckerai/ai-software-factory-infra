@@ -341,15 +341,16 @@ classes:
 # The values a card's track gives it beside its budget. direct.line_bound:
 # the changed lines, added plus deleted, a direct card plans at most, plus
 # its opened proofs' lines; past it the supervisor's size trip asks the
-# check-in once whether the card goes on or is replanned. 600 lines (card
-# #2621's real fix was 325). plan.session_time: the agent time of each
+# check-in once whether the card goes on or is replanned. 1500 lines: a
+# card's tests count in full, and whiteboard's store card was 650 lines of
+# code with 770 of tests. plan.session_time: the agent time of each
 # planner session, the repo map, the spec, the criteria and the cards
 # each; #2621's planner sessions ran about 14 minutes each, and one step
 # of big's 65536 output tokens at its slowest 48 a second takes 23
 # minutes. 4h (Sebastian, 2026-12-22) puts the hard cut far out: the
 # check-in watches the session, and the plan card's budget bounds it.
 tracks:
-  direct: {line_bound: 600}
+  direct: {line_bound: 1500}
   plan: {session_time: 4h}
 
 # The label model (alias label: Jev, TypeSafe AI's, which the gateway
