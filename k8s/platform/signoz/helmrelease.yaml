@@ -17,7 +17,7 @@ spec:
     spec:
       chart: signoz
       # pin chart signoz
-      version: 0.143.0
+      version: 0.151.0
       sourceRef: {kind: HelmRepository, name: upstream, namespace: flux-system}
   # SigNoz creates its root user from these at boot, so self-registration is
   # closed before the public route serves; secret signoz-root is imperative.
@@ -120,7 +120,7 @@ spec:
     clickhouse:
       priorityClassName: factory-platform
       # pin docker.io/clickhouse/clickhouse-server
-      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: clickhouse/clickhouse-server, tag: "25.12.5@sha256:10f54f04de6c61b756c4eaf9f1d17464a4ac3e1f94b5b410e0dec92a24dbeda8"}
+      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: clickhouse/clickhouse-server, tag: "25.12.11.4@sha256:8ecb92fa564142a2bad5fef7b39f89af7265ddbfd782693b15f002ca0f70be14"}
       # The histogramQuantile function's binary from the store, the one
       # layer its copy adds to alpine (the list's line pins the archive by
       # sha256), not downloaded from GitHub at each start.
@@ -234,13 +234,13 @@ spec:
       clickhouseOperator:
         priorityClassName: factory-platform
         # pin docker.io/altinity/clickhouse-operator
-        image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: altinity/clickhouse-operator, tag: "0.21.2@sha256:f972ef4aec9959313a4d4407a83803c75f0be215af4a6811b3f2b890c15ba893"}
+        image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: altinity/clickhouse-operator, tag: "0.21.3@sha256:b3b66096c36a43c8a4ac8ed93a51a655720139de41e770639dff6f3478dc6c42"}
         resources:
           requests: {cpu: 10m, memory: 32Mi}
           limits: {cpu: 200m, memory: 128Mi}
         metricsExporter:
           # pin docker.io/altinity/metrics-exporter
-          image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: altinity/metrics-exporter, tag: "0.21.2@sha256:084a75d8ab0ba5c31ed9d923d301745d24f0e8a3cadf54cdbfe298443eda8da9"}
+          image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: altinity/metrics-exporter, tag: "0.21.3@sha256:77f88910dbe26a061cc9a1c75163be5046c1158384eb79eaa64b97587c53c928"}
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {cpu: 100m, memory: 64Mi}
@@ -249,7 +249,7 @@ spec:
         # ClickHouse's replicated tables turn read-only without it
         priorityClassName: factory-platform
         # pin docker.io/signoz/zookeeper
-        image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/zookeeper, tag: "3.7.1@sha256:1e6c92e8656c299818acfaf72f11e59d68a92bfe39fc1b1137cd78d6ab6741aa"}
+        image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/zookeeper, tag: "3.7.2@sha256:9f9c93aab277486a21d3dd839daa4aa90a5daf131ceaf84dd696b6d035875ddd"}
         # One ClickHouse replica keeps a few MB in ZooKeeper; the chart's
         # 1024 MB heap only reserved memory.
         heapSize: 256
@@ -259,7 +259,7 @@ spec:
     signoz:
       priorityClassName: factory-platform
       # pin docker.io/signoz/signoz
-      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz, tag: "v0.143.0@sha256:c0ffe2e61d8152f87be0637b5e66d775fe155920ffe80f0a2422f48d9c1c1bf6"}
+      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz, tag: "v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4"}
       replicaCount: 1
       env:
         signoz_user_root_enabled: "true"
@@ -273,7 +273,7 @@ spec:
     otelCollector:
       priorityClassName: factory-platform
       # pin docker.io/signoz/signoz-otel-collector
-      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz-otel-collector, tag: "v0.144.11@sha256:c9fe68529e7a035dac786cb755d901049d475347567e3080fa87e8092369fa48"}
+      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz-otel-collector, tag: "v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9"}
       replicaCount: 1
       resources:
         requests: {cpu: 100m, memory: 256Mi}
