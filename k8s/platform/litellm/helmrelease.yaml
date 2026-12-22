@@ -7,7 +7,7 @@ spec:
   # repository's upstream-images.txt, roadmap 203)
   url: oci://git.aisoftwarefactory.world/upstream/ghcr.io/berriai/litellm-helm
   # pin ghcr.io/berriai/litellm-helm
-  ref: {digest: "sha256:04a85376f8d921d66515b04e0200330e3cb363ba58983577c249a276801a01da"}
+  ref: {digest: "sha256:ae1db9e8ab31258ea2c3f8ae96b4865d775a276d3a6e2e6a16cc7d3e00d8c5c6"}
   secretRef: {name: forgejo-registry}
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
@@ -44,7 +44,7 @@ spec:
     image:
       repository: git.aisoftwarefactory.world/upstream/ghcr.io/berriai/litellm
       # pin ghcr.io/berriai/litellm
-      tag: "1.108.17@sha256:b2e660aa1746283f51f185a5eed26b2883da543e8a3ac7df94131f4817e5fd78"
+      tag: "1.108.27@sha256:e8cb6177d494bb0d48c49894a0e024d1fa3c3cab36a5111d871f04fcbb57cb79"
     imagePullSecrets: [{name: forgejo-registry}]
     replicaCount: 1
     masterkeySecretName: litellm-master-key
