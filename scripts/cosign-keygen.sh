@@ -58,7 +58,7 @@ img=factory-cosign-keygen
 docker build -q -f "$code/Dockerfile.runner" --target cosign -t $img:cosign "$code" >/dev/null
 docker build -q -t $img - >/dev/null <<DOCKERFILE
 # pin docker.io/alpine/k8s
-FROM docker.io/alpine/k8s:1.36.6@sha256:2b33c17a9e7fa4a7bc25b3194fefbc3363c863e6c073a5a81bf07fb00b99d92b
+FROM docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
 COPY --from=$img:cosign /cosign /usr/local/bin/cosign
 DOCKERFILE
 run=(docker run --rm --read-only --network none --log-driver none --user "$(id -u):$(id -g)"
