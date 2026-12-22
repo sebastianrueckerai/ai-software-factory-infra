@@ -2,7 +2,7 @@
 # digests; the build logs in with the job's token.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 # pin docker.io/library/node:24-bookworm-slim
-FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:e0e989b967dacc279681ed81774b2ce9eeebbb0efb8e0c427573235bebf1eda1 AS web
+FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:8e12e31d005d7c14673383bdc64449a483168ec397230792c493fce5c28013e8 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts
