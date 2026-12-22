@@ -383,13 +383,16 @@ prices:
   # published max_output_tokens when that is less. Every alias a class or
   # the chat calls needs one, or factoryd rejects the version. A class's
   # limit is the most any caller asks (code repository): opencode's
-  # ANSWER_TOKENS 8192 + HEADROOM_TOKENS 16384 (cmd/factoryd/main.go, the
+  # ANSWER_TOKENS + HEADROOM_TOKENS (cmd/factoryd/main.go, the
   # agent's limit.output in internal/factoryd/opencode.go); the gates,
   # the project agent and the compaction ask less and are held at less.
   # The vision alias asks the project agent's operatorTokens
-  # (OperatorModel.Vision, internal/factoryd/operator.go).
+  # (OperatorModel.Vision, internal/factoryd/operator.go). big holds the
+  # loop's whole ask, worker.LoopBudget, 8192 + 57344: its reasoning on a
+  # planner step that drafts a whole spec runs past 24k tokens before its
+  # first word. small thinks not at all, and premium is paid per token.
   max_output_tokens:
-    big: 24576
+    big: 65536
     small: 24576
     premium: 24576
     vision: 4096
