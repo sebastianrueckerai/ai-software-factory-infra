@@ -6,6 +6,8 @@
     "value": "{{$value}}"
   },
   "condition": {
+    "absentFor": 0,
+    "alertOnAbsent": false,
     "compositeQuery": {
       "panelType": "graph",
       "queries": [
@@ -14,6 +16,7 @@
             "aggregations": [
               {
                 "metricName": "system.filesystem.utilization",
+                "reduceTo": "",
                 "spaceAggregation": "max",
                 "temporality": "",
                 "timeAggregation": "latest"
@@ -23,6 +26,7 @@
             "filter": {
               "expression": "mountpoint = '/var/mnt/local-path-provisioner'"
             },
+            "functions": null,
             "groupBy": [
               {
                 "fieldContext": "resource",
@@ -33,6 +37,9 @@
             ],
             "legend": "",
             "name": "A",
+            "order": null,
+            "secondaryAggregations": null,
+            "selectFields": null,
             "signal": "metrics",
             "source": "",
             "stepInterval": 60
@@ -43,14 +50,17 @@
           "spec": {
             "disabled": false,
             "expression": "A * 100",
+            "functions": null,
             "legend": "",
-            "name": "F1"
+            "name": "F1",
+            "order": null
           },
           "type": "builder_formula"
         }
       ],
       "queryType": "builder"
     },
+    "seasonality": "",
     "selectedQueryName": "F1",
     "thresholds": {
       "kind": "basic",
@@ -83,6 +93,8 @@
     "severity": "critical"
   },
   "notificationSettings": {
+    "groupBy": null,
+    "newGroupEvalDelay": "0s",
     "usePolicy": false
   },
   "ruleType": "threshold_rule",

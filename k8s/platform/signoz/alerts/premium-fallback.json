@@ -2,6 +2,8 @@
   "alert": "Premium served by another model",
   "alertType": "LOGS_BASED_ALERT",
   "condition": {
+    "absentFor": 0,
+    "alertOnAbsent": false,
     "compositeQuery": {
       "panelType": "graph",
       "queries": [
@@ -16,9 +18,13 @@
             "filter": {
               "expression": "(attribute.audit.model_alias = 'premium' AND attribute.audit.deployment EXISTS AND attribute.audit.deployment NOT LIKE 'openai/%') OR attribute.audit.reason LIKE '%premium_month_eur%served on big%'"
             },
+            "functions": null,
             "groupBy": [],
             "legend": "",
             "name": "A",
+            "order": null,
+            "secondaryAggregations": null,
+            "selectFields": null,
             "signal": "logs",
             "source": "",
             "stepInterval": 60
@@ -28,6 +34,7 @@
       ],
       "queryType": "builder"
     },
+    "seasonality": "",
     "selectedQueryName": "A",
     "thresholds": {
       "kind": "basic",
@@ -61,6 +68,8 @@
     "severity": "warning"
   },
   "notificationSettings": {
+    "groupBy": null,
+    "newGroupEvalDelay": "0s",
     "usePolicy": false
   },
   "ruleType": "threshold_rule",

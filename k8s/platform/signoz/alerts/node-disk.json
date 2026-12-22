@@ -6,6 +6,8 @@
     "value": "{{$value}}"
   },
   "condition": {
+    "absentFor": 0,
+    "alertOnAbsent": false,
     "compositeQuery": {
       "panelType": "graph",
       "queries": [
@@ -14,12 +16,14 @@
             "aggregations": [
               {
                 "metricName": "k8s.node.filesystem.available",
+                "reduceTo": "",
                 "spaceAggregation": "min",
                 "temporality": "",
                 "timeAggregation": "latest"
               }
             ],
             "disabled": false,
+            "functions": null,
             "groupBy": [
               {
                 "fieldContext": "resource",
@@ -30,6 +34,9 @@
             ],
             "legend": "",
             "name": "A",
+            "order": null,
+            "secondaryAggregations": null,
+            "selectFields": null,
             "signal": "metrics",
             "source": "",
             "stepInterval": 60
@@ -41,12 +48,14 @@
             "aggregations": [
               {
                 "metricName": "k8s.node.filesystem.capacity",
+                "reduceTo": "",
                 "spaceAggregation": "max",
                 "temporality": "",
                 "timeAggregation": "latest"
               }
             ],
             "disabled": false,
+            "functions": null,
             "groupBy": [
               {
                 "fieldContext": "resource",
@@ -57,6 +66,9 @@
             ],
             "legend": "",
             "name": "B",
+            "order": null,
+            "secondaryAggregations": null,
+            "selectFields": null,
             "signal": "metrics",
             "source": "",
             "stepInterval": 60
@@ -67,14 +79,17 @@
           "spec": {
             "disabled": false,
             "expression": "(B - A) * 100 / B",
+            "functions": null,
             "legend": "",
-            "name": "F1"
+            "name": "F1",
+            "order": null
           },
           "type": "builder_formula"
         }
       ],
       "queryType": "builder"
     },
+    "seasonality": "",
     "selectedQueryName": "F1",
     "thresholds": {
       "kind": "basic",
@@ -107,6 +122,8 @@
     "severity": "critical"
   },
   "notificationSettings": {
+    "groupBy": null,
+    "newGroupEvalDelay": "0s",
     "usePolicy": false
   },
   "ruleType": "threshold_rule",

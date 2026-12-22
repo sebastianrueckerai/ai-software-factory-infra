@@ -704,7 +704,7 @@ leaves every pinned image running.
 
 ## Telemetry
 
-SigNoz (`k8s/platform/signoz/`, chart 0.143.0) is the one telemetry
+SigNoz (`k8s/platform/signoz/`, chart 0.151.0) is the one telemetry
 store. Two collectors of the `k8s-infra` chart (0.17.1, HelmRelease in
 `k8s/platform/k8s-infra/`) feed its collector
 `signoz-otel-collector.platform` on OTLP HTTP port 4319, theirs alone, from namespace
@@ -807,7 +807,7 @@ the alert noise, any other close by a writer real.
 
 A project's alert rules are project code: a ConfigMap in its
 deploy directory labelled `factory/signoz-rules: "true"`, one rule per
-key in SigNoz v0.143.0's `v2alpha1` shape. The job lists these
+key in SigNoz v0.153.0's `v2alpha1` shape. The job lists these
 ConfigMaps in the namespaces labelled `factory/project` (ClusterRole
 `signoz-objects`: get and list namespaces, list ConfigMaps; ClusterRole
 `signoz-objects-gate`, bound in the gate's namespace alone, reads and
@@ -900,6 +900,17 @@ then `apk add sqlite && sqlite3 /proc/1/root/var/lib/signoz/signoz.db
   next whole number of exports above, 60, so a healthy poller (age at
   most about 15) never reaches it and a dead one passes it within two
   exports.
+- Alert rule `Factory telemetry stopped`, a platform rule like the three
+  above, on absent data: no point of `factory.chain.poll_age`, which
+  factoryd exports every 30 seconds, in the 2-minute window for 2 minutes
+  past the last evaluation that held one. SigNoz then fires it as
+  `[No data] Factory telemetry stopped`, within about 5 minutes of the
+  last point, and at its first evaluation without data after SigNoz
+  itself restarted. A collector that takes no data, a pipeline that
+  stops or a factoryd that exports nothing silences every other rule,
+  which reads the same telemetry; this one fires, so the follow routine
+  does not judge such a move settled within its 10 minutes of settling.
+  Its threshold, below 0 seconds, never holds while data arrives.
 - Retention: 7 days hot on ClickHouse's local-path volume, then moved to
   volume `s3` (disk `s3`, bucket `signoz-cold` on
   `fsn1.your-objectstorage.com`, prefix `data/`), deleted after 30 days
