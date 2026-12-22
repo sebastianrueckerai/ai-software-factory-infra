@@ -87,6 +87,17 @@ chat:
   model: premium
   mcp_model: big
   wake_model: big
+  # A thread compacts before a turn projected past 40000 tokens, not at 80
+  # percent of the model's window (about 102 k). The project agent's
+  # ledger of 2026-12-22 (280 operator calls, 61 of them past the cache,
+  # so a turn is about one miss and 3.6 cached calls): a cached call costs
+  # 0.0085 EUR at 10-20 k tokens, 0.0109 at 30-40 k, 0.0297 at 100-110 k;
+  # a miss 0.031, 0.052, 0.143. A turn then costs about 0.062, 0.091 and
+  # 0.250 EUR. One compaction cost 0.0135 EUR (6 small calls) and left
+  # the thread at 14-19 k, so at 40 k it saves about 0.03 EUR a turn and
+  # pays back in its first turn, while a thread growing about 8 k tokens
+  # a turn keeps three turns between two summaries.
+  compact_at: 40000
   tools:
     web_search: {max_requests: 500, max_eur: 5}
     web_scrape: {max_requests: 500, max_eur: 5}
