@@ -85,7 +85,10 @@ box() {
   set --
   for p in $ports; do set -- "$@" -p "127.0.0.1:$((p + OFFSET)):$p"; done
   say "container $box"
+  # two resolvers of two providers: the host's own list may hold one, and
+  # when that one goes quiet the whole base resolves no name
   docker run -d --name "$box" --cap-add NET_ADMIN --device /dev/kvm --device /dev/net/tun \
+    --dns 1.1.1.1 --dns 9.9.9.9 \
     --sysctl net.ipv4.ip_forward=1 -e NODES="$NODES" -e CPUS="$CPUS" -e BUILD_VM="$VM" -e BUILD_IMAGE="$image" \
     -v "$STATE:/w" "$@" --stop-timeout 300 "$RUN" factory-local-nodes:1 >/dev/null
 }

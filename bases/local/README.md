@@ -18,7 +18,9 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
-  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10. On
+  10.0.1.10-12 by DHCP and answers the three names with 10.0.1.10. Every
+  other name goes to the container's two resolvers, 1.1.1.1 and 9.9.9.9,
+  which `base` sets at its start: the host's own list is not used. On
   `local` and `trial` it also runs the build machines (below).
 - `talos-config.sh` writes the machine configs from `talos/patches.yaml`
   and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
