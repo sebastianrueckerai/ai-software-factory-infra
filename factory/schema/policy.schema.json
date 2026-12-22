@@ -108,7 +108,7 @@
         },
         "checkin_calls": {
           "type": "integer",
-          "description": "CheckinCalls is how many model calls one check-in conversation gets; its last call carries no tools and asks for the answer. Absent: DefaultCheckinCalls."
+          "description": "CheckinCalls is how many model calls one check-in conversation gets; its last call carries the same tools and forces the answer tool. Absent: DefaultCheckinCalls."
         },
         "checkin_time": {
           "type": "string",
@@ -350,6 +350,8 @@
                 "file_cards",
                 "file_replan",
                 "file_revert",
+                "put_spec",
+                "put_criterion",
                 "put_card",
                 "plan_list",
                 "plan_read",
