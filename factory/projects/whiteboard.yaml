@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../schema/project.schema.json
 # Filed from the console by controller on 2026-12-21.
 repository: whiteboard/whiteboard
-merge_rule: human
-autonomy: assisted
+merge_rule: auto
+autonomy: autonomous
 objects: factory
 agents: coder
 process: spec
