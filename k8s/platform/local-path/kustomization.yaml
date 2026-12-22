@@ -9,7 +9,7 @@ resources:
 # runs on, so it cannot start from the store.
 images:
   # pin docker.io/rancher/local-path-provisioner
-  - {name: docker.io/rancher/local-path-provisioner, newTag: "v0.0.37@sha256:c3f2c60ee2490eb83ac00101d7e239fd8c20a5b8b4038e2dfc36a7e66fe99c08"}
+  - {name: docker.io/rancher/local-path-provisioner, newTag: "v0.0.38@sha256:0f06f43fe58c1aa24fc9d62efd8f6fffe62afa6204f026e5882313991bcb4af7"}
 patches:
   # The upstream Deployment sets no resources, so the provisioner ran
   # BestEffort, the class Talos's OOM controller kills first under node memory
