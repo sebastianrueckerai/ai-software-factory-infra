@@ -8,7 +8,9 @@ tracks:
   direct: {class: coder}
   plan:
     class: planner
-    plan: {max_cards: 12, min_cards: 1, foundation: true, integration: true}
+    # the bounds count per stage: the cards one stage files and the
+    # criteria it adds or replaces; a plan has no bound on its stages
+    plan: {max_cards: 20, min_cards: 1, max_criteria: 20, foundation: true, integration: true}
 dependencies: {wait_until: done, on_failed: human}
 stages:
   - {name: screening, on_findings: human, enabled: true, when: outsider}

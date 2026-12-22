@@ -322,6 +322,9 @@ classes:
       put_card: {}
       write_brief: {}
       edit_brief: {}
+      # the spec's stages, one a call: a block of work with its own cards
+      # and gate
+      put_stage: {}
       plan_list: {}
       plan_read: {}
       plan_drop: {}
