@@ -192,7 +192,8 @@ supervisor:
 
 # Capability classes a task can hold (tasks.required_capabilities; intake
 # gives agent tasks "coder"). models: the aliases the agent may call through
-# the gateway. tools: the gateway's MCP tools the class may call, nothing
+# the gateway; a session of a class that lists small compacts its context
+# on small. tools: the gateway's MCP tools the class may call, nothing
 # else. A paid tool carries max_requests and max_eur per task
 # (every admitted call counts; a call is held at its worst case below until
 # its real cost is booked); a free tool is listed as {}: escalate
@@ -308,16 +309,18 @@ classes:
       web_search: {max_requests: 30, max_eur: 0.20}
       # the plan's channel (roadmap 184, Stage 18 item 3.1): free. The
       # revert files its cards in one call. Every other step stores the
-      # spec's fields, one criterion or one card a call in a draft
-      # factoryd keeps (put_spec, put_criterion, put_card, plan_read,
-      # plan_drop, plan_list), and the step's file tool hands the draft
-      # in.
+      # spec's fields, one criterion, one card's row or one card's brief
+      # a call in a draft factoryd keeps (put_spec, put_criterion,
+      # put_card, write_brief and edit_brief, plan_read, plan_drop,
+      # plan_list), and the step's file tool hands the draft in.
       file_spec: {}
       file_criteria: {}
       file_cards: {}
       put_spec: {}
       put_criterion: {}
       put_card: {}
+      write_brief: {}
+      edit_brief: {}
       plan_list: {}
       plan_read: {}
       plan_drop: {}
