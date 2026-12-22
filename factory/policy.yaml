@@ -91,14 +91,30 @@ chat:
     web_search: {max_requests: 500, max_eur: 5}
     web_scrape: {max_requests: 500, max_eur: 5}
 
+# The escalation pool: what the factory and the check-in may extend and
+# grant a project's cards in a UTC month, and the most one card may draw;
+# the parts left out take the code's figures (30 sessions and 60 EUR, 2
+# sessions and 4 EUR). The agent time is four times the code's 30h and 1h,
+# as a session's worth of an 8h card, a quarter of it, is four times a 2h
+# card's: the card draw stays two sessions' worth, the pool sixty.
+escalation:
+  pool: {agent_time: 120h}
+  card_draw: {agent_time: 4h}
+
 # Limits on every task's work; a task keeps all of
 # them from the version its workflow started under, in every session and
 # supervisor or review call too. sessions: agent
 # sessions before the task goes to a human with every finding (the round
 # cap; a human's answer buys one more). agent_time: the agent's working
 # time across its sessions (waiting on checks or a reviewer does not
-# count). check_in: how long a session runs before it must check in with
-# the supervisor; 0 for no check-in. A class below, or a process or
+# count); 8h (Sebastian, 2026-12-22) puts the hard cut far out, so time
+# stops no healthy session: the check-in watches it, and the card's money
+# bounds it. check_in: how long a session runs before it must check in with
+# the supervisor, and again at each multiple; 0 for no check-in. That
+# scheduled check-in continues unless it names a failure no detector
+# measures and the lines of the session's record that show it; 45m gives
+# an 8h card up to 10 of them, paid from chat.monthly_eur, not the card's
+# budget. A class below, or a process or
 # project's own file, may set its own agent_time and check_in, most
 # specific wins field by field; the spend caps above stay the bound
 # regardless. supervisor_timeout: one supervisor or review
@@ -107,10 +123,9 @@ chat:
 # stronger_after: returns from the same stage that keep
 # the model; the next takes the stronger rung. steps: model turns per agent
 # session (opencode's agent steps); at the cap opencode asks the model to
-# summarise and stop. 1500 outlasts the agent time even at 5s a turn (125m
-# against the 2h cap above), so agent_time, not steps, is the bound at any
-# realistic pace; steps only cuts a turn faster than that, a fast endless
-# loop. absent, factoryd takes 200. nudge_after:
+# summarise and stop. 6000 outlasts the agent time even at 5s a turn (500m
+# against the 8h cap above), so steps only cut a turn faster than that, a
+# fast endless loop. absent, factoryd takes 200. nudge_after:
 # identical tool calls in a row (same tool, same input) that get the running
 # session a message to change approach, nudges times per repetition; the
 # next such run trips same_call to the supervisor (absent: 3 and 1).
@@ -121,14 +136,14 @@ chat:
 # absent: 48. The audit reads parts of 48 KiB whatever it says.
 limits:
   sessions: 3
-  agent_time: 2h
+  agent_time: 8h
   check_in: 45m
   supervisor_timeout: 10m
   # 3, the session cap: a stage's returning findings never climb the tier;
   # retry_stronger climbs it, from the cheap cap or the stuck rule (Stage
   # 17 plan 4.1)
   stronger_after: 3
-  steps: 1500
+  steps: 6000
   nudge_after: 3
   nudges: 1
   same_call: 4
@@ -274,8 +289,9 @@ classes:
     # cards (step proof-judgment); a bad answer climbs to premium
     review_model: big
     vision_model: vision
-    # no check-in; each planner session's time is tracks.plan.session_time
-    time: {agent_time: 30m, check_in: 0s}
+    # each planner session's time is tracks.plan.session_time, and its
+    # check-in limits.check_in from the session's start
+    time: {agent_time: 4h}
     tools:
       web_scrape: {max_requests: 30, max_eur: 0.20}
       web_search: {max_requests: 30, max_eur: 0.20}
@@ -305,7 +321,10 @@ classes:
     models: [small, big]
     session_model: big
     supervisor_model: big
-    time: {agent_time: 190m, check_in: 0s}
+    # the check-in of its trips and of limits.check_in; its stops end the
+    # session on the last filing that stands
+    checkin_model: big
+    time: {agent_time: 190m}
     tools:
       # the proofs' channel: free, one filing holds every test
       file_proofs: {}
@@ -317,12 +336,13 @@ classes:
 # check-in once whether the card goes on or is replanned. 600 lines (card
 # #2621's real fix was 325). plan.session_time: the agent time of each
 # planner session, the repo map, the spec, the criteria and the cards
-# each; #2621's planner sessions ran about 14 minutes each. It holds the
-# reading and one whole step: big's 65536 output tokens at its slowest 48
-# a second take 23 minutes, and whiteboard#2's cards step was cut at 20.
+# each; #2621's planner sessions ran about 14 minutes each, and one step
+# of big's 65536 output tokens at its slowest 48 a second takes 23
+# minutes. 4h (Sebastian, 2026-12-22) puts the hard cut far out: the
+# check-in watches the session, and the plan card's budget bounds it.
 tracks:
   direct: {line_bound: 600}
-  plan: {session_time: 30m}
+  plan: {session_time: 4h}
 
 # The label model (alias label: Jev, TypeSafe AI's, which the gateway
 # calls itself, outside LiteLLM) for the steps whose answer is a label
