@@ -321,8 +321,10 @@ classes:
   # test per criterion of a plan and files them with file_proofs before the
   # builder writes code. agent_time is its whole session, its filings'
   # runs at main among it: each filing runs every test there, three
-  # filings at most, while the calls wait on the run. It has no escalate:
-  # its words reach no human, and its dead ends show as flags.
+  # filings at most, while the calls wait on the run. A run that ends with
+  # the plan's proofs owed stops on a case of its own; escalate stops it on
+  # one with its question, for a criterion or hold-out it cannot prove as
+  # written.
   prover:
     session: report
     provider: zai
@@ -336,6 +338,7 @@ classes:
     tools:
       # the proofs' channel: free, one filing holds every test
       file_proofs: {}
+      escalate: {}
       manual: {}
 
 # The values a card's track gives it beside its budget. direct.line_bound:
