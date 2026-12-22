@@ -38,7 +38,7 @@ spec:
         # would fail the collector.
         - name: garbage-collect
           # pin docker.io/library/registry
-          image: git.aisoftwarefactory.world/upstream/docker.io/library/registry:3@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fbb786e1f324baa12d84b8
+          image: git.aisoftwarefactory.world/upstream/docker.io/library/registry:3@sha256:0048f150f897f13caeb4874e7a9c581792c6a7a101f60b024ddec7d81835cf89
           command: [/bin/sh, -c]
           args:
             - >-
@@ -56,7 +56,7 @@ spec:
       containers:
         - name: registry
           # pin docker.io/library/registry
-          image: git.aisoftwarefactory.world/upstream/docker.io/library/registry:3@sha256:52b489ad8e6f40d1a676702e3ce398ec796ce38f08fbb786e1f324baa12d84b8
+          image: git.aisoftwarefactory.world/upstream/docker.io/library/registry:3@sha256:0048f150f897f13caeb4874e7a9c581792c6a7a101f60b024ddec7d81835cf89
           env:
             - {name: REGISTRY_LOG_LEVEL, value: info}
             - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "false"}
