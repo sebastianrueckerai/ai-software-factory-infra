@@ -279,11 +279,18 @@ classes:
     tools:
       web_scrape: {max_requests: 30, max_eur: 0.20}
       web_search: {max_requests: 30, max_eur: 0.20}
-      # the plan's channel (roadmap 184, Stage 18 item 3.1): free, one
-      # filing holds the whole plan json
+      # the plan's channel (roadmap 184, Stage 18 item 3.1): free. The
+      # spec, the criteria, the replan and the revert each file their
+      # part in one call. The cards step stores one card a call in a
+      # draft factoryd keeps (put_card, plan_read, plan_drop, plan_list),
+      # and file_cards hands the stored cards in.
       file_spec: {}
       file_criteria: {}
       file_cards: {}
+      put_card: {}
+      plan_list: {}
+      plan_read: {}
+      plan_drop: {}
       file_replan: {}
       file_revert: {}
       escalate: {}
