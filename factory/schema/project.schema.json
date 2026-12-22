@@ -618,10 +618,9 @@
           "description": "ParallelTurns bounds the project's chat turns that call the model at once, across its threads and humans, which guards the chat task's month budget (roadmap 239). Absent: DefaultParallelTurns.",
           "minimum": 1
         },
-        "window": {
+        "compact_at": {
           "type": "integer",
-          "description": "Window is the context window in tokens of the alias the project agent calls: a thread compacts before a turn projected past 80 percent of it (roadmap 239). The provider's own refusal of a prompt past its window is the bound that always holds. Absent: the window the gateway serves for the alias.",
-          "minimum": 1000
+          "description": "CompactAt is the context in tokens past which a thread compacts before its turn. Absent: 80 percent of the window the gateway serves for the alias the project agent calls. The provider's own refusal of a prompt past its window is the bound that always holds."
         },
         "tools": {
           "type": "object",
