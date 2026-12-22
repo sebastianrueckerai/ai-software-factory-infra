@@ -497,10 +497,11 @@ list by its reference without tag and digest, and the program that follows
 the list rewrites the marked line (tag and digest, the digest alone, or a
 chart's version, by the shape of the value). Where one name has several
 lines the marker carries the whole tag with `*` for a run of digits, for
-example `# pin docker.io/library/golang:1.25-bookworm`. `# pin chart <name>`
+example `# pin docker.io/library/golang:*.*.*`. `# pin chart <name>`
 marks a chart's `version` of the store's Helm repository, `# pin image-of
 <archive>` the image the store made of a file, and `# pin file <package>`
-a version, URL or sha256 of `upstream-files.txt` in an `images.yaml`. A
+a version, URL or sha256 of `upstream-files.txt` in an `images.yaml`; in
+go.mod the marker reads `// pin file golang`, above the toolchain line. A
 vendored manifest (the CNPG operator, the Barman plugin, local-path) is the
 maker's file unedited under a name without a version, listed under
 `# pin copy <package>`; its images are kustomize `images:` entries and every

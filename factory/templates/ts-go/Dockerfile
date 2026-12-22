@@ -9,8 +9,8 @@ RUN npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
-# pin docker.io/library/golang:1.25-bookworm
-FROM ${UPSTREAM}docker.io/library/golang:1.25-bookworm@sha256:c268a04d59aea0b180ed9946a658cfab9e7b3391dc90eed6e4969ccff98c851f AS build
+# pin docker.io/library/golang:*.*.*
+FROM ${UPSTREAM}docker.io/library/golang:1.26.12@sha256:18ca4da30c300da23df0aa5a8e4c2bd2d1bffdebdd157069347b9460a121273a AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
