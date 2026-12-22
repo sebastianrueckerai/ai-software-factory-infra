@@ -226,6 +226,17 @@ spec:
         # (scripts/budget-backstop-check, run by config-check).
         max_budget: 1875
         budget_duration: 1mo
+    # A roll or a restart lets the calls in flight finish. On SIGTERM
+    # uvicorn waits GRACEFUL_SHUTDOWN_TIMEOUT for open connections, then
+    # cancels them: LiteLLM's default of 30 s cut a planner session's
+    # stream in the chart bump of 2026-12-22. The longest call the factory
+    # allows is big's 65536 output tokens at its slowest 48 a second plus
+    # 19 s for its start, 1384 s; the wait is 1440 s, and the pod's grace
+    # a minute more for LiteLLM's teardown (its spend flush). A pod with
+    # no call in flight still stops at once.
+    envVars:
+      GRACEFUL_SHUTDOWN_TIMEOUT: "1440"
+    terminationGracePeriodSeconds: 1500
     environmentSecrets:
       - litellm-qwen
       - litellm-zai
