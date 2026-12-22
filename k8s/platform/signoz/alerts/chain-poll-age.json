@@ -6,6 +6,8 @@
     "value": "{{$value}}"
   },
   "condition": {
+    "absentFor": 0,
+    "alertOnAbsent": false,
     "compositeQuery": {
       "panelType": "graph",
       "queries": [
@@ -14,6 +16,7 @@
             "aggregations": [
               {
                 "metricName": "factory.chain.poll_age",
+                "reduceTo": "",
                 "spaceAggregation": "max",
                 "temporality": "",
                 "timeAggregation": "latest"
@@ -23,6 +26,7 @@
             "filter": {
               "expression": ""
             },
+            "functions": null,
             "groupBy": [
               {
                 "fieldContext": "attribute",
@@ -33,6 +37,9 @@
             ],
             "legend": "",
             "name": "A",
+            "order": null,
+            "secondaryAggregations": null,
+            "selectFields": null,
             "signal": "metrics",
             "source": "",
             "stepInterval": 60
@@ -42,6 +49,7 @@
       ],
       "queryType": "builder"
     },
+    "seasonality": "",
     "selectedQueryName": "A",
     "thresholds": {
       "kind": "basic",
@@ -74,6 +82,8 @@
     "severity": "critical"
   },
   "notificationSettings": {
+    "groupBy": null,
+    "newGroupEvalDelay": "0s",
     "usePolicy": false
   },
   "ruleType": "threshold_rule",

@@ -704,7 +704,7 @@ leaves every pinned image running.
 
 ## Telemetry
 
-SigNoz (`k8s/platform/signoz/`, chart 0.143.0) is the one telemetry
+SigNoz (`k8s/platform/signoz/`, chart 0.151.0) is the one telemetry
 store. Two collectors of the `k8s-infra` chart (0.17.1, HelmRelease in
 `k8s/platform/k8s-infra/`) feed its collector
 `signoz-otel-collector.platform` on OTLP HTTP port 4319, theirs alone, from namespace
@@ -807,7 +807,7 @@ the alert noise, any other close by a writer real.
 
 A project's alert rules are project code: a ConfigMap in its
 deploy directory labelled `factory/signoz-rules: "true"`, one rule per
-key in SigNoz v0.143.0's `v2alpha1` shape. The job lists these
+key in SigNoz v0.153.0's `v2alpha1` shape. The job lists these
 ConfigMaps in the namespaces labelled `factory/project` (ClusterRole
 `signoz-objects`: get and list namespaces, list ConfigMaps; ClusterRole
 `signoz-objects-gate`, bound in the gate's namespace alone, reads and

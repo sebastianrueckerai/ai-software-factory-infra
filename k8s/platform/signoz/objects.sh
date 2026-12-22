@@ -9,7 +9,7 @@
 # the key the factory's gate reads SigNoz with (the service account
 # factory-gate, its key as gate-keys key signoz in the gate's namespace).
 # SigNoz keeps all of it on local-path volumes, which a rebuild loses. Each
-# platform file holds its object as SigNoz v0.143.0 returns it, so an
+# platform file holds its object as SigNoz v0.153.0 returns it, so an
 # untouched object compares equal and is left alone.
 set -euo pipefail
 rc=0
@@ -56,7 +56,7 @@ fi
 # role alone: the proxy adds the account's key to every request, from Secret
 # gate-keys key signoz in the gate's namespace. SigNoz shows a key once, at its
 # creation, so the Secret is the only copy: a key that is there and that
-# SigNoz accepts (GET /api/v1/rules answers 200) is left alone, and when the
+# SigNoz accepts (GET /api/v3/rules answers 200) is left alone, and when the
 # Secret holds none or one SigNoz refuses, the account's keys, none of them in
 # use, are deleted before one is made for the Secret (the seed writes the Secret,
 # scripts/seed-secrets.sh). The job's own files of a key go with the write. The
@@ -66,7 +66,8 @@ gate=factory-agents-gate-factory
 if ! kubectl get namespace $gate >/dev/null 2>&1; then
   say "gate key: skipped, the namespace $gate is not there yet"
 else
-  id=$(f "$base/api/v1/service_accounts" | jq -r '[.data[] | select(.name == "factory-gate" and .status != "deleted")][0].id // ""')
+  id=$(f -G "$base/api/v1/service_accounts" --data-urlencode "query=name = 'factory-gate' AND status = 'active'" |
+    jq -r '.data.serviceAccounts[0].id // ""')
   if [ -z "$id" ]; then
     id=$(jq -nc '{name: "factory-gate"}' | f -X POST "$base/api/v1/service_accounts" -d @- | jq -er .data.id)
     say "gate account factory-gate created ($id)"
@@ -87,7 +88,7 @@ else
     reason="the Secret holds none"
     if [ -n "$stored" ]; then
       printf 'SIGNOZ-API-KEY: %s\n' "$(printf %s "$stored" | base64 -d)" >/tmp/gate-hdr
-      code=$(curl -s -o /dev/null -w '%{http_code}' -H @/tmp/gate-hdr "$base/api/v1/rules" || true)
+      code=$(curl -s -o /dev/null -w '%{http_code}' -H @/tmp/gate-hdr "$base/api/v3/rules?limit=1" || true)
       rm -f /tmp/gate-hdr
       if [ "$code" = 200 ]; then reason=""; else reason="SigNoz refuses the Secret's key with $code"; fi
     fi
@@ -142,18 +143,27 @@ for file in /dashboards/*.json; do
   fi
 done
 
-f "$base/api/v1/rules" >/tmp/rules
+# The list (/api/v3/rules, pages of at most 200) holds a rule's id, name and
+# labels; its whole stored form is read one rule at a time (/api/v2/rules/ID).
+: >/tmp/rule-list
+off=0 total=1
+while [ "$off" -lt "$total" ]; do
+  f "$base/api/v3/rules?limit=200&offset=$off" >/tmp/rule-page
+  jq -c '.data.rules[]' /tmp/rule-page >>/tmp/rule-list
+  total=$(jq -e .data.total /tmp/rule-page)
+  off=$((off + 200))
+done
+jq -s . /tmp/rule-list >/tmp/rules
 for file in /alerts/*.json; do
   title=$(jq -r .alert "$file")
-  jq -c --arg t "$title" '[.data.rules[] | select(.alert == $t and (.labels.project // "") == "")][0] // empty' /tmp/rules >/tmp/rule
-  if [ ! -s /tmp/rule ]; then
-    id=$(f -X POST "$base/api/v1/rules" -d @"$file" | jq -er .data.id)
+  id=$(jq -r --arg t "$title" '[.[] | select(.alert == $t and (.labels.project // "") == "")][0].id // ""' /tmp/rules)
+  if [ -z "$id" ]; then
+    id=$(f -X POST "$base/api/v2/rules" -d @"$file" | jq -er .data.id)
     say "alert rule '$title' created ($id)"
-  elif [ "$(jq -S 'del(.id, .state, .createAt, .createBy, .updateAt, .updateBy)' /tmp/rule)" = "$(jq -S . "$file")" ]; then
+  elif [ "$(f "$base/api/v2/rules/$id" | jq -S '.data | del(.id, .state, .createdAt, .createdBy, .updatedAt, .updatedBy)')" = "$(jq -S . "$file")" ]; then
     say "alert rule '$title' no change"
   else
-    id=$(jq -r .id /tmp/rule)
-    f -X PUT "$base/api/v1/rules/$id" -d @"$file" >/dev/null
+    f -X PUT "$base/api/v2/rules/$id" -d @"$file" >/dev/null
     say "alert rule '$title' updated ($id)"
   fi
 done
@@ -225,23 +235,22 @@ while read -r entry; do
     continue
   fi
   echo "$key" >>/tmp/wanted
-  jq -c --arg t "$title" --arg ns "$ns" '[.data.rules[] | select(.alert == $t and .labels.namespace == $ns and .labels.project != null)][0] // empty' /tmp/rules >/tmp/rule
-  if [ ! -s /tmp/rule ]; then
-    id=$(f -X POST "$base/api/v1/rules" -d @/tmp/rule-new | jq -er .data.id)
+  id=$(jq -r --arg t "$title" --arg ns "$ns" '[.[] | select(.alert == $t and .labels.namespace == $ns and .labels.project != null)][0].id // ""' /tmp/rules)
+  if [ -z "$id" ]; then
+    id=$(f -X POST "$base/api/v2/rules" -d @/tmp/rule-new | jq -er .data.id)
     say "project rule '$title' in $ns created ($id)"
-  elif [ "$(jq -r '.annotations.factory_rule_sha256 // ""' /tmp/rule)" = "$sha" ]; then
+  elif [ "$(f "$base/api/v2/rules/$id" | jq -r '.data.annotations.factory_rule_sha256 // ""')" = "$sha" ]; then
     say "project rule '$title' in $ns no change"
   else
-    id=$(jq -r .id /tmp/rule)
-    f -X PUT "$base/api/v1/rules/$id" -d @/tmp/rule-new >/dev/null
+    f -X PUT "$base/api/v2/rules/$id" -d @/tmp/rule-new >/dev/null
     say "project rule '$title' in $ns updated ($id)"
   fi
 done </tmp/project-rules
-jq -r --slurpfile w /tmp/wanted --rawfile h /tmp/held '.data.rules[] | select(.labels.project != null)
+jq -r --slurpfile w /tmp/wanted --rawfile h /tmp/held '.[] | select(.labels.project != null)
     | {alert, ns: .labels.namespace} as $k | select(($w | index($k)) == null and ($h | split("\n") | index($k.ns)) == null)
     | [.id, $k.ns, .alert] | @tsv' /tmp/rules |
   while IFS="$(printf '\t')" read -r id ns title; do
-    f -X DELETE "$base/api/v1/rules/$id" >/dev/null
+    f -X DELETE "$base/api/v2/rules/$id" >/dev/null
     say "project rule '$title' in $ns deleted ($id): no ConfigMap holds it"
   done
 
