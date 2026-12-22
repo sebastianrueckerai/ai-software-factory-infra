@@ -192,8 +192,9 @@ supervisor:
 
 # Capability classes a task can hold (tasks.required_capabilities; intake
 # gives agent tasks "coder"). models: the aliases the agent may call through
-# the gateway; a session of a class that lists small compacts its context
-# on small. tools: the gateway's MCP tools the class may call, nothing
+# the gateway; a session whose step names a compaction class (the
+# planner's steps and the prover: small) compacts its context on it when
+# its class lists it. tools: the gateway's MCP tools the class may call, nothing
 # else. A paid tool carries max_requests and max_eur per task
 # (every admitted call counts; a call is held at its worst case below until
 # its real cost is booked); a free tool is listed as {}: escalate
