@@ -7,7 +7,7 @@ spec:
   # repository's upstream-images.txt, roadmap 203)
   url: oci://git.aisoftwarefactory.world/upstream/quay.io/jetstack/charts/cert-manager
   # pin quay.io/jetstack/charts/cert-manager
-  ref: {digest: "sha256:634dce9c13b56677a2c05e2ab76c312d0be2664022d5dd05815da67e1fd5f610"}
+  ref: {digest: "sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240"}
   secretRef: {name: forgejo-registry}
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
@@ -34,11 +34,11 @@ spec:
     # certificate) before the store serves (the code repository's
     # upstream-images.txt marks these bootstrap).
     # pin quay.io/jetstack/cert-manager-controller
-    image: {digest: "sha256:57bb397c639e0e94184ba67848e5dad04284f24645e521e764a0ee5f5002f286"}
+    image: {digest: "sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5"}
     # pin quay.io/jetstack/cert-manager-acmesolver
-    acmesolver: {image: {digest: "sha256:dc5c5b8456d1a50af47a240987e85afce352b5c1155a8a4698b7c91eac19f407"}}
+    acmesolver: {image: {digest: "sha256:5d9c98380d108c34fba252ce675857a9b63e00271ecb64ecfa7f58626723dac0"}}
     # pin quay.io/jetstack/cert-manager-startupapicheck
-    startupapicheck: {image: {digest: "sha256:ed347b0ab607058f139b83f41567109456b9776330b63da8086a120afb7f1729"}}
+    startupapicheck: {image: {digest: "sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2"}}
     global: {priorityClassName: factory-platform}
     crds: {enabled: true}
     resources:
@@ -46,13 +46,13 @@ spec:
       limits: {memory: 128Mi}
     cainjector:
       # pin quay.io/jetstack/cert-manager-cainjector
-      image: {digest: "sha256:aa2bc58725d92a643f5069dde58abc93b65566ded8951348873ac9ee7efef66c"}
+      image: {digest: "sha256:165691f631d61931a27e4fbbb82bbed8205431d0446b3c14d170081aeff75f0a"}
       resources:
         requests: {memory: 64Mi}
         limits: {memory: 128Mi}
     webhook:
       # pin quay.io/jetstack/cert-manager-webhook
-      image: {digest: "sha256:b929259301ee75270ab4651d5e6bd4ba7b6624b1ce48ba767d064295a9312101"}
+      image: {digest: "sha256:fc2845cc042ab57c8b98c5ff62462d50dcd5d8d3302f9e6875cd05042ce1020b"}
       resources:
         requests: {memory: 32Mi}
         limits: {memory: 128Mi}
