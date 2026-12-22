@@ -12,8 +12,8 @@ environments:
   - {namespace: whiteboard-staging, path: deploy/staging}
 images:
   default:
-    digest: sha256:e13ef02d6e64a3454901ff8aa3f246a6fabcf642099f0fa255caa64e902e3624
-    key: k-2d9e57bab489e85743d141e7
+    digest: sha256:363f44f5b3822bcd27998e898155201a28215977d02b3df8b58671ded2ca3ac2
+    key: k-c52cd4d476ce11d06bce846e
     tools:
       - go
       - node
