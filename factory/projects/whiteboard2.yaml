@@ -10,3 +10,12 @@ template: ts-go
 namespaces: [whiteboard2-staging]
 environments:
   - {namespace: whiteboard2-staging, path: deploy/staging}
+images:
+  default:
+    digest: sha256:806e7045e820cc405d36930140e0a68fb5ab83c75a061b2d65f240315d182b70
+    key: k-45174ba9a5497ed06a5454fe
+    tools:
+      - go
+      - node
+    egress:
+      - registry.npmjs.org
