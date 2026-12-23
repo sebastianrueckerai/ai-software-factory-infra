@@ -112,7 +112,7 @@
         },
         "checkin_time": {
           "type": "string",
-          "description": "CheckinTime is how long one check-in conversation may run before its ask goes to a human; 0 means CheckinCallTime for each of its calls (CheckinTimeCap).",
+          "description": "CheckinTime is how long one check-in conversation may run before it fails; 0 means CheckinCallTime for each of its calls (CheckinTimeCap).",
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
         },
         "checkin_tail_kib": {
