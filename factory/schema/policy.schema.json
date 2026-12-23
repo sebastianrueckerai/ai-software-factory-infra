@@ -375,7 +375,8 @@
                 "digest",
                 "task_costs",
                 "code_stats",
-                "ci_log"
+                "ci_log",
+                "store_images"
               ]
             }
           },
