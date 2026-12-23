@@ -30,9 +30,9 @@ bash check measure
 CHECK_REPORT=<file> bash check test <suite> [<name>]
   Runs one suite, or the one named test in it, and writes a JUnit report to
   <file>. A suite is web or a path under it, such as
-  web/src/proofs/size_bound.test.ts, which vitest runs, or a Go package
-  pattern such as ./proofs/size_bound. A vitest test is named by a test at
-  the top level of its file.
+  web/src/board.test.ts, which vitest runs, or a Go package pattern such
+  as ./internal/board. A vitest test is named by a test at the top level
+  of its file.
 
 Extend check with what the app needs checked.
 EOF
