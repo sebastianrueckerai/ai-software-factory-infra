@@ -369,8 +369,9 @@ classes:
       manual: {}
 
 # The values a card's track gives it beside its budget. direct.line_bound:
-# the changed lines, added plus deleted, tests included, a direct card
-# plans at most, plus its opened proofs' lines; the track step and the
+# the changed lines, added plus deleted, tests included, lock files left
+# out (go.sum, package-lock.json and the others the risk rules list), a
+# direct card plans at most, plus its opened proofs' lines; the track step and the
 # planner size cards by it, no session check measures it, and the merge
 # gate records each card's final diff against it. 600 lines, tests
 # included (card #2621's real fix was 325; whiteboard's store card was
@@ -529,8 +530,8 @@ risk:
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
-  # a pull request over this many changed lines is class large
-  # (requires_approval) unless a path rule puts it in a stricter class; a
+  # a pull request over this many changed lines, lock files left out, is
+  # class large (requires_approval) unless a path rule puts it in a stricter class; a
   # human splits it or accepts it. Stage 17's exit test ran with 400;
   # Stage 19's two live checks run with 400 too, restored to
   # 1000 after each window
