@@ -178,6 +178,12 @@ limits:
   checkin_time: 10m
   checkin_tail_kib: 24
   checkin_handover_chars: 2000
+  # case_turn_time, how long the project agent's turn on a case at rung 2
+  # runs before its last call, which may only answer the case or hand it
+  # up: the answered plan questions of 2026-12-23 took 15 s to 10 minutes,
+  # the 10 minutes with inspect and web reads its decision never used, and
+  # a turn past 10 minutes reached no answer at all; below waits.rung_answer
+  case_turn_time: 10m
 
 # the progress detectors' windows in seconds; absent keys take the code
 # defaults. no_write at 900: a session on this codebase
