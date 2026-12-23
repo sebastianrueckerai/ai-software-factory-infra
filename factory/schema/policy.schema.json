@@ -123,10 +123,6 @@
           "type": "integer",
           "description": "CheckinHandoverChars is the cap of a note that starts a session, a rung's or a human's, matching the session's last-message cut. Absent: DefaultCheckinHandoverChars."
         },
-        "checkin_sessions": {
-          "type": "integer",
-          "description": "CheckinSessions is how many fresh sessions one confirmed finding gets before the human is asked for it. Absent: DefaultCheckinSessions."
-        },
         "warn_at": {
           "type": "integer",
           "description": "WarnAt is the percent of a card's budget, or of a session's agent time, spent when factoryd tells the running agent to wrap up and push, 1 to 99. Absent: DefaultWarnAt.",
@@ -362,6 +358,7 @@
                 "file_proofs",
                 "file_screening",
                 "file_repro",
+                "answer_finding",
                 "delegate",
                 "cloud_prices",
                 "commission_server",
