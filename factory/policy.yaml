@@ -262,6 +262,10 @@ classes:
       # the session's reproduction for the reproduction gate: the command of
       # a card an alert filed, or the fault fixed without one; free
       file_repro: {}
+      # the session's answer to one review finding of its card by its id:
+      # fixed, or refuted with evidence code reads; the next review judges
+      # it; free
+      answer_finding: {}
       cloud_prices: {}
       commission_server: {}
       list_resources: {}
