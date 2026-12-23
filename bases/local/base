@@ -29,7 +29,7 @@ cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
 case $name in
-  local) SIZES="12288 13312 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
+  local) SIZES="12288 21504 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
   trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN=--memory=17g ;;
   trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g ;;
   *)
