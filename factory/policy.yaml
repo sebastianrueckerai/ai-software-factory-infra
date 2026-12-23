@@ -339,12 +339,13 @@ classes:
       code_stats: {}
   # the prover (blind proofs): a report session on main that writes one
   # test per criterion of a plan and files them with file_proofs before the
-  # builder writes code. agent_time is its whole session, its filings'
-  # runs at main among it: each filing runs every test there, three
-  # filings at most, while the calls wait on the run. A run that ends with
-  # the plan's proofs owed stops on a case of its own; escalate stops it on
-  # one with its question, for a criterion or hold-out it cannot prove as
-  # written.
+  # builder writes code. file_proofs checks the filing's shape, stores it
+  # and ends the session; the factory then runs each test at main in a
+  # runner pod and starts the prover again, with the findings only, if a
+  # run does not fit: three judged runs at most for a plan revision. A run
+  # that ends with the plan's proofs owed stops on a case of its own;
+  # escalate stops it on one with its question, for a criterion or
+  # hold-out it cannot prove as written.
   prover:
     session: report
     provider: zai
