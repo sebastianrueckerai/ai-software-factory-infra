@@ -458,7 +458,11 @@ prices:
   # (OperatorModel.Vision, internal/factoryd/operator.go). big holds the
   # loop's whole ask, worker.LoopBudget, 8192 + 57344: its reasoning on a
   # planner step that drafts a whole spec runs past 24k tokens before its
-  # first word. small thinks not at all, and premium is paid per token.
+  # first word. small thinks too, and its thinking counts against its
+  # limit: the gateway sets how deep (smallThinking in the code
+  # repository's internal/gateway/server.go), and a session that ends on
+  # a call cut at the limit moves its card to big. premium is paid per
+  # token.
   max_output_tokens:
     big: 65536
     small: 24576

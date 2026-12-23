@@ -101,12 +101,9 @@ spec:
             # glm flash's thinking counts against max_tokens and can spend
             # the whole answer budget before any text (verified 2026-11-01:
             # a 2048-token cap returned 1519 thinking tokens and empty
-            # content; disabled, 459 clean tokens). The small class is
-            # extraction only (compaction, card titles), so it runs with
-            # thinking off.
-            extra_body:
-              thinking:
-                type: disabled
+            # content). The gateway sets reasoning_effort on every small
+            # call, and no deployment setting switches this model's thinking
+            # off: the router drops one beside that parameter.
           model_info:
             provider_account: zai-coding
             calls_in_flight: 4
