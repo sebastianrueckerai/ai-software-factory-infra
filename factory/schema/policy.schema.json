@@ -709,6 +709,7 @@
           "GateCompanion",
           "TaskConfig",
           "ProofsAtMain",
+          "RunFiledProofs",
           "default"
         ]
       }
