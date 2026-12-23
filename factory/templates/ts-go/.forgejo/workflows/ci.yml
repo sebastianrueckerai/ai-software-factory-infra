@@ -123,7 +123,7 @@ jobs:
           deadline=$(( $(date +%s) + 600 ))
           while :; do
             rm -f alerts.json
-            code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
+            code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
             if [ "$code" = 200 ]; then
               if waiting=$(node -e 'for (const a of JSON.parse(require("fs").readFileSync("alerts.json", "utf8")) || []) if (a.source === "factoryd") console.log(a.summary)' 2>&1); then
                 if [ -z "$waiting" ]; then echo "staging runs $DIGEST"; exit 0; fi
@@ -178,10 +178,9 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/release?commit=${GITHUB_SHA}"
-          code=$(curl -sS -m 30 -o release.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
-          if [ $? -ne 0 ]; then echo "the factory did not answer at $url"; exit 1; fi
+          code=$(curl -sS -m 30 -o release.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
           if [ "$code" != 200 ]; then
-            echo "the factory answered $code at $url; without a 200 there is no promotion"
+            echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
             head -c 2000 release.json; echo; exit 1
           fi
           if ! held=$(node -e 'const r = JSON.parse(require("fs").readFileSync("release.json", "utf8")); console.log(r.held === true ? "true" : r.held === false ? "false" : "")'); then
@@ -204,10 +203,9 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]"
-          code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
-          if [ $? -ne 0 ]; then echo "the factory did not answer at $url"; exit 1; fi
+          code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
           if [ "$code" != 200 ]; then
-            echo "the factory answered $code at $url; without a 200 there is no promotion"
+            echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
             head -c 2000 alerts.json; echo; exit 1
           fi
           body=$(tr -d ' \n\r\t' < alerts.json)
@@ -222,7 +220,7 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
-          code=$(curl -sS -m 30 -o prod-before.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
+          code=$(curl -sS -m 30 -o prod-before.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
           if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 prod-before.json; echo; exit 1; fi
       - name: roll prod
         if: steps.release.outputs.held == 'false'
@@ -243,7 +241,7 @@ jobs:
           deadline=$(( $(date +%s) + 600 ))
           while [ "$(date +%s)" -lt "$deadline" ]; do
             sleep 30
-            code=$(curl -sS -m 30 -o prod-now.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url")
+            code=$(curl -sS -m 30 -o prod-now.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
             if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; the watch reads again"; continue; fi
             new=$(node -e "$names const before = new Set(f('prod-before.json')); for (const a of JSON.parse(require('fs').readFileSync('prod-now.json', 'utf8')) || []) if (!before.has(a.name)) console.log(a.name + ': ' + a.summary)")
             if [ -n "$new" ]; then
