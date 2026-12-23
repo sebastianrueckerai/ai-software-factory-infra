@@ -16,23 +16,29 @@
               "properties": {
                 "min_cards": {
                   "type": "integer",
-                  "description": "MinCards is the least cards a plan's first planning round files, 1 to 20 and at most MaxCards; a later round files at least one.",
+                  "description": "MinCards is the least cards a plan's first stage files, 1 to 20 and at most MaxCards; a later stage files at least one.",
                   "minimum": 1,
                   "maximum": 20
                 },
                 "max_cards": {
                   "type": "integer",
-                  "description": "MaxCards is the most cards one planning round files, 2 to 20. A plan's later rounds, its delta cards and its replans add more.",
+                  "description": "MaxCards is the most cards one stage files, 2 to 20. A plan's later stages and its delta cards add more.",
                   "minimum": 2,
+                  "maximum": 20
+                },
+                "max_criteria": {
+                  "type": "integer",
+                  "description": "MaxCriteria is the most criteria one stage adds or replaces, 1 to 20, or 0 for the bound of a card's acceptance items (CriteriaBound).",
+                  "minimum": 0,
                   "maximum": 20
                 },
                 "foundation": {
                   "type": "boolean",
-                  "description": "Foundation: the first planning round holds exactly one card of role foundation, which every other card of the round depends on; a later round holds at most one."
+                  "description": "Foundation: a plan's first stage holds exactly one card of role foundation, which every other card of the stage depends on; a later stage holds at most one."
                 },
                 "integration": {
                   "type": "boolean",
-                  "description": "Integration: exactly one card of role integration, in the last planning round, which depends on every other card of its round."
+                  "description": "Integration: each stage holds exactly one card of role integration, which depends on every other card of its stage and runs the plan's criteria. A shape without one has no criteria and no stages."
                 }
               },
               "description": "Plan bounds the plan the planner answers; on the plan track only, and required there.",
@@ -63,23 +69,29 @@
               "properties": {
                 "min_cards": {
                   "type": "integer",
-                  "description": "MinCards is the least cards a plan's first planning round files, 1 to 20 and at most MaxCards; a later round files at least one.",
+                  "description": "MinCards is the least cards a plan's first stage files, 1 to 20 and at most MaxCards; a later stage files at least one.",
                   "minimum": 1,
                   "maximum": 20
                 },
                 "max_cards": {
                   "type": "integer",
-                  "description": "MaxCards is the most cards one planning round files, 2 to 20. A plan's later rounds, its delta cards and its replans add more.",
+                  "description": "MaxCards is the most cards one stage files, 2 to 20. A plan's later stages and its delta cards add more.",
                   "minimum": 2,
+                  "maximum": 20
+                },
+                "max_criteria": {
+                  "type": "integer",
+                  "description": "MaxCriteria is the most criteria one stage adds or replaces, 1 to 20, or 0 for the bound of a card's acceptance items (CriteriaBound).",
+                  "minimum": 0,
                   "maximum": 20
                 },
                 "foundation": {
                   "type": "boolean",
-                  "description": "Foundation: the first planning round holds exactly one card of role foundation, which every other card of the round depends on; a later round holds at most one."
+                  "description": "Foundation: a plan's first stage holds exactly one card of role foundation, which every other card of the stage depends on; a later stage holds at most one."
                 },
                 "integration": {
                   "type": "boolean",
-                  "description": "Integration: exactly one card of role integration, in the last planning round, which depends on every other card of its round."
+                  "description": "Integration: each stage holds exactly one card of role integration, which depends on every other card of its stage and runs the plan's criteria. A shape without one has no criteria and no stages."
                 }
               },
               "description": "Plan bounds the plan the planner answers; on the plan track only, and required there.",

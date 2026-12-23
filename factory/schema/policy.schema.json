@@ -351,6 +351,7 @@
                 "file_replan",
                 "file_revert",
                 "put_spec",
+                "put_stage",
                 "put_criterion",
                 "put_card",
                 "write_brief",
@@ -1167,7 +1168,8 @@
           "answer-screener",
           "thin-issue",
           "asked-question",
-          "several-asks"
+          "several-asks",
+          "intent-check"
         ]
       }
     },
