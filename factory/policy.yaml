@@ -237,6 +237,11 @@ classes:
       # the log of one CI job of the card's own repository, in parts of at most
       # 200 lines: a red main's repair card reads what its brief cut. Free.
       ci_log: {}
+      # the image lines of the factory image store's list that match a
+      # name, and how the project's template writes one under its marker:
+      # read before a base image of a Dockerfile or a manifest changes.
+      # Free.
+      store_images: {}
       # a vision model's look at an image of the card's issue or a file of
       # the workspace, such as a screenshot the session took; it books as a
       # model call on vision_model. Free.
