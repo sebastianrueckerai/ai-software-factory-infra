@@ -297,7 +297,7 @@ classes:
     models: [small, big]
     session_model: big
     supervisor_model: big
-    # the hold-out drafting beside a confirmation round (roadmap 289),
+    # the drafting of extra promises beside a confirmation (roadmap 289),
     # and the judgment of the prover's stored proofs against the plan's
     # cards (step proof-judgment); a bad answer climbs to premium
     review_model: big
@@ -313,7 +313,7 @@ classes:
       # spec's fields, one criterion, one card's row or one card's brief
       # a call in a draft factoryd keeps (put_spec, put_criterion,
       # put_card, write_brief and edit_brief, plan_read, plan_drop,
-      # plan_list), and the step's file tool hands the draft in.
+      # plan_list), and the step's file tool files the draft.
       file_spec: {}
       file_criteria: {}
       file_cards: {}
@@ -342,10 +342,11 @@ classes:
   # builder writes code. file_proofs checks the filing's shape, stores it
   # and ends the session; the factory then runs each test at main in a
   # runner pod and starts the prover again, with the findings only, if a
-  # run does not fit: three judged runs at most for a plan revision. A run
-  # that ends with the plan's proofs owed stops on a case of its own;
+  # run gives results their kinds do not allow: three judged runs at most
+  # for a plan revision. A run that ends with the plan's proofs owed stops
+  # on a case of its own;
   # escalate stops it on one with its question, for a criterion or
-  # hold-out it cannot prove as written.
+  # extra promise it cannot prove as written.
   prover:
     session: report
     provider: zai
