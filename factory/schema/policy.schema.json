@@ -608,7 +608,7 @@
         },
         "large_lines": {
           "type": "integer",
-          "description": "LargeLines: a pull request changing more lines than this, added and deleted, is class large (requires_approval: a person approves or denies it) unless a more severe class applies; 0 is off. Class large needs no entry in classes, where it ranks just above class normal; listed, it ranks where it is listed.",
+          "description": "LargeLines: a pull request changing more lines than this, added and deleted, lock files left out (LockFile), is class large (requires_approval: a person approves or denies it) unless a more severe class applies; 0 is off. Class large needs no entry in classes, where it ranks just above class normal; listed, it ranks where it is listed.",
           "minimum": 0
         }
       },
@@ -1183,7 +1183,7 @@
           "properties": {
             "line_bound": {
               "type": "integer",
-              "description": "LineBound is the changed lines, added plus deleted, tests included, a direct card plans at most: the track step and the planner size cards by it, and the merge gate records the final diff against it."
+              "description": "LineBound is the changed lines, added plus deleted, tests included, lock files left out (LockFile), a direct card plans at most: the track step and the planner size cards by it, and the merge gate records the final diff against it."
             }
           },
           "description": "Direct is the direct track's values.",
