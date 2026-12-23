@@ -594,6 +594,7 @@
               "notes_read",
               "notes_write",
               "attach_analysis",
+              "hand_up",
               "active_threads",
               "chat_search",
               "inbox",

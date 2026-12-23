@@ -123,6 +123,11 @@
           "type": "integer",
           "description": "CheckinHandoverChars is the cap of a note that starts a session, a rung's or a human's, matching the session's last-message cut. Absent: DefaultCheckinHandoverChars."
         },
+        "case_turn_time": {
+          "type": "string",
+          "description": "CaseTurnTime is how long the project agent's turn on a case at rung 2 runs before its last call, which may only end the case. Absent: DefaultCaseTurnTime.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        },
         "warn_at": {
           "type": "integer",
           "description": "WarnAt is the percent of a card's budget, or of a session's agent time, spent when factoryd tells the running agent to wrap up and push, 1 to 99. Absent: DefaultWarnAt.",
@@ -914,6 +919,7 @@
               "notes_read",
               "notes_write",
               "attach_analysis",
+              "hand_up",
               "active_threads",
               "chat_search",
               "inbox",
