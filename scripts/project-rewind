@@ -298,6 +298,18 @@ back() {
   rm -rf "$work"
 }
 trap back EXIT
+# factoryd's stop deletes every build machine, and an image build whose
+# machine goes hangs until its job's own bound
+building() {
+  kubectl get pods -A -l app!=factoryd -o json |
+    jq '[.items[] | select(.status.phase == "Running") | select(any(.spec.containers[].env[]?; .name == "BUILDKIT_HOST"))] | length'
+}
+for _ in $(seq 60); do
+  [ "$(building)" = 0 ] && break
+  say "an image build runs: waiting for its end"
+  sleep 10
+done
+[ "$(building)" = 0 ] || die "an image build has run for 10 minutes: cancel it or wait, then apply again"
 say "stopping factoryd"
 kubectl -n flux-system patch kustomization factory --type merge -p '{"spec":{"suspend":true}}' >/dev/null
 kubectl -n factory scale deploy/factoryd --replicas=0 >/dev/null
