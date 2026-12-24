@@ -620,7 +620,8 @@ routines:
     tell: quiet
   # osv-scanner over main of every project against the store's dated copy
   # of OSV's database: a finding with a fixed version starts the project's
-  # update for the unit that moves it, every other finding files a card
+  # update for the unit that moves it, every other finding files a card, a
+  # fix whose move that update dropped among them
   - name: vulnerability-scan
     title: Scan main of every project for known vulnerabilities
     why: A vulnerability becomes known after its version merged, so only a daily scan of main finds it.
