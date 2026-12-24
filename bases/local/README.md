@@ -53,8 +53,9 @@ the node runs the schematic of `upstream-images.txt`, drains it, runs
 default installer, which lacks gVisor), waits for `talosctl health` (every
 etcd member back and agreeing, every node Ready), unseals OpenBao and runs
 the check before the next node; then `talosctl upgrade-k8s` to K8S if the
-cluster runs another version, then Cilium if `upstream-images.txt` pins
-another one. It stops at the first failure and names the step. With
+cluster runs another version, then Cilium's install script, which moves
+the version and the values and leaves the agents as they are when neither
+changed. It stops at the first failure and names the step. With
 several nodes the drain evicts, so the disruption budgets hold: CNPG
 switches its primary away from the cordoned node first. A lone node has
 nowhere to move a pod to, so there the drain deletes. Either way the drain
