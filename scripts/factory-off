@@ -2,7 +2,8 @@
 # Switches the factory off and stops the main cost: one last backup round
 # into S3 (CNPG base backup, OpenBao raft snapshot, Forgejo dump), a wait
 # until no Forgejo Actions run is open, a WAL switch, then every node shuts
-# down, gets a disk snapshot, and only the servers are deleted. Network,
+# down, the CI project's build machines are deleted, every node gets a disk
+# snapshot, and only the servers are deleted. Network,
 # firewall, the three primary IPv4s and the S3 buckets stay;
 # scripts/factory-on rebuilds the nodes from the snapshots with the same
 # addresses. A stopped server still bills in full, so the delete is what
@@ -303,6 +304,19 @@ if BASE == "local":
             if not wait_off(sid, 120):
                 sys.exit(f"{name} is not off after the power off, keeping the servers")
         print(f"{name}: off", flush=True)
+
+    # With the nodes off no runner pod is left to use a build machine, and no
+    # collector of the CI project runs until factory-on: every server left
+    # there goes now, one a run started after the wait for open runs among them.
+    ci = env_file_vars(SEED / ".env.tools").get("HETZNER_CI_KEY", "")
+    if not ci:
+        sys.exit(
+            ".env.tools has no HETZNER_CI_KEY, so the CI project's build machines cannot be read: the nodes are off and kept;"
+            " add the key and run scripts/factory-off again"
+        )
+    for s in api("GET", "/servers?label_selector=factory%3Dci", token=ci)["servers"]:
+        print(f"build machine {s['name']}: delete", flush=True)
+        api("DELETE", f"/servers/{s['id']}", token=ci)
 
     descs = {}
     for (

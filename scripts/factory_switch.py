@@ -38,8 +38,8 @@ def run(args, **kw):
     return r.stdout.strip()
 
 
-def api(method, path, body=None):
-    headers = {"Authorization": "Bearer " + tok}
+def api(method, path, body=None, token=None):
+    headers = {"Authorization": "Bearer " + (token or tok)}
     data = None
     if body is not None:
         headers["Content-Type"] = (
