@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# Filed from the console by controller on 2026-12-24.
+repository: whiteboard4/whiteboard4
+merge_rule: human
+autonomy: autonomous
+objects: factory
+agents: coder
+process: spec
+template: ts-go
+namespaces: [whiteboard4-staging]
+environments:
+  - {namespace: whiteboard4-staging, path: deploy/staging}
