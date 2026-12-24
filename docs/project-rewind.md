@@ -34,7 +34,10 @@ Only data the factory keeps anyway:
 that it rolls back, then lists the project's open cards at the time. It
 changes nothing. `apply` does the same and then:
 
-1. stops factoryd (Flux's `factory` Kustomization is suspended meanwhile);
+1. waits until no image build runs, then stops factoryd (Flux's `factory`
+   Kustomization is suspended meanwhile). factoryd's stop deletes every
+   build machine, and a build whose machine goes hangs until its job's
+   own bound;
 2. ends the project's workflows in Temporal and deletes its agent and CI
    namespaces;
 3. swaps the project's rows in Forgejo's database and in the factory's, one
@@ -67,7 +70,9 @@ revision 3 minutes later.
 - The project's registration, image pins and builds, and its mirrors.
 - A gate's artifacts in the bucket, and the timelines of cards made after
   the time.
-- Times inside JSON values, and commit times.
+- Times inside JSON values, commit times and the ledger's times. A
+  duration that a card computes from a session's time and a ledger row's
+  time can read negative after a rewind.
 - CI jobs that ran at the time. Forgejo shows them as running until its
   own cleanup fails them, and the factory runs the checks again.
 
