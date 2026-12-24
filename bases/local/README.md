@@ -98,8 +98,9 @@ capped work (`factory-work.slice`) while it exists:
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
-Measured on 2026-12-16. The trial (17 GiB of state on ext4, so a plain
-sparse copy): `up` 10 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
+Measured on 2026-12-16, except the trial's `up`, `check` and `card`, measured
+on 2026-12-24: `up` 11.5 minutes, `check` 10 seconds, `card` 1.5. The trial
+(17 GiB of state on ext4, so a plain sparse copy): `up` 10 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
 `save` 4 (stop 40 s, copy 20 s, start until healthy 3), the Talos
 upgrade 4, the Kubernetes upgrade 4.5, `check` and `card` 2. `restore`
 took 3.5 (stop 40 s, copy back 20 s, start until healthy 2.5); the trial
@@ -158,17 +159,22 @@ trial's network:
 3. applies the namespaces, the priority classes, local-path, the CNPG
    operator and CoreDNS, then the Postgres cluster and its databases;
 4. installs Forgejo and cert-manager from the charts their HelmReleases
-   name, pushes the live factory's code commit and this tree (with
-   `demo/` added as the project `demo`) into org `sf`, and makes the
+   name, pushes the live factory's code commit and this tree into org `sf`, with
+   `demo/` added as the project `demo` and every project outside org `sf`
+   left out (`trial-projects`: the trial holds no other org, and none of
+   their environments' images), and makes the
    accounts and tokens a restore would bring;
 5. seeds the trial's store: every image the renderings name by digest
    and every chart, copied from the live store with its read login
    `factory/forgejo-registry-read`, read once and deleted after the copy.
    The node resolves the store's name to itself, so it pulls nothing from
    the live side;
-6. points Flux at `clusters/trial` and initialises and unseals OpenBao
-   (key and root token in `seed.env`); `base` then waits until every
-   Kustomization is ready.
+6. points Flux at `clusters/trial`, initialises and unseals OpenBao
+   (key and root token in `seed.env`), waits for Flux to apply the
+   factory's gate namespace and seeds again, which writes the gate's
+   Secret `gate-keys` (its pod does not start without it, and Flux's wait
+   on the factory fails once the deployment's deadline passes); `base`
+   then waits until every Kustomization is ready.
 
 `base trial check` adds every part's health and the refusal above, run
 again on what is running. `base trial card` files one issue in `demo/demo`

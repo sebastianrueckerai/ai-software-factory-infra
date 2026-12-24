@@ -1,0 +1,12 @@
+#!/bin/sh
+# The projects of factory/projects that the trial does not hold: those whose
+# repository is outside org sf, the only org the trial's Forgejo has. Run in
+# the tree's root. "check" fails when a project the trial holds deploys an
+# environment of its own, whose image the trial's store lacks.
+set -eu
+for f in factory/projects/*.yaml; do
+  case $(sed -n 's/^repository: *//p' "$f") in
+    sf/*) [ "${1:-}" != check ] || ! grep -q '^environments:' "$f" || { echo "trial-projects: $f is held by the trial and deploys an environment of its own" >&2; exit 1; } ;;
+    *) [ "${1:-}" = check ] || echo "$f" ;;
+  esac
+done

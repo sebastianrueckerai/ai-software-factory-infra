@@ -78,5 +78,7 @@ patches:
                 spec:
                   containers:
                   - name: fake-provider
-                    volumeMounts: [{name: review, mountPath: "/testdata/claims,findings,strict_improvement,summary,verdict.json", subPath: review.json}]
+                    volumeMounts:
+                    - {name: review, mountPath: "/testdata/claims,findings,follow_ups,strict_improvement,summary.json", subPath: review.json}
+                    - {name: review, mountPath: "/testdata/claims,findings,follow_ups,last_findings,strict_improvement,summary.json", subPath: review.json}
                   volumes: [{name: review, configMap: {name: fake-review}}]

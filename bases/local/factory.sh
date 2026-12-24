@@ -211,7 +211,7 @@ repos() {
   idx=$R/index
   rm -f "$idx"
   GIT_INDEX_FILE=$idx git -C "$repo" add -A
-  GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove factory/projects/loadtest.yaml
+  for f in $(cd "$repo" && "$here/trial-projects"); do GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove "$f"; done
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
   (cd "$here/demo/template" && find . -type f | sed 's|^\./||') | while read -r f; do
@@ -400,6 +400,10 @@ case $1 in
     say "OpenBao"
     unseal
     BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
+    # Flux applies the factory's gate namespace once the platform is ready; its
+    # pod needs Secret gate-keys, which the seed writes only into an existing
+    # namespace, and the wait on the factory's Kustomization fails without it
+    until kubectl get namespace factory-agents-gate-factory >/dev/null 2>&1; do sleep 5; done
     seed
     FORGEJO_URL=$FJ bash "$repo/scripts/setup-factory-merge.sh"
     until kubectl -n forgejo get cronjob console-oauth >/dev/null 2>&1; do sleep 5; done
