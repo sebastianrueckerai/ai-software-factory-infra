@@ -17,3 +17,12 @@ routines:
     files: pull-request
     pass: update
     while_open: hold
+images:
+  default:
+    digest: sha256:a570ea12e5c0eb7e76d2b193e382a0959c1c1bcc1e54079db975a30f7189acda
+    key: k-45174ba9a5497ed06a5454fe
+    tools:
+      - go
+      - node
+    egress:
+      - registry.npmjs.org
