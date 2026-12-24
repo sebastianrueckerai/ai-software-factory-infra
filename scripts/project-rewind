@@ -1,0 +1,403 @@
+#!/usr/bin/env bash
+# Sets one test project of the running factory back to a past moment, so the
+# factory's current code works on from there. A tool for testing the factory:
+# after a fault late in a long run is fixed, the same run goes back to the
+# moment before the fault instead of a new project starting from nothing.
+#
+#   scripts/project-rewind plan  <project> '<time>'   # recover, rehearse, show
+#   scripts/project-rewind apply <project> '<time>'   # set the project back
+#   scripts/project-rewind drop                       # remove the recovered copy
+#
+# <time> is any time of the last 30 days that Postgres reads as a timestamp
+# with zone, such as '2026-12-24 01:30:00+00'. Run it where kubectl reaches
+# the cluster (on the local base: through bases/local/shell).
+#
+# It uses only what the factory keeps anyway:
+# - The database's WAL archive. A one-instance copy of the Postgres cluster is
+#   recovered to <time> beside the live one, and the project's rows are read
+#   from it: the factory's own (database gateway) and Forgejo's.
+# - Git. Every commit a branch or a pull request ever pointed at is still in
+#   the repository, so the refs go back to the commits Forgejo's rows name.
+# - The timelines in the sessions bucket, which only grow, cut at <time>.
+#
+# apply stops factoryd, ends the project's workflows and pods, swaps the
+# project's rows in both databases for the rows of <time>, sets the refs,
+# cuts the timelines and starts factoryd again, whose heal pass starts a
+# workflow for every card from its row and from Forgejo. Every time stamp of
+# the swapped rows and timelines moves forward by the length of the rewind,
+# so a bound that had ten minutes left at <time> has ten minutes left now.
+# The rest of the factory is away for about two minutes, as at a deploy.
+#
+# Not set back: a session's workspace (a card that was in a session starts a
+# new one from its last pushed commit), money (ledger, audit and holds are
+# real and stay, so the project's cap counts less than was spent), the
+# project's registration, image pins and builds, gate artifacts, and times
+# inside JSON values and commits.
+#
+# The copy stays until drop, so the same moment can be set again in a minute.
+set -euo pipefail
+
+pg=platform live=sf-cluster copy=timetravel
+repos_root=${FORGEJO_REPOS:-/data/git/gitea-repositories}
+temporal=${TEMPORAL:-temporal}
+here=$(cd "$(dirname "$0")/.." && pwd)
+
+die() {
+  echo "project-rewind: $*" >&2; exit 1
+}
+say() { echo "project-rewind: $*"; }
+primary() { kubectl -n $pg get pod -l "cnpg.io/cluster=$1,cnpg.io/instanceRole=primary" -o name | head -1; }
+# psql_ <cluster> <database> [psql arguments]: SQL on stdin, rows on stdout
+psql_() {
+  local c=$1 d=$2
+  shift 2
+  kubectl -n $pg exec -i "$(primary "$c")" -c postgres -- psql -U postgres -d "$d" -v ON_ERROR_STOP=1 -qAt "$@"
+}
+
+verb=${1:-}
+if [ "$verb" = drop ]; then
+  kubectl -n $pg delete cluster.postgresql.cnpg.io $copy --ignore-not-found
+  exit 0
+fi
+[ "$verb" = plan ] || [ "$verb" = apply ] || die "usage: project-rewind plan|apply <project> '<time>', or project-rewind drop"
+project=${2:-} at=${3:-}
+[[ $project =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "no project named"
+[ -n "$at" ] || die "no time named"
+file=$here/factory/projects/$project.yaml
+[ -f "$file" ] || die "$file does not exist: $project is no project of this factory"
+repo=$(sed -n 's/^repository: *//p' "$file")
+[[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "$file names no repository"
+[ "${repo%%/*}" != sf ] || die "$repo is one of the factory's own repositories: only a test project goes back"
+[ "$(psql_ $live gateway -c "select count(*) from project_mirrors where project in ('$project','$repo')" </dev/null)" = 0 ] ||
+  die "$project has a mirror, which a main set back would overwrite"
+at=$(psql_ $live gateway -v at="$at" <<<"select to_char(:'at'::timestamptz at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '+00' where :'at'::timestamptz < now()") || die "'$at' is no time"
+[ -n "$at" ] || die "the time is not in the past"
+
+for tool in jq python3 aws "$temporal"; do
+  command -v "$tool" >/dev/null || die "$tool is not on the path (docs/project-rewind.md)"
+done
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# --- the copy of the databases at the time ---------------------------------
+have=$(kubectl -n $pg get cluster.postgresql.cnpg.io $copy -o jsonpath='{.spec.bootstrap.recovery.recoveryTarget.targetTime}' 2>/dev/null || true)
+if [ "$have" != "$at" ]; then
+  say "recovering a copy of the databases to $at (about 5 minutes)"
+  kubectl -n $pg delete cluster.postgresql.cnpg.io $copy --ignore-not-found --wait >/dev/null
+  spec=$(kubectl -n $pg get cluster.postgresql.cnpg.io $live -o json)
+  kubectl apply -f - >/dev/null <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: $copy, namespace: $pg}
+spec:
+  instances: 1
+  # never takes a node from a session or a platform pod
+  priorityClassName: factory-session
+  imageName: $(jq -r .spec.imageName <<<"$spec")
+  enableSuperuserAccess: false
+  resources: {requests: {memory: 512Mi}, limits: {memory: 1536Mi}}
+  storage: {storageClass: $(jq -r .spec.storage.storageClass <<<"$spec"), size: $(jq -r .spec.storage.size <<<"$spec")}
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget: {targetTime: "$at"}
+  # reads the live cluster's archive and archives nothing itself
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: $(jq -c '.spec.plugins[] | select(.isWALArchiver) | .parameters' <<<"$spec")
+EOF
+fi
+for _ in $(seq 180); do
+  phase=$(kubectl -n $pg get cluster.postgresql.cnpg.io $copy -o jsonpath='{.status.phase}')
+  [ "$phase" = "Cluster in healthy state" ] && break
+  [ "$(kubectl -n $pg get job $copy-1-full-recovery -o jsonpath='{.status.failed}' 2>/dev/null)" = "" ] ||
+    die "the recovery failed: kubectl -n $pg logs job/$copy-1-full-recovery"
+  sleep 10
+done
+[ "$phase" = "Cluster in healthy state" ] || die "the copy is not healthy after 30 minutes: $phase"
+[ "$(psql_ $copy gateway -c "select count(*) from tasks where repository = '$repo'" </dev/null)" != 0 ] ||
+  die "$repo had no card at $at"
+shift_s=$(psql_ $live gateway -c "select extract(epoch from now() - '$at'::timestamptz)::bigint" </dev/null)
+
+# --- what a swap covers ----------------------------------------------------
+# Each line: a table and the rows of the project in it. The same line picks
+# the live rows to delete and the copy's rows to insert; the tt_ tables hold
+# the project's ids on each side.
+gateway_ids="
+create temp table tt_keys as select unnest(array['$project', '$repo']) k;
+create temp table tt_tasks as select id from tasks where repository = '$repo';
+create temp table tt_cases as select id from cases where repository = '$repo';
+create temp table tt_msgs as select id from chat_messages where repository = '$repo';"
+gateway_tables="
+tasks|repository = '$repo'
+task_deps|task_id in (select id from tt_tasks)
+intake_events|task_id in (select id from tt_tasks)
+merge_queue|task_id in (select id from tt_tasks)
+merge_receipts|task_id in (select id from tt_tasks)
+criteria_verdicts|task_id in (select id from tt_tasks)
+plan_revisions|task_id in (select id from tt_tasks)
+plan_questions|task_id in (select id from tt_tasks)
+plan_catches|task_id in (select id from tt_tasks)
+plan_drafts|task_id in (select id from tt_tasks)
+plan_draft_items|task_id in (select id from tt_tasks)
+plan_intent|task_id in (select id from tt_tasks)
+plan_proofs|task_id in (select id from tt_tasks)
+session_briefs|task_id in (select id from tt_tasks)
+sessions|task_id in (select id from tt_tasks)
+pod_deaths|task_id in (select id from tt_tasks)
+image_parks|task in (select id from tt_tasks)
+structure_refusals|repository = '$repo'
+code_findings|repository = '$repo'
+code_reviews|repository = '$repo'
+code_changes|repository = '$repo'
+code_numbers|repository = '$repo'
+ci_runs|repository = '$repo'
+alerts|task_id in (select id from tt_tasks) or source = '$repo'
+approval_requests|project in (select k from tt_keys)
+cases|repository = '$repo'
+case_steps|case_id in (select id from tt_cases)
+case_signals|case_id in (select id from tt_cases)
+events|repository = '$repo' or task_id in (select id from tt_tasks)
+pulses|repository = '$repo'
+chain_runs|repository = '$repo'
+roll_requests|repository = '$repo'
+roadmap_pull|repository = '$repo'
+queue_pauses|project in (select k from tt_keys)
+routine_runs|project in (select k from tt_keys)
+routine_state|project in (select k from tt_keys)
+bump_drops|project in (select k from tt_keys)
+chat_conversations|repository = '$repo'
+chat_messages|repository = '$repo'
+chat_attachments|repository = '$repo'
+chat_open_questions|repository = '$repo'
+chat_proposals|repository = '$repo'
+chat_seen|repository = '$repo'
+chat_timers|repository = '$repo'
+chat_watches|repository = '$repo'
+chat_wake_state|repository = '$repo'
+chat_wake_cursor|repository = '$repo'
+notify_deliveries|message_id in (select id from tt_msgs)"
+# a live session's row names a pod that is gone: deleted, never brought back
+gateway_gone="live_sessions|task_id in (select id from tt_tasks)"
+
+owner=${repo%%/*} name=${repo##*/}
+forgejo_ids="
+create temp table tt_repos as select id from repository
+  where (lower(owner_name) = lower('$owner') and lower_name = lower('$name'))
+     or fork_id = (select id from repository where lower(owner_name) = lower('$owner') and lower_name = lower('$name'));
+create temp table tt_issues as select id from issue where repo_id in (select id from tt_repos);
+create temp table tt_pulls as select id from pull_request where base_repo_id in (select id from tt_repos);
+create temp table tt_runs as select id from action_task where repo_id in (select id from tt_repos);"
+forgejo_tables="
+repository|id in (select id from tt_repos)
+issue|repo_id in (select id from tt_repos)
+issue_index|group_id in (select id from tt_repos)
+comment|issue_id in (select id from tt_issues)
+pull_request|base_repo_id in (select id from tt_repos)
+review|issue_id in (select id from tt_issues)
+review_state|pull_id in (select id from tt_pulls)
+pull_auto_merge|pull_id in (select id from tt_pulls)
+issue_label|issue_id in (select id from tt_issues)
+issue_user|issue_id in (select id from tt_issues)
+issue_assignees|issue_id in (select id from tt_issues)
+issue_watch|issue_id in (select id from tt_issues)
+issue_content_history|issue_id in (select id from tt_issues)
+issue_dependency|issue_id in (select id from tt_issues)
+reaction|issue_id in (select id from tt_issues)
+label|repo_id in (select id from tt_repos)
+notification|repo_id in (select id from tt_repos)
+attachment|repo_id in (select id from tt_repos)
+branch|repo_id in (select id from tt_repos)
+commit_status|repo_id in (select id from tt_repos)
+commit_status_index|repo_id in (select id from tt_repos)
+commit_status_summary|repo_id in (select id from tt_repos)
+action|repo_id in (select id from tt_repos)
+action_run|repo_id in (select id from tt_repos)
+action_run_index|group_id in (select id from tt_repos)
+action_run_job|repo_id in (select id from tt_repos)
+action_task|repo_id in (select id from tt_repos)
+action_task_step|repo_id in (select id from tt_repos)
+action_task_output|task_id in (select id from tt_runs)
+action_artifact|repo_id in (select id from tt_repos)
+release|repo_id in (select id from tt_repos)"
+
+# swap_script <database> <ids> <tables> <gone> <end>: writes the SQL that
+# swaps the project's rows of one database to $work/<database>.sql. The
+# copy's rows come as COPY blocks, with the columns both sides have, every
+# time stamp moved forward by the rewind.
+swap_script() {
+  local db=$1 ids=$2 tables=$3 gone=$4 end=$5 out=$work/$1.sql t pred
+  {
+    echo "begin;"
+    # the rows go and come back in one step, so no foreign key reads a half
+    echo "set local session_replication_role = replica;"
+    echo "$ids"
+    while IFS='|' read -r t pred; do
+      [ -n "$t" ] && echo "delete from $t where $pred;"
+    done <<<"$tables"$'\n'"$gone"
+  } >"$out"
+  {
+    echo "create temp table live_cols (t text, c text);"
+    echo "copy live_cols from stdin;"
+    psql_ $live "$db" -F $'\t' -c "select table_name, column_name from information_schema.columns where table_schema = 'public' and is_generated = 'NEVER'" </dev/null
+    echo '\.'
+    echo "$ids"
+    echo "create temp table spec (ord serial, t text, pred text);"
+    while IFS='|' read -r t pred; do
+      [ -n "$t" ] && echo "insert into spec (t, pred) values ('$t', \$pred\$$pred\$pred\$);"
+    done <<<"$tables"
+    cat <<EOF
+select format('select %L', 'copy ' || quote_ident(s.t) || ' (' || string_agg(quote_ident(c.column_name), ',' order by c.ordinal_position) || ') from stdin;'),
+       format('copy (select %s from %I where %s) to stdout',
+         string_agg(case
+           when c.data_type = 'timestamp with time zone' then format('%I + interval ''$shift_s seconds''', c.column_name)
+           when c.data_type = 'bigint' and (c.column_name like '%\_unix' or c.column_name in ('started', 'stopped', 'created', 'updated'))
+             then format('case when %1\$I > 0 then %1\$I + $shift_s else %1\$I end', c.column_name)
+           else quote_ident(c.column_name) end, ',' order by c.ordinal_position), s.t, s.pred),
+       'select ''\\.'''
+from spec s
+join information_schema.columns c on c.table_schema = 'public' and c.table_name = s.t and c.is_generated = 'NEVER'
+join live_cols l on l.t = s.t and l.c = c.column_name
+group by s.ord, s.t, s.pred order by s.ord \gexec
+EOF
+  } | psql_ $copy "$db" >>"$out"
+  echo "$end;" >>"$out"
+}
+swap() { # swap <database> commit|rollback
+  psql_ $live "$1" <"$work/$1.sql" >/dev/null || die "the swap of database $1 failed and changed nothing"
+}
+
+say "$repo goes back to $at, $((shift_s / 60)) minutes"
+swap_script gateway "$gateway_ids" "$gateway_tables" "$gateway_gone" rollback
+swap_script forgejo "$forgejo_ids" "$forgejo_tables" "" rollback
+say "rehearsing both swaps (rolled back)"
+swap gateway
+swap forgejo
+say "cards at $at (issue, status, gate, pull request):"
+psql_ $copy gateway -F ' ' -c "select '  #' || issue_number, status, coalesce(nullif(gate, ''), '-'), case when pr_number > 0 then 'pr #' || pr_number else '' end
+  from tasks where repository = '$repo' and issue_number > 0 and status not in ('done', 'closed') order by issue_number" </dev/null
+psql_ $copy gateway -c "select '  and ' || count(*) filter (where status = 'done') || ' done, ' || count(*) filter (where status = 'closed') || ' closed'
+  from tasks where repository = '$repo' and issue_number > 0" </dev/null
+psql_ $live gateway -c "select '  now: ' || count(*) filter (where status = 'done') || ' done, ' || count(*) filter (where status = 'closed') || ' closed, ' ||
+  count(*) filter (where status not in ('done', 'closed')) || ' open' from tasks where repository = '$repo' and issue_number > 0" </dev/null
+[ "$verb" = apply ] || {
+  say "plan only: nothing changed. The copy stays for apply."; exit 0
+}
+
+# --- apply -----------------------------------------------------------------
+ids=$({
+  psql_ $live gateway -c "select id from tasks where repository = '$repo'" </dev/null
+  psql_ $copy gateway -c "select id from tasks where repository = '$repo'" </dev/null
+} | sort -u)
+back() {
+  kubectl -n flux-system patch kustomization factory --type merge -p '{"spec":{"suspend":false}}' >/dev/null
+  kubectl -n factory scale deploy/factoryd --replicas=1 >/dev/null
+  rm -rf "$work"
+}
+trap back EXIT
+say "stopping factoryd"
+kubectl -n flux-system patch kustomization factory --type merge -p '{"spec":{"suspend":true}}' >/dev/null
+kubectl -n factory scale deploy/factoryd --replicas=0 >/dev/null
+kubectl -n factory wait --for=delete pod -l app=factoryd --timeout=180s >/dev/null
+
+say "ending the project's workflows and pods"
+kubectl -n $pg port-forward svc/temporal-frontend 17233:7233 >/dev/null 2>&1 &
+forward=$!
+sleep 3
+for id in $ids; do
+  "$temporal" workflow terminate --address 127.0.0.1:17233 --workflow-id "task-$id" --reason project-rewind >/dev/null 2>&1 || true
+done
+"$temporal" workflow terminate --address 127.0.0.1:17233 --yes --reason project-rewind \
+  --query "ExecutionStatus = 'Running' AND (WorkflowId STARTS_WITH 'routine/$project/' OR WorkflowId STARTS_WITH 'follow/$project/')" >/dev/null 2>&1 || true
+kill $forward 2>/dev/null || true
+kubectl get ns -l factory.ai/task -o json | jq -r --arg ids "$ids" --arg p "$project" \
+  '($ids | split("\n")) as $i | .items[].metadata | select((.labels["factory.ai/task"] | IN($i[])) or .labels["factory.ai/ci-project"] == $p) | .name' |
+  xargs -r kubectl delete ns --wait=false >/dev/null
+
+say "swapping the rows"
+sed -i '$ s/^rollback;$/commit;/' "$work/forgejo.sql" "$work/gateway.sql"
+swap forgejo
+swap gateway
+
+say "setting the refs"
+{
+  cat <<'EOF'
+set -eu
+at() { # at <repository> <ref> <commit> <repository that holds the commit>
+  cd "$root/$1.git"
+  git cat-file -e "$3^{commit}" 2>/dev/null ||
+    git fetch -q --upload-pack='git -c uploadpack.allowAnySHA1InWant=true upload-pack' "$root/$4.git" "$3"
+  git update-ref "$2" "$3"
+}
+keep() { # keep <repository> <ref pattern> <refs to keep, one a line>: deletes the others
+  cd "$root/$1.git"
+  git for-each-ref --format='%(refname)' "$2" | grep -vxFf <(printf '%s\n' "$3") | while read -r r; do git update-ref -d "$r"; done
+}
+EOF
+  echo "root=$repos_root"
+  base="$(tr '[:upper:]' '[:lower:]' <<<"$owner/$name")"
+  # each branch at its commit, and each open pull request's head at its branch
+  psql_ $copy forgejo -F ' ' <<EOF
+$forgejo_ids
+select 'at', lower(r.owner_name) || '/' || r.lower_name, 'refs/heads/' || b.name, b.commit_id, '$base'
+  from branch b join repository r on r.id = b.repo_id where b.repo_id in (select id from tt_repos) and not b.is_deleted;
+select 'at', '$base', 'refs/pull/' || p.index || '/head', b.commit_id, lower(r.owner_name) || '/' || r.lower_name
+  from pull_request p join issue i on i.id = p.issue_id join branch b on b.repo_id = p.head_repo_id and b.name = p.head_branch
+  join repository r on r.id = p.head_repo_id
+  where p.base_repo_id in (select id from tt_repos) and not p.has_merged and not i.is_closed and not b.is_deleted;
+select 'keep', lower(r.owner_name) || '/' || r.lower_name, 'refs/heads', quote_literal(coalesce(
+    (select string_agg('refs/heads/' || b.name, E'\n') from branch b where b.repo_id = r.id and not b.is_deleted), ''))
+  from repository r where r.id in (select id from tt_repos);
+select 'keep', '$base', 'refs/pull', quote_literal(coalesce(
+    (select string_agg('refs/pull/' || p.index || '/head', E'\n') from pull_request p where p.base_repo_id in (select id from tt_repos)), ''));
+EOF
+} >"$work/refs.sh"
+kubectl -n forgejo exec -i "$(kubectl -n forgejo get pod -l app.kubernetes.io/name=forgejo -o name | head -1)" -c forgejo -- bash -s <"$work/refs.sh"
+
+say "cutting the timelines"
+factoryd=$(kubectl -n factory get deploy factoryd -o json)
+env_of() { jq -r --arg n "$1" '.spec.template.spec.containers[] | select(.name == "factoryd") | .env[] | select(.name == $n) | .value // (.valueFrom.secretKeyRef | "\(.name) \(.key)")' <<<"$factoryd"; }
+# shellcheck disable=SC2046 # the secret's name and key are two words
+secret_of() {
+  set -- $(env_of "$1")
+  kubectl -n factory get secret "$1" -o jsonpath="{.data.$2}" | base64 -d
+}
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_EC2_METADATA_DISABLED=true AWS_DEFAULT_REGION=us-east-1
+AWS_ACCESS_KEY_ID=$(secret_of S3_ACCESS_KEY_ID) AWS_SECRET_ACCESS_KEY=$(secret_of S3_SECRET_ACCESS_KEY)
+s3="aws s3 --endpoint-url $(env_of S3_ENDPOINT) --only-show-errors" bucket=$(env_of S3_BUCKET)
+at_s=$(psql_ $live gateway -c "select extract(epoch from '$at'::timestamptz)::bigint" </dev/null)
+for id in $ids; do
+  key=s3://$bucket/sessions/$id/timeline.jsonl
+  $s3 cp "$key" "$work/timeline" 2>/dev/null || continue
+  python3 - "$work/timeline" "$at_s" "$shift_s" <<'EOF'
+import calendar, json, sys, time
+path, at, shift = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+kept = []
+for line in open(path):
+    if not line.strip():
+        continue
+    row = json.loads(line)
+    whole, _, rest = row["time"].rstrip("Z").partition(".")
+    if not row["time"].endswith("Z"):
+        sys.exit("a timeline line's time is not UTC: " + row["time"])
+    seconds = calendar.timegm(time.strptime(whole, "%Y-%m-%dT%H:%M:%S"))
+    if seconds >= at:
+        continue
+    row["time"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds + shift)) + ("." + rest if rest else "") + "Z"
+    kept.append(json.dumps(row, separators=(",", ":"), ensure_ascii=False))
+open(path, "w").write("".join(k + "\n" for k in kept))
+EOF
+  if [ -s "$work/timeline" ]; then $s3 cp "$work/timeline" "$key"; else $s3 rm "$key"; fi
+done
+
+say "starting factoryd"
+# the gateway holds each card's key and provider holds in memory
+kubectl -n factory delete pod -l app=factory-gateway >/dev/null
+back
+trap 'rm -rf "$work"' EXIT
+kubectl -n factory rollout status deploy/factory-gateway --timeout=300s >/dev/null
+kubectl -n factory rollout status deploy/factoryd --timeout=300s >/dev/null
+say "$repo stands at $at. factoryd's heal pass starts its cards within a minute."

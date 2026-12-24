@@ -98,6 +98,20 @@ kube_linter_check() {
   [ ${#list[@]} -eq 0 ] || "${kube_linter[@]}" lint "${list[@]}"
 }
 
+# an empty file at the root is what a program's name leaves when a shell
+# runs it as a command with a redirect
+no_empty_root() {
+  local f bad=0
+  for f in "${files[@]}"; do
+    [[ $f == */* ]] || [ -s "$f" ] || {
+      echo "$f is an empty file at the root"
+      bad=1
+    }
+  done
+  return $bad
+}
+
+step "empty root files" no_empty_root
 step shellcheck over_shell shellcheck
 step shfmt over_shell "${shfmt[@]}" -i 2 -ci -d
 step "ruff check" over_python ruff check
