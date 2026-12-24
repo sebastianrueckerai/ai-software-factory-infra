@@ -17,7 +17,8 @@ bill the same whether the factory runs or not.
 ## Switch off: scripts/factory-off
 
 Runs from the repo root, aborts before touching anything unless all three
-nodes are Ready. In order:
+nodes are Ready and, on the Hetzner base, `.env.tools` holds
+`HETZNER_CI_KEY`. In order:
 
 1. One ad-hoc CNPG `Backup` (`factory-off-<stamp>`, barman plugin), waited
    to `completed`.
@@ -39,7 +40,12 @@ nodes are Ready. In order:
 6. Shutdown of all three nodes. Hetzner's shutdown action succeeds once
    the ACPI request is sent, not once the server is off, so the script
    polls each server until Hetzner reports it `off`. A node still running
-   15 minutes after the request gets a hard power-off. Then a disk
+   15 minutes after the request gets a hard power-off. With the nodes off
+   no runner pod is left to use a build machine and no collector runs, so
+   every server labelled `factory=ci` in the Hetzner CI project is deleted
+   (token `HETZNER_CI_KEY` of `.env.tools`; without it the script stops
+   before the backup round, changing nothing). factoryd's own stop deletes no build
+   machine: a roll leaves a job's machine to the job. Then a disk
    snapshot per node (`factory-off-<node>-<stamp>`), and only after all
    three snapshots are `available`, the servers are deleted. Older
    off-snapshots of a node are deleted; the primary IPv4s, the network and

@@ -34,10 +34,8 @@ Only data the factory keeps anyway:
 that it rolls back, then lists the project's open cards at the time. It
 changes nothing. `apply` does the same and then:
 
-1. waits until no image build runs, then stops factoryd (Flux's `factory`
-   Kustomization is suspended meanwhile). factoryd's stop deletes every
-   build machine, and a build whose machine goes hangs until its job's
-   own bound;
+1. stops factoryd (Flux's `factory` Kustomization is suspended meanwhile);
+   a build machine outlives the stop with its job's runner pod;
 2. ends the project's workflows in Temporal and deletes its agent and CI
    namespaces;
 3. swaps the project's rows in Forgejo's database and in the factory's, one
