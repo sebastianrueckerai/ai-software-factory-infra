@@ -92,6 +92,16 @@ def wait_off(sid, timeout):
     return False
 
 
+# the CI project's token deletes its build machines once the nodes are off
+ci = ""
+if BASE == "hetzner":
+    ci = env_file_vars(SEED / ".env.tools").get("HETZNER_CI_KEY", "")
+    if not ci:
+        sys.exit(
+            ".env.tools has no HETZNER_CI_KEY, which deletes the CI project's build machines once the nodes are off:"
+            " add it, then run scripts/factory-off again"
+        )
+
 # --- backup round: needs the cluster up, so it runs first
 
 ready = run(["kubectl", "get", "nodes", "--no-headers"]).splitlines()
@@ -275,85 +285,77 @@ if BASE == "local":
     print("off. back on with: scripts/factory-on local")
     sys.exit(0)
 
-    # Hetzner: shut down, snapshot, delete only the servers
+# Hetzner: shut down, snapshot, delete only the servers
 
-    sv = {s["name"]: s for s in api("GET", "/servers")["servers"]}
-    unknown = set(sv) - set(NODES)
-    if unknown:
-        sys.exit(
-            f"refusing: servers outside the cluster in this project: {sorted(unknown)}"
+sv = {s["name"]: s for s in api("GET", "/servers")["servers"]}
+unknown = set(sv) - set(NODES)
+if unknown:
+    sys.exit(
+        f"refusing: servers outside the cluster in this project: {sorted(unknown)}"
+    )
+if set(NODES) - set(sv):
+    sys.exit(f"already off, no server for {sorted(set(NODES) - set(sv))}")
+
+for name in NODES:
+    if sv[name]["status"] != "off":
+        print(f"{name}: shutdown", flush=True)
+        wait_action(
+            api("POST", f"/servers/{sv[name]['id']}/actions/shutdown")["action"],
+            300,
         )
-    if set(NODES) - set(sv):
-        sys.exit(f"already off, no server for {sorted(set(NODES) - set(sv))}")
-
-    for name in NODES:
-        if sv[name]["status"] != "off":
-            print(f"{name}: shutdown", flush=True)
-            wait_action(
-                api("POST", f"/servers/{sv[name]['id']}/actions/shutdown")["action"],
-                300,
-            )
-    for name in NODES:  # the shutdown action succeeds once the ACPI request is sent, not once the server is off
-        sid = sv[name]["id"]
-        if not wait_off(sid, 900):
-            print(
-                f"{name}: still running 15 minutes after the shutdown, power off",
-                flush=True,
-            )
-            wait_action(api("POST", f"/servers/{sid}/actions/poweroff")["action"], 300)
-            if not wait_off(sid, 120):
-                sys.exit(f"{name} is not off after the power off, keeping the servers")
-        print(f"{name}: off", flush=True)
-
-    # With the nodes off no runner pod is left to use a build machine, and no
-    # collector of the CI project runs until factory-on: every server left
-    # there goes now, one a run started after the wait for open runs among them.
-    ci = env_file_vars(SEED / ".env.tools").get("HETZNER_CI_KEY", "")
-    if not ci:
-        sys.exit(
-            ".env.tools has no HETZNER_CI_KEY, so the CI project's build machines cannot be read: the nodes are off and kept;"
-            " add the key and run scripts/factory-off again"
+for name in NODES:  # the shutdown action succeeds once the ACPI request is sent, not once the server is off
+    sid = sv[name]["id"]
+    if not wait_off(sid, 900):
+        print(
+            f"{name}: still running 15 minutes after the shutdown, power off",
+            flush=True,
         )
-    for s in api("GET", "/servers?label_selector=factory%3Dci", token=ci)["servers"]:
-        print(f"build machine {s['name']}: delete", flush=True)
-        api("DELETE", f"/servers/{s['id']}", token=ci)
+        wait_action(api("POST", f"/servers/{sid}/actions/poweroff")["action"], 300)
+        if not wait_off(sid, 120):
+            sys.exit(f"{name} is not off after the power off, keeping the servers")
+    print(f"{name}: off", flush=True)
 
-    descs = {}
-    for (
-        name
-    ) in NODES:  # snapshot only once every node is off, so etcd stops at one point
-        desc = f"{PREFIX}{name}-{stamp}"
-        print(f"{name}: snapshot {desc}", flush=True)
-        r = api(
-            "POST",
-            f"/servers/{sv[name]['id']}/actions/create_image",
-            {"type": "snapshot", "description": desc},
-        )
-        wait_action(r["action"], 7200)
-        descs[name] = desc
+# With the nodes off no runner pod is left to use a build machine, and no
+# collector of the CI project runs until factory-on: every server left
+# there goes now, one a run started after the wait for open runs among them.
+for s in api("GET", "/servers?label_selector=factory%3Dci", token=ci)["servers"]:
+    print(f"build machine {s['name']}: delete", flush=True)
+    api("DELETE", f"/servers/{s['id']}", token=ci)
 
-    imgs = {
-        i["description"]: i
-        for i in api("GET", "/images?type=snapshot")["images"]
-        if i["description"]
-    }
-    for desc in descs.values():  # every snapshot must exist before any server goes
-        if imgs.get(desc, {}).get("status") != "available":
-            sys.exit(f"snapshot {desc} is not available, keeping the servers")
+descs = {}
+for name in NODES:  # snapshot only once every node is off, so etcd stops at one point
+    desc = f"{PREFIX}{name}-{stamp}"
+    print(f"{name}: snapshot {desc}", flush=True)
+    r = api(
+        "POST",
+        f"/servers/{sv[name]['id']}/actions/create_image",
+        {"type": "snapshot", "description": desc},
+    )
+    wait_action(r["action"], 7200)
+    descs[name] = desc
 
-    for name in NODES:
-        print(f"{name}: delete server (primary IPv4 stays)", flush=True)
-        api("DELETE", f"/servers/{sv[name]['id']}")
+imgs = {
+    i["description"]: i
+    for i in api("GET", "/images?type=snapshot")["images"]
+    if i["description"]
+}
+for desc in descs.values():  # every snapshot must exist before any server goes
+    if imgs.get(desc, {}).get("status") != "available":
+        sys.exit(f"snapshot {desc} is not available, keeping the servers")
 
-    for name in NODES:  # the snapshot this run made replaces the older ones
-        for d in sorted(
-            d for d in imgs if d.startswith(f"{PREFIX}{name}-") and d != descs[name]
-        ):
-            print(f"delete superseded snapshot {d}", flush=True)
-            api("DELETE", f"/images/{imgs[d]['id']}")
+for name in NODES:
+    print(f"{name}: delete server (primary IPv4 stays)", flush=True)
+    api("DELETE", f"/servers/{sv[name]['id']}")
 
-    left = sorted(s["name"] for s in api("GET", "/servers")["servers"])
-    if not left:
-        release_base("hetzner")
-    print(f"off. servers left: {left or 'none'}")
-    print("back on with: scripts/factory-on")
+for name in NODES:  # the snapshot this run made replaces the older ones
+    for d in sorted(
+        d for d in imgs if d.startswith(f"{PREFIX}{name}-") and d != descs[name]
+    ):
+        print(f"delete superseded snapshot {d}", flush=True)
+        api("DELETE", f"/images/{imgs[d]['id']}")
+
+left = sorted(s["name"] for s in api("GET", "/servers")["servers"])
+if not left:
+    release_base("hetzner")
+print(f"off. servers left: {left or 'none'}")
+print("back on with: scripts/factory-on")

@@ -213,7 +213,7 @@ A pull request's image is untrusted code. On this base it builds on a
 throwaway VM inside the base's container, as on the Hetzner base it builds
 on a throwaway Hetzner server: factoryd keeps all of its build-machine code
 (a certificate authority per VM, mutual TLS, the cloud-init, the firewall,
-the collector, the shutdown sweep) and, with `build_machines: local`,
+the collector) and, with `build_machines: local`,
 points its Hetzner client at `build-machines.py` on 10.0.1.1:8780. That
 agent answers the calls factoryd makes (servers, firewalls, the empty
 volumes and primary IPs, a price list of 0 EUR) with one qemu VM at a time:
