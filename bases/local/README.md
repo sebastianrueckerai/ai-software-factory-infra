@@ -98,9 +98,9 @@ capped work (`factory-work.slice`) while it exists:
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
-Measured on 2026-12-16, except the trial's `up`, `check` and `card`, measured
-on 2026-12-24: `up` 11.5 minutes, `check` 10 seconds, `card` 1.5. The trial
-(17 GiB of state on ext4, so a plain sparse copy): `up` 10 minutes, `card` 3, `round v1.14.8 v1.37.4` 14:
+Measured on 2026-12-24, the trial (17 GiB of state on ext4, so a plain
+sparse copy): `up` 11.5 minutes, `check` 10 seconds, `card` 1.5 minutes.
+Measured on 2026-12-16: `round v1.14.8 v1.37.4` 14 minutes:
 `save` 4 (stop 40 s, copy 20 s, start until healthy 3), the Talos
 upgrade 4, the Kubernetes upgrade 4.5, `check` and `card` 2. `restore`
 took 3.5 (stop 40 s, copy back 20 s, start until healthy 2.5); the trial
