@@ -6,6 +6,13 @@
 # at install and sets all of these again; without k8sServiceHost and
 # k8sServicePort it would swap the KubePrism loopback for the kubeconfig's
 # API address. Run after the Gateway API CRDs.
+#
+# The DNS proxy forwards from its own sockets, not transparently from the
+# pod's address and source port: a gVisor pod keeps its own port table, in
+# which Cilium's reservation of the node's UDP ports (WireGuard's 51871,
+# VXLAN's 8472) does not hold, so a lookup that drew one of them as its
+# source port failed to bind ("address already in use"). A changed value
+# rolls the agents one node at a time (rollOutCiliumPods).
 set -eu
 list=$(dirname "$0")/../upstream-images.txt
 ref() {
@@ -25,6 +32,9 @@ cilium "$verb" --version "${version#v}" \
   --set envoy.image.tag="${envoy%%@*}" \
   --set envoy.image.digest="${envoy#*@}" \
   --set ipam.mode=kubernetes \
+  --set dnsProxy.enableTransparentMode=false \
+  --set rollOutCiliumPods=true \
+  --set updateStrategy.rollingUpdate.maxUnavailable=1 \
   --set kubeProxyReplacement=true \
   --set k8sServiceHost=localhost \
   --set k8sServicePort=7445 \
