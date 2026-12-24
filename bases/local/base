@@ -375,15 +375,13 @@ case $cmd in
       t 0 upgrade-k8s --to "${k8s#v}" --endpoint "https://127.0.0.1:$((6443 + OFFSET))" --with-docs=false --with-examples=false
       check
     fi
+    # the script moves the version and the values: a change of a value
+    # alone reaches the cluster here too, and with neither changed the
+    # agents stay as they are
     step="Cilium"
-    read -r want _ <<EOF
-$(pin quay.io/cilium/cilium)
-EOF
-    if [ "$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:\([^@]*\)@.*/\1/')" != "$want" ]; then
-      say "Cilium $want"
-      "$repo/scripts/cilium-install"
-      check
-    fi
+    say "$step"
+    "$repo/scripts/cilium-install"
+    check
     say "upgraded"
     ;;
   save)
