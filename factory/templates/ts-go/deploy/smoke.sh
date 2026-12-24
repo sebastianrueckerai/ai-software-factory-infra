@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # smoke.sh <staging url>: main's CI runs it against staging after each roll. The card that owns deploy/ fills
-# authenticated_write with the spec's write and reads its token from the environment, where the project's Secrets
-# arrive. A missing Secret is a red check whose reason prints to stdout, since the runner's log hides
-# stderr: if [ -z "${ADMIN_TOKEN:-}" ]; then echo "missing Secret ADMIN_TOKEN"; exit 1; fi
+# authenticated_write with the spec's write. A server that checks no token gets a write with no token: no
+# human stores a Secret that nothing reads. When the spec's server checks a token, the write reads it from
+# the environment, where the project's Secrets arrive, and a missing Secret is a red check whose reason
+# prints to stdout, since the runner's log hides stderr:
+# if [ -z "${ADMIN_TOKEN:-}" ]; then echo "missing Secret ADMIN_TOKEN"; exit 1; fi
 set -euo pipefail
 
 authenticated_write() {
