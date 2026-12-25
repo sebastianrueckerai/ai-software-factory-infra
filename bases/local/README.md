@@ -127,10 +127,14 @@ its primary away from a drained node and the budgets of its instances,
 the drain leaving OpenBao's server in place on sf-1, the unseal with the
 live seed file's key (read, never used), a stop within docker's 300
 seconds under the live load, and the length of the copy of the live
-state. A restore rewinds everything the instance holds, but not what it
-wrote outside itself in between: the database's write-ahead log and
-backups in the bucket, the push mirrors, the issues and comments on
-GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
+state. A restore rewinds everything the instance holds, and on the live
+base the database's archive in the backup bucket: `save` notes its moment
+in `.saved-at`, and `restore` moves every object the archive got from
+that moment on to `stale/<moment>/` before the instance starts. A replica
+reads the archive before it follows the primary, so the log of the
+history thrown away would lead it past the restored primary. If the move
+fails, the instance stays stopped and `restore` says so. A restore does
+not rewind the push mirrors and the issues and comments on GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
 when the database's daily backup and Forgejo's dump run.
 
 ## The trial's factory
