@@ -122,10 +122,12 @@ spec:
     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}, runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
 EOF
     kubectl wait --for=condition=Ready "pod/$pod" --timeout=5m >/dev/null
-    banner=$(kubectl exec "$pod" -- dmesg | grep -m1 gVisor) || {
-      echo "sf-$i: $pod runs, but not under gVisor" >&2; exit 1
-    }
-    echo "sf-$i: $pod dmesg: $banner; kernel $(kubectl exec "$pod" -- uname -r)"
+    kernel=$(kubectl exec "$pod" -- uname -r)
+    case $kernel in
+    *gvisor*) ;;
+    *) echo "sf-$i: $pod runs, but not under gVisor: its kernel is $kernel" >&2; exit 1 ;;
+    esac
+    echo "sf-$i: $pod kernel $kernel"
     kubectl delete pod "$pod" --wait=false >/dev/null
   done
   say "versions"
@@ -425,6 +427,10 @@ case $cmd in
     ;;
   round)
     talos=${3:?Talos version} k8s=${4:?Kubernetes version}
+    client=$(talosctl version --client | sed -n 's/^[[:space:]]*Tag:[[:space:]]*//p')
+    [ "$client" = "$talos" ] || {
+      echo "round: talosctl on this machine is $client, and only talosctl $talos knows the upgrade paths of Talos $talos: install it first; nothing was saved or upgraded" >&2; exit 1
+    }
     before=$(versions)
     at=$(date +%T)
     "$here/base" "$name" save || {

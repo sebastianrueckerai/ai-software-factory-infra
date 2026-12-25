@@ -40,8 +40,8 @@ yet, so containerd falls back to the upstream registries. Above the node
 layer, the live base is re-seeded by `docs/reseed-runbook.md` from section 3.
 
 `base NAME check` waits for every node Ready and Cilium healthy, starts a
-pod of RuntimeClass `gvisor` on each node and reads gVisor's banner from
-its `dmesg`, prints the Talos, extension, Kubernetes, Cilium and Flux
+pod of RuntimeClass `gvisor` on each node and reads gVisor's kernel name
+from its `uname -r`, prints the Talos, extension, Kubernetes, Cilium and Flux
 versions that run, waits until every Deployment, StatefulSet and CNPG
 cluster serves, and where Flux has Kustomizations, asks each for a reconcile and waits
 until that reconcile is done and Ready (a Ready from before a stop
@@ -70,7 +70,9 @@ to v1.14.8 on the trial, 2026-12-16.
 
 `base NAME round TALOS K8S` is the whole update of one instance, the one
 command a local agent runs: `save`, `upgrade TALOS K8S`, `check`, and on
-the trial `card`. When a step after `save` fails, it runs `restore` and
+the trial `card`. It refuses before the save unless `talosctl` on this
+machine is at TALOS: an older one does not know the upgrade paths of the
+new Talos, such as its newest Kubernetes minor. When a step after `save` fails, it runs `restore` and
 `check` and exits non-zero with one line that names the step and says the
 instance is back at the saved state. On success it prints the versions
 before and after and keeps the saved copy until the next `save`.
