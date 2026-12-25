@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# Filed from the console by controller on 2026-12-25.
+repository: whiteboard6/whiteboard6
+merge_rule: human
+autonomy: autonomous
+objects: factory
+agents: coder
+process: spec
+template: ts-go
+namespaces: [whiteboard6-staging]
+environments:
+  - {namespace: whiteboard6-staging, path: deploy/staging}
+routines:
+  - name: update
+    title: Update the dependencies
+    why: A known vulnerability stays in main until an update moves it, so the daily scan starts the template's update for each fix a unit moves.
+    files: pull-request
+    pass: update
+    while_open: hold
