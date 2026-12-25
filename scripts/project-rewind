@@ -92,6 +92,8 @@ kind: Cluster
 metadata: {name: $copy, namespace: $pg}
 spec:
   instances: 1
+  # a lone instance's budget allows no eviction and would hold a node's drain for good
+  enablePDB: false
   # never takes a node from a session or a platform pod
   priorityClassName: factory-session
   imageName: $(jq -r .spec.imageName <<<"$spec")

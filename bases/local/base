@@ -233,6 +233,27 @@ started() {
   wake
   check
 }
+# the database's archive in the backup bucket, back at the save: what the
+# instance archived from moment $1 (UTC) on moves out of the archive's path.
+# A replica reads the archive before it follows the primary, so the log of
+# the history a restore threw away would lead it past the restored primary
+archive_back() {
+  [ -n "$1" ] || return 1
+  store=$repo/k8s/platform/cnpg/objectstore.yaml
+  path=$(sed -n 's|^ *destinationPath: *s3://||p' "$store") url=$(sed -n 's|^ *endpointURL: *||p' "$store")
+  bucket=${path%%/*} region=${url#https://}
+  s3() (
+    eval "$(grep '^HETZNER_S3_' "$HOME/repos/ai-software-factory/.env.tools")"
+    AWS_ACCESS_KEY_ID=$HETZNER_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$HETZNER_S3_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=${region%%.*} \
+      aws --endpoint-url "$url" "$@"
+  )
+  keys=$(s3 s3api list-objects-v2 --bucket "$bucket" --prefix "${path#*/}/" --query "Contents[?LastModified>=\`\"$1\"\`].Key" --output text) || return 1
+  for key in $keys; do
+    [ "$key" != None ] || continue
+    say "archived after the save, moved to stale/$1/: $key"
+    s3 s3 mv --only-show-errors "s3://$bucket/$key" "s3://$bucket/stale/$1/$key" || return 1
+  done
+}
 versions() {
   echo "Talos $(for i in $nodes; do talos_of "$i"; done | sort -u | paste -sd,), Kubernetes $(kubectl version -o json 2>/dev/null | jq -r .serverVersion.gitVersion), kubelets $(kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.kubeletVersion}' | tr ' ' '\n' | sort -u | paste -sd,)"
 }
@@ -401,9 +422,10 @@ case $cmd in
       start
       echo "$box exited $code: its nodes did not power down cleanly, nothing saved" >&2; exit 1
     }
+    at=$(date -u +%Y-%m-%dT%H:%M:%S)
     say "copy $STATE to $saved, $((size / 1048576)) GiB"
     rm -rf "$saved.new"
-    cp -a --sparse=always "$STATE" "$saved.new" || {
+    cp -a --sparse=always "$STATE" "$saved.new" && echo "$at" >"$saved.new/.saved-at" || {
       rm -rf "$saved.new"
       start
       echo "the copy failed, nothing saved" >&2; exit 1
@@ -422,6 +444,12 @@ case $cmd in
     say "put $saved back in place of $STATE"
     find "$STATE" -mindepth 1 -maxdepth 1 ! -name .lock -exec rm -rf {} +
     cp -a --sparse=always "$saved/." "$STATE/"
+    if [ "$name" = local ]; then
+      at=$(cat "$saved/.saved-at")
+      archive_back "$at" || {
+        echo "the disks are back and $box is stopped, but the database's archive is not back at the save of $at: run restore again" >&2; exit 1
+      }
+    fi
     start
     say "restored"
     ;;
