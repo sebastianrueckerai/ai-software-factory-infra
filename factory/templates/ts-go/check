@@ -19,6 +19,9 @@ bash check
 bash check changed
   The same checks, with the Go tests of only the packages the change since
   origin/HEAD reaches, without -race, and no Go test when nothing changed.
+  The factory runs it when a coding agent ends, before the push. It must stay
+  quick: at 840 seconds the factory stops it and pushes with no verdict.
+  Narrow it when the project's suites grow.
 bash check fix
   Runs gofmt -w on the Go files, and nothing else.
 bash check measure
