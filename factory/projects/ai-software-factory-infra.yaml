@@ -1,7 +1,9 @@
 # yaml-language-server: $schema=../schema/project.schema.json
-# This repository: human-only, every issue goes to the human lane.
+# This repository: no coding agent works here, and every issue goes to the
+# human lane. The factory merges its own pull requests here at full auto.
 repository: sf/ai-software-factory-infra
-merge_rule: human
+merge_rule: auto
+autonomy: autonomous
 objects: seed
 agents: none
 # the platform's alerts file human-lane issues here
