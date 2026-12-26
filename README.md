@@ -2,7 +2,9 @@
 
 What the cluster is: OpenTofu for Hetzner Cloud servers, Talos machine
 configs, Flux-managed platform manifests. Design lives in the
-ai-software-factory repo. Human-only repository, agents never write here.
+ai-software-factory repo. No coding agent writes here: a human does, and the
+factory merges its own mechanical pull requests (schema copies, image pins
+and the moves that follow the upstream lists).
 
 ## Flux layout
 
@@ -205,9 +207,10 @@ alert of source `read`, without an issue. The workflow
 `.forgejo/workflows/config-check.yml` runs the same check on every push
 to main and is red for such a commit; it also fails when `schema/`
 differs from what the pinned factoryd generates. It runs on the org
-runner (`ubuntu-latest`): this repository is human-only, so the
-privileged runner only ever runs what a human pushed to `main`, the
-same trust as the code repository's main CI. Its `FACTORYD_IMAGE`
+runner (`ubuntu-latest`): no coding agent writes this repository, so the
+privileged runner only ever runs what a human pushed to `main` or what the
+factory's own routines merged there, the same trust as the code
+repository's main CI. Its `FACTORYD_IMAGE`
 digest follows factoryd: every factoryd roll updates it (and
 `factory/schema/` when the types changed). Flux applies a push to main
 before that verdict, so the workflow's steps are one script,
