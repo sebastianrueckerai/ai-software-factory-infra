@@ -539,13 +539,13 @@ risk:
     - {class: policy, paths: ["k8s/platform/openbao/**", "scripts/openbao-parts", "clusters/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
-    # the job that updates the nodes, the nodes' configuration, what Flux
-    # applies and patches, and the check that keeps every other file out of
+    # the job that updates the nodes, the job that restores the parts, the
+    # nodes' configuration, what Flux applies and patches, and the check that keeps every other file out of
     # the guarded namespaces. The wanted versions alone stay with the update
     # cards: the script and the admission policy refuse every value that is
     # not a release under the makers' names with a digest
     - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env"]}
-    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
+    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay

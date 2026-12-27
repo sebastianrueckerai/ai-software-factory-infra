@@ -1,0 +1,71 @@
+# Only Flux's part part-guard (clusters/sf/part-guard.yaml) writes a workload
+# here, and only the CronJob and Job controllers make its Jobs and pods: any
+# other pod of this namespace could use the guard's account and read its
+# backups. The rule is the one of k8s/platform/node-update/admission.yaml,
+# which tells its reasons, and it also holds the rights, the lock and the
+# volume of this namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: part-guard}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: part-guard}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, CONNECT]
+        resources: [pods, pods/exec, pods/attach, pods/portforward, pods/proxy, pods/ephemeralcontainers, replicationcontrollers, configmaps]
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets, replicasets]
+      - apiGroups: [batch]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      # who holds rights here, the lock and the backups' volume. A claim is
+      # changed after its creation by the binder and the scheduler alone
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [roles, rolebindings]
+      - apiGroups: [coordination.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [leases]
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, DELETE]
+        resources: [persistentvolumeclaims]
+  matchConditions:
+    # the cluster's own ConfigMaps, such as kube-root-ca.crt, are not the job's
+    - name: not-another-configmap
+      expression: "request.resource.resource != 'configmaps' || object.metadata.name == 'state' || object.metadata.name.startsWith('part-guard-')"
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    # a DELETE has the old object alone
+    - name: meta
+      expression: "request.operation == 'DELETE' ? oldObject.metadata : object.metadata"
+    - name: flux
+      expression: >-
+        variables.user == 'system:serviceaccount:flux-system:kustomize-controller' && request.operation != 'CONNECT' && has(variables.meta.labels) && 'kustomize.toolkit.fluxcd.io/name' in variables.meta.labels && variables.meta.labels['kustomize.toolkit.fluxcd.io/name'] == 'part-guard' && 'kustomize.toolkit.fluxcd.io/namespace' in variables.meta.labels && variables.meta.labels['kustomize.toolkit.fluxcd.io/namespace'] == 'flux-system'
+  validations:
+    # the garbage collector takes the finalizer off a finished Job that the
+    # TTL controller deletes, and off its pods
+    - expression: >-
+        variables.flux || (request.kind.kind == 'Job' && variables.user in
+         ['system:serviceaccount:kube-system:cronjob-controller', 'system:serviceaccount:kube-system:job-controller']) ||
+        (request.kind.kind == 'Pod' && variables.user == 'system:serviceaccount:kube-system:job-controller') || (request.kind.kind in ['Job', 'Pod'] && request.operation == 'UPDATE' &&
+         variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && object.spec == oldObject.spec) ||
+        (request.kind.kind == 'ConfigMap' && object.metadata.name == 'state' && variables.user == 'system:serviceaccount:part-guard:part-guard') || (request.kind.kind == 'Lease' && request.operation == 'UPDATE' && variables.user == 'system:serviceaccount:part-guard:part-guard') || (request.kind.kind == 'PersistentVolumeClaim' && request.operation == 'DELETE' && variables.user == 'system:serviceaccount:kube-system:namespace-controller')
+      message: in part-guard only Flux's part part-guard writes workloads, rights, claims and the script, only the Job and CronJob controllers run them, only the job writes its state, and nobody executes in a pod
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: part-guard}
+spec:
+  policyName: part-guard
+  validationActions: [Deny]

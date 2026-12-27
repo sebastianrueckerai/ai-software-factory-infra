@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs k8s/platform/openbao/config.sh in openbao-0 with the root token, then
 # writes role and policy openbao-config, with which CronJob openbao-config
-# logs in from then on. Once per OpenBao, and again after a restore whose
+# logs in from then on, and role and policy part-guard. Once per OpenBao, and again after a restore whose
 # Kubernetes auth refuses the new cluster (README "OpenBao SSH CA"). Reads
 # BAO_TOKEN from the environment; the token goes over stdin, never into an
 # argument, and nothing prints it.
@@ -57,7 +57,16 @@ HCL
 bao write auth/kubernetes/role/openbao-config bound_service_account_names=openbao-config \
   bound_service_account_namespaces=platform audience=openbao token_policies=openbao-config \
   token_ttl=5m token_max_ttl=5m >/dev/null
-echo "openbao-config-bootstrap: role and policy openbao-config written"
+# The guard of the parts (k8s/platform/part-guard) reads a raft snapshot, which
+# the barrier key encrypts, and nothing else. A restore checks by this login
+# that the snapshot is in.
+bao policy write part-guard - >/dev/null <<'HCL'
+path "sys/storage/raft/snapshot" { capabilities = ["read"] }
+HCL
+bao write auth/kubernetes/role/part-guard bound_service_account_names=part-guard \
+  bound_service_account_namespaces=part-guard audience=openbao token_policies=part-guard \
+  token_ttl=5m token_max_ttl=5m >/dev/null
+echo "openbao-config-bootstrap: roles and policies openbao-config and part-guard written"
 SH
 )
 printf '%s\n' "$BAO_TOKEN" | kubectl -n platform exec -i openbao-0 -- sh -c "read -r BAO_TOKEN; export BAO_TOKEN; $script"

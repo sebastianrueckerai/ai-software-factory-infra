@@ -4,5 +4,6 @@ resources:
   - flux-system
   - platform.yaml
   - node-update.yaml
+  - part-guard.yaml
   - factory.yaml
   - notifications.yaml

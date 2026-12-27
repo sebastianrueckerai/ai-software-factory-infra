@@ -9,6 +9,10 @@
 #            LiteLLM with the fake provider, the gateway, factoryd
 #   card     one issue in the demo project, followed to its merge
 #   check    every part healthy, and nothing of the live factory named
+#   part-guard PART [OLD NEW]
+#            the job k8s/platform/part-guard on one part: a backup, the part's
+#            data broken, the restore. With two image tags the part first moves
+#            from OLD, which must run, to NEW, by a commit that Flux applies
 set -eu
 # the image's Python, which has PyYAML, before the home directory's
 export PATH="/usr/bin:$PATH"
@@ -85,9 +89,10 @@ PY
 }
 
 # No rendering for the trial may name a live bucket, the live database
-# archive, the GitHub mirror or the live object storage.
+# archive, the GitHub mirror or the live object storage. An archive of the
+# trial's own (bases/local/backups) has another store's name.
 refuse() {
-  if grep -nE 'aisoftwarefactory-(forgejo|backups|gomod|sessions|signoz)|sf-cluster-v[0-9]|barmanObjectName|MINIO_|github-mirror|github\.com/[^ ]*\.git|(value|[eE]ndpoint[A-Za-z_]*): *"?https://[^ ]*your-objectstorage\.com' "$@"; then
+  if grep -nE 'aisoftwarefactory-(forgejo|backups|gomod|sessions|signoz)|sf-cluster-v[0-9]|barmanObjectName"?: *"?sf-cluster|MINIO_|github-mirror|github\.com/[^ ]*\.git|(value|[eE]ndpoint[A-Za-z_]*): *"?https://[^ ]*your-objectstorage\.com' "$@"; then
     die "the lines above name the live factory's storage or mirror: refused"
   fi
 }
@@ -181,6 +186,21 @@ minted() { # <name> <user> <token name> <scopes json> [repositories json]: secre
   kubectl -n factory create secret generic "$n" --from-literal=token="$(token "$@")" >/dev/null
 }
 
+# <user> <dir> <git arguments>: with only this helper, as a configured
+# one would store the trial's login
+g() {
+  u=$1 d=$2; shift 2
+  v=FORGEJO_$(echo "$u" | tr a-z- A-Z_)_PASSWORD
+  git -C "$d" -c credential.helper= -c "credential.helper=!f() { echo username=$u; sed -n 's/^$v=/password=/p' '$SEED_ENV' | tail -1; }; f" "$@"
+}
+# as factory-admin until main is protected (logins), then as the
+# controller, as on the live base
+protected() { [ "$(status "$FJ/api/v1/repos/$1/branch_protections/main")" = 200 ]; }
+push() {
+  if protected "$2"; then u=controller; else u=factory-admin; fi
+  g $u "$1" push -q --no-verify "$FJ/$2.git" "$3:refs/heads/main"
+}
+
 # org sf's repositories: the live factory's code at its commit, once, and
 # this tree, where the demo project takes the load test's place, at every
 # run; then the document repository
@@ -192,20 +212,6 @@ repos() {
     [ "$(status "$FJ/api/v1/repos/sf/$n")" = 200 ] ||
       fj -o /dev/null -X POST "$FJ/api/v1/orgs/sf/repos" -d "{\"name\":\"$n\",\"private\":true,\"auto_init\":${r##*:},\"default_branch\":\"$b\"}"
   done
-  # <user> <dir> <git arguments>: with only this helper, as a configured
-  # one would store the trial's login
-  g() {
-    u=$1 d=$2; shift 2
-    v=FORGEJO_$(echo "$u" | tr a-z- A-Z_)_PASSWORD
-    git -C "$d" -c credential.helper= -c "credential.helper=!f() { echo username=$u; sed -n 's/^$v=/password=/p' '$SEED_ENV' | tail -1; }; f" "$@"
-  }
-  # as factory-admin until main is protected (logins), then as the
-  # controller, as on the live base
-  protected() { [ "$(status "$FJ/api/v1/repos/$1/branch_protections/main")" = 200 ]; }
-  push() {
-    if protected "$2"; then u=controller; else u=factory-admin; fi
-    g $u "$1" push -q --no-verify "$FJ/$2.git" "$3:refs/heads/main"
-  }
   protected sf/ai-software-factory-code ||
     push "$code" sf/ai-software-factory-code "$(cat "$R/code-commit")"
   idx=$R/index
@@ -261,6 +267,38 @@ logins() {
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
+# the logins of the two stores: the trial's own and the live one's read login
+store_login() {
+  export DOCKER_CONFIG="$STATE/trial-docker"
+  mkdir -p "$DOCKER_CONFIG" "$STATE/live" "$STATE/store"
+  var FORGEJO_FACTORY_ADMIN_PASSWORD | "$crane" auth login git.aisoftwarefactory.world -u factory-admin --password-stdin >/dev/null 2>&1
+  (
+    umask 077
+    lk -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d |
+      jq -Rn '{auths: {"git.aisoftwarefactory.world": {auth: ("factory-registry-read:" + input | @base64)}}}' >"$STATE/live/config.json"
+  )
+}
+store_logout() {
+  rm -rf "${STATE:?}/live" "${STATE:?}/store" "${STATE:?}/trial-docker"
+  unset DOCKER_CONFIG
+}
+# <path> <digest>: from the live store into the trial's; fails when the live
+# store lacks it
+copy_image() {
+  ref=git.aisoftwarefactory.world/$1 out=$STATE/store/$(echo "$1" | tr / _)
+  [ "$("$crane" digest "$ref@$2" 2>/dev/null)" != "$2" ] || return 0
+  if ! live crane manifest "$ref@$2" >/dev/null 2>&1; then
+    echo "not in the live store: $1@$2"
+    return 1
+  fi
+  rm -rf "${out:?}"
+  live crane pull --format oci "$ref@$2" "$out" 2>>"$R/crane.log"
+  "$crane" push "$out" "$ref:trial-$(echo "${2#sha256:}" | cut -c1-12)" >/dev/null 2>>"$R/crane.log"
+  rm -rf "${out:?}"
+  [ "$("$crane" digest "$ref@$2")" = "$2" ] || die "$ref@$2: the copy's digest differs"
+  echo "copied $1@$2"
+}
+
 # The trial's store gets what its renderings name, copied by digest from the
 # live store with its read login: the outside images and charts by their pin
 # markers, the factory's own images of the live commit, and the charts of
@@ -294,30 +332,12 @@ for doc in yaml.safe_load_all(open(f'{sys.argv[1]}/platform.yaml')):
     if c and c['sourceRef'] == {'kind': 'HelmRepository', 'name': 'upstream', 'namespace': 'flux-system'}:
         print('chart', f"{c['chart']}-{c['version']}.tgz", '-')
 PY
-  export DOCKER_CONFIG="$STATE/trial-docker"
-  mkdir -p "$DOCKER_CONFIG" "$STATE/live" "$STATE/store"
-  var FORGEJO_FACTORY_ADMIN_PASSWORD | "$crane" auth login git.aisoftwarefactory.world -u factory-admin --password-stdin >/dev/null 2>&1
-  (
-    umask 077
-    lk -n factory get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d |
-      jq -Rn '{auths: {"git.aisoftwarefactory.world": {auth: ("factory-registry-read:" + input | @base64)}}}' >"$STATE/live/config.json"
-  )
+  store_login
   while read -r kind path digest; do
     out=$STATE/store/$(echo "$path" | tr / _)
     case $kind in
       image)
-        ref=git.aisoftwarefactory.world/$path
-        [ "$("$crane" digest "$ref@$digest" 2>/dev/null)" = "$digest" ] && continue
-        if ! live crane manifest "$ref@$digest" >/dev/null 2>&1; then
-          echo "not in the live store: $path@$digest"
-          continue
-        fi
-        rm -rf "$out"
-        live crane pull --format oci "$ref@$digest" "$out" 2>>"$R/crane.log"
-        "$crane" push "$out" "$ref:trial-$(echo "${digest#sha256:}" | cut -c1-12)" >/dev/null 2>>"$R/crane.log"
-        rm -rf "$out"
-        [ "$("$crane" digest "$ref@$digest")" = "$digest" ] || die "$ref@$digest: the copy's digest differs"
-        echo "copied $path@$digest"
+        copy_image "$path" "$digest" || continue
         ;;
       chart)
         [ "$(status "$FJ/api/packages/upstream/helm/$path")" = 200 ] && continue
@@ -338,8 +358,7 @@ PY
     rm -f "$STATE/store/$pkg"
     echo "copied file $path"
   done
-  rm -rf "$STATE/live" "$STATE/store" "$DOCKER_CONFIG"
-  unset DOCKER_CONFIG
+  store_logout
 }
 
 # OpenBao with its key in one part, since the trial has one node, and the part
@@ -358,7 +377,265 @@ unseal() {
   "$repo/scripts/openbao-parts" wait
 }
 
+# The trial's own place for backups: bucket backups of its S3 server, which the
+# database cluster archives to from here on and Forgejo's dump goes to.
+backups() {
+  kubectl -n factory rollout status deploy/s3 --timeout=5m
+  kubectl -n factory exec deploy/s3 -- mkdir -p /data/backups
+  address=$(kubectl -n factory get service s3 -o jsonpath='{.spec.clusterIP}')
+  kubectl kustomize --load-restrictor LoadRestrictionsNone "$here/backups" | sed "s/S3_ADDRESS/$address/" >"$R/backups.yaml"
+  refuse "$R/backups.yaml"
+  kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/cnpg/barman" >/dev/null
+  kubectl -n cnpg-system wait --for=condition=Available deploy --all --timeout=10m >/dev/null
+  kubectl apply --server-side --force-conflicts -f "$R/backups.yaml" >/dev/null
+  kubectl -n platform patch cluster sf-cluster --type merge --field-manager=local-base -p '{"spec": {"plugins": [
+    {"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true, "parameters": {"barmanObjectName": "trial-backups", "serverName": "trial"}}]}}' >/dev/null
+  t0=$(date +%s)
+  until psql -c "SELECT pg_switch_wal()" >/dev/null 2>&1 &&
+    [ "$(psql -c "SELECT last_archived_wal IS NOT NULL AND (last_failed_time IS NULL OR last_archived_time > last_failed_time) FROM pg_stat_archiver")" = t ] &&
+    kubectl -n platform get pod sf-cluster-1 -o json | jq -e 'any(.spec.containers[], .spec.initContainers[]; .name == "plugin-barman-cloud")' >/dev/null; do
+    [ $(($(date +%s) - t0)) -lt 900 ] || die "the database cluster does not archive to the trial's S3 after 15 minutes: kubectl -n platform logs sf-cluster-1 -c plugin-barman-cloud"
+    sleep 10
+  done
+  kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null
+}
+
+# the job of this tree, each minute, as Flux and with the mark of its part,
+# which its admission policy asks for
+guard() {
+  ! kubectl -n flux-system get kustomization part-guard >/dev/null 2>&1 ||
+    kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":true}}' >/dev/null
+  kubectl -n factory get configmap part-move >/dev/null 2>&1 || kubectl -n factory create configmap part-move >/dev/null
+  kubectl kustomize "$repo/k8s/platform/part-guard" |
+    sed -E "s|^( *schedule): .*|\1: '* * * * *'|" |
+    kubectl label --local --overwrite -f - -o yaml \
+      kustomize.toolkit.fluxcd.io/name=part-guard kustomize.toolkit.fluxcd.io/namespace=flux-system |
+    kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f - >/dev/null
+  BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
+}
+# factoryd's side of the protocol
+ask() { # <phase> <seconds until its deadline>
+  deadline=$(date -u -d "+$2 seconds" +%FT%TZ)
+  kubectl -n factory patch configmap part-move --type merge -p \
+    "{\"data\": {\"id\": \"$id\", \"part\": \"$part\", \"phase\": \"$1\", \"deadline\": \"$deadline\"}}" >/dev/null
+  say "asked: $1 of $part, id $id, deadline $deadline"
+}
+answered() { # <wanted phase of the answer>
+  t0=$(date +%s) seen=""
+  while :; do
+    st=$(kubectl -n part-guard get configmap state -o json)
+    now=$(printf '%s' "$st" | jq -r '.data // {} | select((.job // "") != "") | "\(.job): \(.step), try \(.tries) \(.last // "")"')
+    [ "$now" = "$seen" ] || echo "$(date +%T) $now"
+    seen=$now
+    got=$(printf '%s' "$st" | jq -r --arg i "$id" --arg d "$deadline" '.data // {} | select(.id == $i and .deadline == $d and (.job // "") == "") | .phase')
+    [ -z "$got" ] || break
+    [ $(($(date +%s) - t0)) -lt 5400 ] || die "no answer after 90 minutes: kubectl -n part-guard logs -l app.kubernetes.io/name=part-guard --prefix"
+    sleep 5
+  done
+  echo "answered: $got: $(printf '%s' "$st" | jq -r .data.why)"
+  [ "$got" = "$1" ] || die "the guard answered $got, not $1"
+}
+bao() { # <script>: with the trial's root token
+  var OPENBAO_ROOT_TOKEN | kubectl -n platform exec -i openbao-0 -- sh -c "IFS= read -r BAO_TOKEN; export BAO_TOKEN; $1"
+}
+# the part's databases, each with a table of its own to drop
+tables() {
+  case $part in
+    forgejo) echo "forgejo issue" ;;
+    litellm) echo 'litellm "LiteLLM_VerificationToken"' ;;
+    temporal) printf 'temporal executions\ntemporal_visibility executions_visibility\n' ;;
+  esac
+}
+# the word in the part's data: before the backup "before", then "after"
+mark() { # <word>
+  [ "$part" != openbao ] || bao "bao kv put -mount=factory part-guard-proof word=$1" >/dev/null
+  tables | while read -r db _; do
+    psql -d "$db" -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS part_guard_proof" -c "CREATE TABLE part_guard_proof AS SELECT '$1' AS word" </dev/null
+  done
+  if [ "$part" = forgejo ]; then
+    [ "$(status "$FJ/api/v1/repos/sf/part-guard-proof")" = 200 ] ||
+      fj -o /dev/null -X POST "$FJ/api/v1/orgs/sf/repos" -d '{"name":"part-guard-proof","private":true,"auto_init":true,"default_branch":"main"}'
+    [ "$(status "$FJ/api/v1/repos/sf/part-guard-proof/raw/$1")" = 200 ] ||
+      fj -o /dev/null -X POST "$FJ/api/v1/repos/sf/part-guard-proof/contents/$1" -d '{"content":"eA==","message":"proof"}'
+  fi
+}
+# the data is the one of the backup, and the part answers
+proven() {
+  if [ "$part" = openbao ]; then
+    word=$(bao "bao kv get -mount=factory -field=word part-guard-proof")
+    [ "$word" = before ] || die "OpenBao holds '$word', not the data of the backup"
+  fi
+  tables | while read -r db table; do
+    seen=$(psql -d "$db" -c "SELECT word || ' ' || (to_regclass('$table') IS NOT NULL) FROM part_guard_proof" </dev/null)
+    [ "$seen" = "before true" ] || die "the database $db holds '$seen': want the word of the backup and the dropped table $table"
+    echo "$db: the word and the table $table are the backup's"
+  done || exit 1
+  t0=$(date +%s)
+  case $part in
+    forgejo)
+      until [ "$(status "$FJ/api/v1/user")" = 200 ]; do
+        [ $(($(date +%s) - t0)) -lt 300 ] || die "Forgejo does not answer after 5 minutes"
+        sleep 5
+      done
+      seen="$(status "$FJ/api/v1/repos/sf/part-guard-proof/raw/before") $(status "$FJ/api/v1/repos/sf/part-guard-proof/raw/after")"
+      [ "$seen" = "200 404" ] || die "the repository part-guard-proof answers '$seen' for the files before and after, not '200 404'"
+      ;;
+    litellm)
+      kubectl get --raw /api/v1/namespaces/platform/services/litellm:4000/proxy/health/readiness | jq -e '.db == "connected"' >/dev/null ||
+        die "LiteLLM does not reach its database"
+      ;;
+    temporal)
+      # factoryd stops at its start without Temporal
+      kubectl -n factory rollout restart deploy/factoryd >/dev/null
+      kubectl -n factory rollout status deploy/factoryd --timeout=10m
+      ;;
+    openbao) [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq -r .sealed)" = false ] || die "OpenBao is sealed" ;;
+  esac
+  say "$part answers, with the data of the backup"
+}
+# the images of the part's data plane, which its migrations come with
+images() {
+  case $part in
+    forgejo) echo code.forgejo.org/forgejo/forgejo ;;
+    temporal) echo docker.io/temporalio/server docker.io/temporalio/admin-tools ;;
+    litellm) echo ghcr.io/berriai/litellm ;;
+    openbao) echo quay.io/openbao/openbao ;;
+  esac
+}
+# the tags that the part's Deployments and StatefulSets run
+running() {
+  kubectl get pods -A -l "app.kubernetes.io/instance=$part" -o json | jq -r --arg image "$(images | cut -d' ' -f1)" '
+    [.items[] | select(all(.metadata.ownerReferences[]?; .kind != "Job")) | .spec.containers[].image | select(contains($image + ":"))
+      | split("@")[0] | split(":") | last] | unique | join(",")'
+}
+runs() { [ "$(running)" = "$1" ]; }
+# <tag>: the part's images at this tag in the file of the trial's main, with
+# the digests that the live store has for it, copied into the trial's store
+commit_version() {
+  tag=$1
+  file=k8s/platform/$part/helmrelease.yaml
+  work=$(mktemp -d) && [ -d "$work" ] || die "no directory for the change"
+  g factory-admin "$repo" fetch -q "$FJ/sf/ai-software-factory-infra.git" main
+  parent=$(git -C "$repo" rev-parse FETCH_HEAD)
+  git -C "$repo" show "$parent:$file" >"$work/file"
+  store_login
+  for image in $(images); do
+    digest=$(live crane digest --platform linux/amd64 "git.aisoftwarefactory.world/upstream/$image:$tag") ||
+      die "the live store has no $image:$tag. The code repository's upstream-images.txt names what it has"
+    copy_image "upstream/$image" "$digest" || die "$image:$tag was not copied"
+    # the lines after the image's own pin marker, up to the first that is none
+    awk -v pin="# pin $image" -v tag="$tag" -v digest="$digest" '
+      { line = $0; sub(/^ */, "", line) }
+      line == pin { hit = 1; print; next }
+      hit && line !~ /^#/ {
+        gsub(/sha256:[0-9a-f][0-9a-f]*/, digest)
+        if ($0 ~ /tag: "[^"@]*"/) { short = tag; sub(/-rootless$/, "", short); sub(/tag: "[^"]*"/, "tag: \"" short "\"") }
+        else if ($0 ~ /tag: "/) sub(/tag: "[^@]*@/, "tag: \"" tag "@")
+        else sub(/:[^:@]*@sha256/, ":" tag "@sha256")
+        hit = 0
+      }
+      { print }' "$work/file" >"$work/next"
+    grep -q "$digest" "$work/next" || die "$file names no $image after its pin marker"
+    mv "$work/next" "$work/file"
+  done
+  store_logout
+  blob=$(git -C "$repo" hash-object -w "$work/file")
+  GIT_INDEX_FILE=$work/index git -C "$repo" read-tree "$parent"
+  GIT_INDEX_FILE=$work/index git -C "$repo" update-index --cacheinfo "100644,$blob,$file"
+  tree=$(GIT_INDEX_FILE=$work/index git -C "$repo" write-tree)
+  rm -rf "${work:?}"
+  push "$repo" sf/ai-software-factory-infra "$(git -C "$repo" commit-tree "$tree" -p "$parent" -m "trial: $part $tag")"
+  kubectl -n flux-system annotate gitrepository flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
+}
+# <tag>: until the part runs it on its own migrated data
+move() {
+  commit_version "$1"
+  t0=$(date +%s)
+  until runs "$1" && kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
+    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null; do
+    # OpenBao's pod keeps its old image until it is deleted
+    [ "$part" != openbao ] || [ "$(kubectl -n platform get statefulset openbao -o json | jq -r '.status.currentRevision == .status.updateRevision')" = true ] ||
+      kubectl -n platform delete pod openbao-0 >/dev/null
+    [ $(($(date +%s) - t0)) -lt 1800 ] || die "$part does not run $1 after 30 minutes, but $(running)"
+    sleep 20
+  done
+  say "$part runs $1"
+}
+flux_held() { # <true or false>
+  held=$(kubectl -n flux-system get kustomization platform -o json | jq '.spec.suspend // false')/$(kubectl get helmrelease -A -o json | jq --arg p "$part" '.items[] | select(.metadata.name == $p) | .spec.suspend // false')
+  [ "$held" = "$1/$1" ]
+}
+
 case $1 in
+  part-guard)
+    part=${2:-} old=${3:-} new=${4:-}
+    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW], or part-guard postgres|cnpg-operator|barman-plugin"
+    case $part in
+      forgejo | temporal | litellm | openbao) data=true ;;
+      postgres | cnpg-operator | barman-plugin) data=false ;;
+      *) die "$usage" ;;
+    esac
+    if [ -n "$old" ]; then
+      { [ -n "$new" ] && $data; } || die "$usage"
+      runs "$old" || die "$part runs $(running), not $old. A downgrade on migrated data proves nothing: set $old in this tree's k8s/platform/$part/helmrelease.yaml, then build the trial again"
+    fi
+    say "the trial's own place for backups"
+    backups
+    say "the job of this tree"
+    guard
+    id=proof-$(date +%s)
+    mark before
+    before=$(running)
+    ask backup 3600
+    answered backed-up
+    if ! $data; then
+      ask restore 3600
+      answered failed
+      ask ended 0
+      say "the backup of the database cluster stands, and its restore stays a human's"
+      exit 0
+    fi
+    main=$(fj "$FJ/api/v1/repos/sf/ai-software-factory-infra/branches/main" | jq -r .commit.id)
+    # the guard restores without a verdict at this deadline
+    ask merge 10800
+    if [ -n "$old" ]; then
+      say "$part from $old to $new, by a commit on the trial's main"
+      move "$new"
+    fi
+    say "the data of $part, broken"
+    mark after
+    tables | while read -r db table; do psql -d "$db" -v ON_ERROR_STOP=1 -c "DROP TABLE $table CASCADE" </dev/null; done
+    say "no verdict: the guard restores by itself"
+    ask merge 60
+    answered restored
+    flux_held true || die "Flux is not held after the restore: $held"
+    [ "$(running)" = "$before" ] || die "$part runs $(running) after the restore, not $before"
+    proven
+    since=$(kubectl -n part-guard get configmap state -o jsonpath='{.data.held_since}')
+    say "factoryd's own ask for it, which must not restore twice"
+    ask restore 3600
+    answered restored
+    [ "$(kubectl -n part-guard get configmap state -o jsonpath='{.data.held_since}')" = "$since" ] || die "the guard restored twice"
+    if [ -n "$old" ]; then
+      # Forgejo's own restore brought back the main from before the move
+      if [ "$part" = forgejo ]; then
+        [ "$(fj "$FJ/api/v1/repos/sf/ai-software-factory-infra/branches/main" | jq -r .commit.id)" = "$main" ] || die "main of the trial is not the one from before the move"
+      else
+        say "main names $old again"
+        commit_version "$old"
+      fi
+    fi
+    ask reverted 0
+    t0=$(date +%s)
+    until flux_held false; do
+      [ $(($(date +%s) - t0)) -lt 2400 ] || die "Flux is still held after 40 minutes (platform/$part: $held)"
+      sleep 5
+    done
+    kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
+    kubectl -n flux-system wait --for=condition=Ready kustomization/platform --timeout=30m
+    [ "$(running)" = "$before" ] || die "Flux brought $(running), not $before"
+    proven
+    ;;
   factory)
     say "render clusters/trial and the live factory's code; refuse the live factory's storage"
     render

@@ -5,7 +5,8 @@
 # upstream/<the line>, or at its upstream by digest when the line is
 # marked bootstrap (Forgejo's path, which the store cannot serve) or when
 # it is OpenBao's, whose server runs from the copy and whose unseal
-# DaemonSet starts without the store; a chart
+# DaemonSet starts without the store, or alpine/k8s, whose jobs node-update
+# and part-guard run while Forgejo is down; a chart
 # by an OCIRepository of the store at its digest or by the store's Helm
 # repository at an exact version; a project template's bases by their
 # copies; a bootstrap line's registry through the nodes' mirror of the
@@ -31,9 +32,11 @@ kubectl kustomize k8s/platform >"$tmp/platform.yaml" || {
 kubectl kustomize clusters/sf/flux-system >"$tmp/flux.yaml" || {
   echo "FAIL kustomize clusters/sf/flux-system"; exit 1
 }
-kubectl kustomize k8s/platform/node-update >"$tmp/node-update.yaml" || {
-  echo "FAIL kustomize k8s/platform/node-update"; exit 1
-}
+for d in node-update part-guard; do
+  kubectl kustomize k8s/platform/$d >"$tmp/$d.yaml" || {
+    echo "FAIL kustomize k8s/platform/$d"; exit 1
+  }
+done
 python3 - "$tmp" "$list" <<'PY'
 import base64, glob, hashlib, json, os, re, subprocess, sys, urllib.request, yaml
 tmp, listfile = sys.argv[1], sys.argv[2]
@@ -90,7 +93,7 @@ def pinned(img):
         name = "docker.io/" + name
     if not listfile:
         return True
-    if name == "quay.io/openbao/openbao" and img in copies:
+    if name in ("quay.io/openbao/openbao", "docker.io/alpine/k8s") and img in copies:
         return True
     want = boot.get((name, digest))
     return want is not None and tag in (None, want)
@@ -145,7 +148,7 @@ def scan(docs):
             found.append((where + " SIDECAR_IMAGE", d["stringData"]["SIDECAR_IMAGE"].strip()))
         if d.get("kind") == "ConfigMap" and "helperPod.yaml" in (d.get("data") or {}):
             pods(yaml.safe_load(d["data"]["helperPod.yaml"]), where + " helperPod")
-docs = [d for f in ("platform.yaml", "node-update.yaml", "flux.yaml") for d in yaml.safe_load_all(open(os.path.join(tmp, f))) if d]
+docs = [d for f in ("platform.yaml", "node-update.yaml", "part-guard.yaml", "flux.yaml") for d in yaml.safe_load_all(open(os.path.join(tmp, f))) if d]
 scan(docs)
 sources = {(d["kind"], d["metadata"]["name"]): d["spec"] for d in docs if d.get("kind") in ("HelmRepository", "OCIRepository")}
 helm_env = dict(os.environ, HELM_REGISTRY_CONFIG=os.path.join(tmp, "registry.json"), HELM_REPOSITORY_CACHE=os.path.join(tmp, "cache"))

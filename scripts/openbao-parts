@@ -15,7 +15,10 @@
 #                                    minutes, then the seed file's keys open it
 # It runs against the cluster of $KUBECONFIG. SEED_ENV names a trial's seed
 # file; without it the seed file and the backup bucket are the live ones.
-# Keys pass on stdin and in variables only.
+# Keys pass on stdin and in variables only. place and split also write ConfigMap
+# openbao-unseal/key-generation, a hash that says which parts the nodes hold.
+# The job part-guard restores a snapshot only while it is the one from the
+# backup, so do not split while a part of the cluster moves.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -75,6 +78,13 @@ keep() {
   done
   printf '%s' "$lines" >>"$seed"
   sync "$seed"
+}
+
+# <what the nodes hold>: the hash of the parts, or that it is not settled. A
+# part is 33 random bytes, which no hash gives back.
+generation() {
+  kubectl -n $ns create configmap key-generation --from-literal=fingerprint="$1" --dry-run=client -o yaml |
+    kubectl apply --server-side --force-conflicts --field-manager=openbao-parts -f - >/dev/null
 }
 
 # <node> <key>
@@ -139,6 +149,10 @@ place() {
     return 1
   }
 }
+# what the parts of the last place are, once they are the key in force
+settle() {
+  generation "$(keys 1 | sha256sum | cut -c1-16)" || die "the nodes hold their parts, but ConfigMap $ns/key-generation was not written. Run this again."
+}
 
 # a raft snapshot: the live one goes to the backup bucket, a trial's beside
 # its seed file
@@ -189,13 +203,18 @@ split() {
   [ -n "$token" ] || die "$seed holds no OPENBAO_ROOT_TOKEN. Put it back, then run this again."
   if [ "$t/$n" = "$need/$shares" ]; then
     echo "OpenBao's key has $n part(s) already, and $t open it"
-    [ "$shares" != "$count" ] || place || exit 1
+    if [ "$shares" = "$count" ]; then
+      place || exit 1
+      settle
+    fi
     snapshot
     return
   fi
   [ "$shares" = 1 ] || kubectl get namespace $ns >/dev/null 2>&1 ||
     die "the cluster has no namespace $ns. Let Flux apply k8s/platform/openbao/unseal.yaml, then run this again."
   snapshot
+  ! kubectl get namespace $ns >/dev/null 2>&1 || generation changing ||
+    die "ConfigMap $ns/key-generation was not written. Run this again."
   # what a run that stopped halfway left
   in_bao 'bao operator rotate-keys -cancel' >/dev/null 2>&1 || true
   out=$(in_bao "bao operator rotate-keys -init -key-shares=$shares -key-threshold=$need -verify -format=json") ||
@@ -230,7 +249,11 @@ split() {
   status || die "OpenBao stopped answering at the last step. Run scripts/openbao-parts wait, then split again: it goes on from there."
   [ "$t/$n" = "$need/$shares" ] || abandon "OpenBao refused the new parts"
   echo "OpenBao's key has $n part(s) now, and $t open it"
-  [ "$shares" = "$count" ] || echo "The parts on the nodes open nothing any more: each start waits for the seed file's key."
+  if [ "$shares" = "$count" ]; then
+    settle
+  else
+    echo "The parts on the nodes open nothing any more: each start waits for the seed file's key."
+  fi
   snapshot
 }
 
@@ -284,6 +307,7 @@ case ${1:-} in
     status || die "OpenBao does not answer. Run scripts/openbao-parts wait, then this again."
     [ "$initialized" = true ] || die "OpenBao is not initialised. Follow README, Rebuild step 7."
     place
+    settle
     ;;
   split)
     shift

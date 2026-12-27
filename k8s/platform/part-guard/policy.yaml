@@ -1,0 +1,20 @@
+# The job reaches DNS and the Kubernetes API, through which it executes in the
+# pods of the parts. Nothing reaches the job.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: part-guard, namespace: part-guard}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+    # the entity is the whole node that an API server runs on
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]

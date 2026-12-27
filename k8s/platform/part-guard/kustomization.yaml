@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - access.yaml
+  - factoryd-state.yaml
+  - admission.yaml
+  - policy.yaml
+  - cronjob.yaml
+configMapGenerator:
+  - name: part-guard-script
+    namespace: part-guard
+    files: [guard.sh, repos.py, aside.sh]

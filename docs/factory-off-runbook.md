@@ -16,6 +16,11 @@ bill the same whether the factory runs or not.
 
 ## Switch off: scripts/factory-off
 
+Do not switch off while a part of the cluster moves (`kubectl -n factory get
+configmap part-move`, phase `backup`, `merge` or `restore`): the job
+`part-guard` ignores an ask that is more than 24 hours past its deadline, so
+after a longer pause a failed move is not restored by itself.
+
 Runs from the repo root, aborts before touching anything unless all three
 nodes are Ready and, on the Hetzner base, `.env.tools` holds
 `HETZNER_CI_KEY`. In order:

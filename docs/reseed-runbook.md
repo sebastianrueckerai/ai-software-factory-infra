@@ -131,6 +131,15 @@ kubectl apply -f k8s/platform/cnpg/databases.yaml
 Watch: `kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.phase}'`
 until `Cluster in healthy state`, then one primary + two replicas Running.
 
+For a move of one part that failed, this section and the next are not the way:
+the job `part-guard` restores Forgejo, Temporal, LiteLLM and OpenBao one by one
+([its README](../k8s/platform/part-guard/README.md)). It never restores the
+database cluster: after a failed move of Postgres, its operator or the Barman
+plugin, a human runs the recovery above. The cluster `cluster.yaml` then names
+the last archive as origin and the next sibling as its own, and its
+`recoveryTarget: {targetName: <the restore point in the guard's answer>}`
+stops the recovery before the move.
+
 ## 4. Forgejo and the dump restore
 
 ```sh
@@ -249,6 +258,9 @@ bash scripts/seed-secrets.sh    # pass 2
 ```
 
 ## 7. OpenBao snapshot
+
+On a rebuild only. After a failed move of OpenBao the job `part-guard` does
+the same by itself, with its own snapshot from before the move.
 
 Throwaway init, ship the snapshot, restore, restart, open OpenBao with the
 seed file's keys, give each node its part (README step 7):

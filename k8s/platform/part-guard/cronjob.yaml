@@ -1,0 +1,75 @@
+# Makes the backup before a part of the cluster moves and restores it when the
+# move fails, one step per run (guard.sh). The image is named at its upstream:
+# Forgejo, which holds the factory's copy, can be the part that is down.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: part-guard, namespace: part-guard}
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 20
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: part-guard}
+        spec:
+          serviceAccountName: part-guard
+          restartPolicy: Never
+          priorityClassName: factory-platform
+          tolerations:
+            - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
+          containers:
+            - name: guard
+              # pin docker.io/alpine/k8s
+              image: docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
+              command: [sh, /scripts/guard.sh]
+              env:
+                - {name: HOME, value: /tmp}
+                - name: POD_NAME
+                  valueFrom: {fieldRef: {fieldPath: metadata.name}}
+                - name: POD_UID
+                  valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources:
+                requests: {cpu: 10m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: script, mountPath: /scripts, readOnly: true}
+                - {name: openbao, mountPath: /var/run/secrets/openbao, readOnly: true}
+                - {name: backups, mountPath: /backups}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: script
+              configMap: {name: part-guard-script}
+            # OpenBao's role part-guard demands this audience and may only
+            # read a snapshot (scripts/openbao-config-bootstrap.sh)
+            - name: openbao
+              projected:
+                sources:
+                  - serviceAccountToken: {path: token, audience: openbao, expirationSeconds: 3600}
+            - name: backups
+              persistentVolumeClaim: {claimName: backups}
+            - name: tmp
+              emptyDir: {}
+---
+# The dumps and snapshots, the two newest backups of each part. A volume and
+# not the bucket: a restore needs neither a key nor the way to the internet.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: backups, namespace: part-guard}
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
