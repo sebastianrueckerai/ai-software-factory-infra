@@ -5,7 +5,7 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|save|restore|round|node-update|forget|recreate|openbao|down`
+- `base NAME up|check|upgrade|save|restore|round|node-update|part-guard|forget|recreate|openbao|down`
   builds, checks, upgrades, saves, puts back, recreates the container of
   and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
@@ -99,6 +99,7 @@ capped work (`factory-work.slice`) while it exists:
 
     bases/local/base trial up
     bases/local/base trial round v1.14.8 v1.37.4
+    bases/local/base trial part-guard litellm   # backup, broken data, restore of one part
     bases/local/base trial down   # container, disks, state, saved copy; refuses local
     bases/local/base trial3 up
     bases/local/base trial3 openbao   # OpenBao alone, opened by each two of its three parts
@@ -139,6 +140,38 @@ history thrown away would lead it past the restored primary. If the move
 fails, the instance stays stopped and `restore` says so. A restore does
 not rewind the push mirrors and the issues and comments on GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
 when the database's daily backup and Forgejo's dump run.
+
+## The backups of a part on the trial
+
+`base trial part-guard PART` proves the job `k8s/platform/part-guard` on
+`forgejo`, `temporal`, `litellm` or `openbao`. It needs a trial that is up.
+
+1. It makes the trial's own place for backups (`backups/`): the Barman plugin
+   and the CronJob `forgejo-dump`, both on a bucket of the trial's S3 server.
+   The refusal of the live buckets stays and reads these files too.
+2. It applies the job of this tree, each minute, and suspends Flux's part
+   `part-guard` for that time.
+3. It writes a word into the part's data and asks for the backup.
+4. It changes the word and drops a table of the part (Forgejo: also a commit
+   in repository `sf/part-guard-proof`).
+5. It sets the move to `merge` with a deadline one minute away and gives no
+   verdict. The guard must restore by itself. Then the word, the table and the
+   repository must be the backup's, the part must answer and Flux must be held.
+6. It asks for the restore, as factoryd does later. The guard must answer
+   without a second restore.
+7. It says `reverted`. Flux must go on, and the part must still answer with
+   the old data.
+
+For `postgres`, `cnpg-operator` and `barman-plugin` it makes the backup, and
+the guard must refuse the restore. The command moves no version by itself. To
+prove a real move, take the steps one by one:
+
+    bases/local/base trial part-guard litellm backup
+    # push the newer version to main of the trial's sf/ai-software-factory-infra
+    # and wait until it runs
+    bases/local/base trial part-guard litellm restore
+    # revert that push (Forgejo's own restore did it already)
+    bases/local/base trial part-guard litellm reverted
 
 ## The job on a trial
 

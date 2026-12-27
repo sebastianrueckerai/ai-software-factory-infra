@@ -22,6 +22,10 @@
 #                                               k8s/platform/node-update, each
 #                                               minute, towards these versions
 #   bases/local/base trial card                 one card from issue to merge
+#   bases/local/base trial part-guard PART [backup|restore|reverted]
+#                                               the job k8s/platform/part-guard:
+#                                               a backup, the part's data broken,
+#                                               the restore
 #   bases/local/base trial3 openbao             OpenBao alone, its key in three
 #                                               parts, opened by each two
 #   bases/local/base trial down                 removes every trace
@@ -29,7 +33,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, node-update, forget, recreate, card, openbao or down}
+cmd=${2:?up, check, upgrade, save, restore, round, node-update, forget, recreate, card, part-guard, openbao or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
@@ -340,6 +344,13 @@ case $cmd in
       echo "a card runs on the trial only" >&2; exit 1
     }
     factory card
+    ;;
+  part-guard)
+    [ "$name" = trial ] || {
+      echo "the proof of part-guard runs on the trial only, which has the parts" >&2; exit 1
+    }
+    shift 2
+    factory part-guard "$@"
     ;;
   openbao)
     [ "$name" = trial3 ] || {
