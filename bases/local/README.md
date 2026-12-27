@@ -163,15 +163,33 @@ when the database's daily backup and Forgejo's dump run.
    the old data.
 
 For `postgres`, `cnpg-operator` and `barman-plugin` it makes the backup, and
-the guard must refuse the restore. The command moves no version by itself. To
-prove a real move, take the steps one by one:
+the guard must refuse the restore.
 
-    bases/local/base trial part-guard litellm backup
-    # push the newer version to main of the trial's sf/ai-software-factory-infra
-    # and wait until it runs
-    bases/local/base trial part-guard litellm restore
-    # revert that push (Forgejo's own restore did it already)
-    bases/local/base trial part-guard litellm reverted
+Without a version change the rollback finds nearly the same objects, so the
+proof that counts makes a real move:
+
+    bases/local/base trial part-guard openbao 2.6.3 2.7.3
+
+The two words are tags of the part's image. The part must run the older one:
+a downgrade on migrated data proves nothing. The command commits the newer
+one to the trial's main, and Flux applies it. After the restore it wants the
+older version to run, puts main back (Forgejo's restore does that by itself)
+and wants the older version again once Flux goes on. The chart stays the same.
+
+The trial's own store holds the older image alone, the one that this tree
+names. The command copies the newer one from the live store, which must be on
+and holds what the code repository's `upstream-images.txt` names. By the copy
+of that list here these moves exist:
+
+| Part | Older | Newer |
+|---|---|---|
+| `openbao` | 2.6.3 | 2.7.3 |
+| `temporal` | 1.32.0 | 1.32.3 |
+| `forgejo` | 17.0.1-rootless | 17.0.2-rootless |
+| `litellm` | 1.108.27 | none yet |
+
+The moves of Temporal and Forgejo are patches, which can bring no migration.
+For a proof with one, the list needs their next minor.
 
 ## The job on a trial
 

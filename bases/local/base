@@ -22,10 +22,11 @@
 #                                               k8s/platform/node-update, each
 #                                               minute, towards these versions
 #   bases/local/base trial card                 one card from issue to merge
-#   bases/local/base trial part-guard PART [backup|restore|reverted]
+#   bases/local/base trial part-guard PART [OLD NEW]
 #                                               the job k8s/platform/part-guard:
 #                                               a backup, the part's data broken,
-#                                               the restore
+#                                               the restore; with two image tags
+#                                               after a real move between them
 #   bases/local/base trial3 openbao             OpenBao alone, its key in three
 #                                               parts, opened by each two
 #   bases/local/base trial down                 removes every trace
