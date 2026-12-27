@@ -105,8 +105,8 @@ spec:
 ---
 # Ingress of OpenBao. sys/unseal takes no login, and whoever reaches it can
 # send a reset that throws the parts sent so far away: so the port answers
-# only the DaemonSet above, OpenBao's three clients in factory, the config
-# job and the node.
+# only the DaemonSet above, OpenBao's three clients in factory and the config
+# job. The probes and kubectl exec run inside the pod.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: openbao, namespace: platform}
@@ -120,8 +120,5 @@ spec:
         - matchLabels: {'k8s:io.kubernetes.pod.namespace': factory}
           matchExpressions:
             - {key: app, operator: In, values: [factoryd, factoryd-remove, factory-gateway]}
-      toPorts:
-        - ports: [{port: "8200", protocol: TCP}]
-    - fromEntities: [host]
       toPorts:
         - ports: [{port: "8200", protocol: TCP}]

@@ -3,7 +3,9 @@
 # factory's store (roadmap 203), pinned by a line of the code repository's
 # upstream-images.txt: an image by its copy, git.aisoftwarefactory.world/
 # upstream/<the line>, or at its upstream by digest when the line is
-# marked bootstrap (Forgejo's path, which the store cannot serve); a chart
+# marked bootstrap (Forgejo's path, which the store cannot serve) or when
+# it is OpenBao's, whose server runs from the copy and whose unseal
+# DaemonSet starts without the store; a chart
 # by an OCIRepository of the store at its digest or by the store's Helm
 # repository at an exact version; a project template's bases by their
 # copies; a bootstrap line's registry through the nodes' mirror of the
@@ -83,6 +85,8 @@ def pinned(img):
     if "." not in name.split("/")[0]:
         name = "docker.io/" + name
     if not listfile:
+        return True
+    if name == "quay.io/openbao/openbao" and img in copies:
         return True
     want = boot.get((name, digest))
     return want is not None and tag in (None, want)
