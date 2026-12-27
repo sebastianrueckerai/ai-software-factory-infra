@@ -180,9 +180,11 @@ three nodes:
 - **The interrupted drain:** a disruption budget that allows nothing for a
   pod on the cordoned node. The job must say that the drain did not end, and
   go on by itself once the budget is gone.
-- **The sick node:** after the line "restarted", stop the kubelet's way to
-  Ready (`talosctl service kubelet stop` on that node). It must stay cordoned,
-  and after 15 minutes the job must roll it back.
+- **The sick node:** as soon as the node is back on the new Talos, a pod in
+  `kube-system` with `nodeName` of that node and a readiness probe that fails
+  (Talos stops no kubelet through its API). The node must stay cordoned, and
+  after 15 minutes the job must mark the version and roll the node back, once
+  a session on it has ended.
 - **The wall:** `nc -w 3 10.0.1.10 50000` from a pod in `default` must fail,
   and the same pod must still resolve and reach other addresses. A pod and a
   change of ConfigMap `state` by the admin in `node-update` must be refused,
