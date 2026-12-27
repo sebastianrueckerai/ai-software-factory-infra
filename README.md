@@ -582,7 +582,9 @@ lies on its node's disk in `/var/lib/openbao-unseal/part` (root, mode
 0400), never in a machine configuration, a Secret or git. DaemonSet
 `unseal` ([k8s/platform/openbao/unseal.yaml](k8s/platform/openbao/unseal.yaml))
 sends its node's part whenever OpenBao is sealed. The seed file keeps all
-parts, the root token and every older key as the break-glass copy.
+parts, the root token and every older key as the break-glass copy. ConfigMap
+`openbao-unseal/key-generation` holds a hash of the parts on the nodes, by
+which the job `part-guard` sees that a snapshot fits them.
 [scripts/openbao-parts](scripts/openbao-parts) does the rest:
 
 - `split` makes a new key in one part per node, writes the parts into the
@@ -599,6 +601,7 @@ parts, the root token and every older key as the break-glass copy.
 One node may be down. When the node with OpenBao's volume is lost, restore
 the snapshot (Rebuild step 7). Rules:
 
+- Do not split while a part of the cluster moves (`k8s/platform/part-guard`).
 - Do not delete or reorder `OPENBAO_*` lines of the seed file while a snapshot or
   a saved state from their time exists: only they open it.
 - A copy of a node's disk (`base save`, a switch-off snapshot) holds its

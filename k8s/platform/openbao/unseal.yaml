@@ -76,6 +76,24 @@ spec:
         - name: part
           hostPath: {path: /var/lib/openbao-unseal, type: DirectoryOrCreate}
 ---
+# Which parts the nodes hold, as a hash that opens nothing
+# (scripts/openbao-parts writes it). The guard of the parts compares it, since a
+# snapshot opens only with the parts from its own time.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: key-generation, namespace: openbao-unseal}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [key-generation]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: key-generation, namespace: openbao-unseal}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: key-generation}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
 # The namespace's pods reach OpenBao and the DNS for its name, nothing else,
 # and nothing reaches them.
 apiVersion: cilium.io/v2
