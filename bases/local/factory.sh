@@ -217,6 +217,10 @@ repos() {
   idx=$R/index
   rm -f "$idx"
   GIT_INDEX_FILE=$idx git -C "$repo" add -A
+  if [ -n "${FACTORY_CONFIG:-}" ]; then
+    GIT_INDEX_FILE=$idx git -C "$repo" rm -r -q --cached factory
+    GIT_INDEX_FILE=$idx git -C "$repo" read-tree --prefix=factory/ "$FACTORY_CONFIG:factory"
+  fi
   for f in $(cd "$repo" && "$here/trial-projects"); do GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove "$f"; done
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644

@@ -141,6 +141,12 @@ fails, the instance stays stopped and `restore` says so. A restore does
 not rewind the push mirrors and the issues and comments on GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
 when the database's daily backup and Forgejo's dump run.
 
+The trial runs the code of the live factory. When this tree's `factory/` holds
+a key that only the next release knows, factoryd refuses it and `up` waits in
+vain. Then name a commit whose configuration the live code takes:
+
+    FACTORY_CONFIG=main bases/local/base trial up
+
 ## The backups of a part on the trial
 
 `base trial part-guard PART` proves the job `k8s/platform/part-guard` on
