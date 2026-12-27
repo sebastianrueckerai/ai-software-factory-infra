@@ -72,7 +72,8 @@ run "upgrade" nodes 0 "sf-0 restarts"
 run "check" nodes 0 "uncordoned"
 run "settle" nodes 0 "sf-0 is done" '.configmaps.state.done_talos == "v1.15.0"'
 run "all done" nodes 0 "nothing to do" '.configmaps.state.done_talos == "v1.15.0"'
-run "kubernetes" kubernetes 0 "Kubernetes v1.38.0 is in place" '.log[-2:] == ["snapshot", "upgrade-k8s"]'
+turn '.coredns_after = "talos"'
+run "kubernetes" kubernetes 0 "Kubernetes v1.38.0 is in place" '.log[-2:] == ["snapshot", "upgrade-k8s"] and .coredns == "ours"'
 turn '.coredns = "theirs"'
 run "coredns must come back" kubernetes 0 "coredns"
 turn '.coredns = "ours"'

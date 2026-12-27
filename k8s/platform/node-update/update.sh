@@ -514,8 +514,16 @@ start_kubernetes() {
 move_kubernetes() {
   target=$(get target) from=$(get from)
   say "Kubernetes goes from $from to $target"
+  # upgrade-k8s writes Talos's own CoreDNS file over Flux's, which leads git's
+  # name to the gateway: put back at once, not at Flux's next round
+  kubectl -n kube-system get configmap coredns -o json |
+    jq 'select(.metadata.labels["kustomize.toolkit.fluxcd.io/name"]) | {data}' >/tmp/coredns.json
+  moved=true
   t "$(names | head -1)" upgrade-k8s --to "${target#v}" --endpoint "https://$KUBERNETES_SERVICE_HOST:443" \
-    --with-docs=false --with-examples=false || {
+    --with-docs=false --with-examples=false || moved=false
+  [ ! -s /tmp/coredns.json ] ||
+    kubectl -n kube-system patch configmap coredns --type merge --patch-file /tmp/coredns.json >/dev/null
+  $moved || {
     put phase=idle "failed_kubernetes=$target"
     halt "k8s:$target" "upgrade-k8s to $target failed (the lines above say why): the cluster may be between $from and $target, and there is no automatic way back. $target is marked as failed; clear the mark to let the job go on from there"
   }

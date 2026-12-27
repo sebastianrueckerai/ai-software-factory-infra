@@ -177,7 +177,8 @@ it. The nodes done before stay on the new version.
 
 Kubernetes moves one minor at a time, once every node runs the wanted Talos:
 an etcd snapshot into the claim `etcd-snapshots` (the newest three stay),
-`talosctl upgrade-k8s`, a check that Flux's CoreDNS file is back, a canary.
+`talosctl upgrade-k8s`, Flux's CoreDNS file put back, since `upgrade-k8s` writes
+Talos's own over it, a canary.
 There is no automatic way back: a failure stops the job and it reports.
 
 A run that stops for a human fails once, and the alert "Job failed" files its

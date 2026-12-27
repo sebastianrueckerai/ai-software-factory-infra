@@ -195,6 +195,10 @@ def get(what, ns):
 
 
 def patch_configmap():
+    if args[2] == "coredns":
+        written = json.loads(Path(after("--patch-file")).read_text())
+        c["coredns"] = written["data"]["Corefile"]
+        return
     data = c["configmaps"][args[2]]
     written = json.loads(after("-p"))["data"]
     data.update(written)
