@@ -22,8 +22,7 @@ nodes are Ready and, on the Hetzner base, `.env.tools` holds
 
 1. One ad-hoc CNPG `Backup` (`factory-off-<stamp>`, barman plugin), waited
    to `completed`.
-2. OpenBao: unsealed if sealed (the seed env's `OPENBAO_UNSEAL_KEY` is
-   unpadded base64; the script pads it), then `bao operator raft snapshot
+2. OpenBao: open, by `scripts/openbao-parts wait`, then `bao operator raft snapshot
    save`, copied out and uploaded to
    `s3://aisoftwarefactory-backups/openbao/openbao-<stamp>.snap`.
 3. One Forgejo dump job (`kubectl create job --from=cronjob/forgejo-dump`),
@@ -62,9 +61,14 @@ shutdown's leftover pods and prints each as `namespace/name`: every pod in
 phase `Succeeded` or `Failed` that no Job owns. The pods that ran at the
 shutdown stay as objects next to their replacements, and a label selector
 that takes the first match lands on them (forgejo-dump on 2026-10-28); a
-Job's pods stay, their logs are evidence. Last, it waits up to 10 minutes
-for `openbao-0` to answer and unseals it with the seed env's
-`OPENBAO_UNSEAL_KEY`, as the switch-off does.
+Job's pods stay, their logs are evidence. Then it runs
+`scripts/openbao-parts wait`, as the switch-off does: the nodes send their
+parts and OpenBao opens; past 5 minutes the script opens it with the seed
+file's keys. The disk snapshots hold the parts, so a switch-on places
+nothing. If it reports the seed file, run `scripts/openbao-parts place`.
+
+Each disk snapshot holds its node's part of the unseal key, and two of them
+open OpenBao: guard the Hetzner project like the live disks.
 
 Verified end to end on 2026-10-25: off (backup round, snapshots, server
 deletion), then `scripts/factory-on` from the deleted state (three servers

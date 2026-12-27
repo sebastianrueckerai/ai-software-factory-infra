@@ -561,6 +561,41 @@ next run. The rule must reach past the days: the task looks only at the
 newest `keep_count` versions, and the busiest day wrote 258 versions of
 one image.
 
+## OpenBao opens itself
+
+OpenBao seals itself at every start. Its unseal key is split into one part
+per node, and more than half of the parts open it: two of three. Each part
+lies on its node's disk in `/var/lib/openbao-unseal/part` (root, mode
+0400), never in a machine configuration, a Secret or git. DaemonSet
+`unseal` ([k8s/platform/openbao/unseal.yaml](k8s/platform/openbao/unseal.yaml))
+sends its node's part whenever OpenBao is sealed. The seed file keeps all
+parts, the root token and every older key as the break-glass copy.
+[scripts/openbao-parts](scripts/openbao-parts) does the rest:
+
+- `split` makes a new key in one part per node, writes the parts into the
+  seed file, puts them on the nodes and only then lets the change take
+  effect. It takes a raft snapshot before and after. Run it again after any
+  failure. `split 1` goes back to one key.
+- `place` puts the parts on the nodes again: after a node was replaced or
+  its disk was wiped, or when a part is wrong.
+- `wait` gives the nodes 5 minutes, then opens OpenBao from the seed file.
+  The switch-on and the local base's start call it.
+
+One node may be down. When the node with OpenBao's volume is lost, restore
+the snapshot (Rebuild step 7). Rules:
+
+- Do not delete old `OPENBAO_*` lines of the seed file while a snapshot or
+  a saved state from their time exists: only they open it.
+- A copy of a node's disk (`base save`, a switch-off snapshot) holds its
+  part. Copies of two nodes' disks open OpenBao: guard them like the disks.
+  The raft snapshot in the bucket holds no part.
+- On the local base one machine holds all three disks and the seed file, so
+  there the split protects nothing against that machine.
+
+Port 8200 answers only the DaemonSet, factoryd, its removal Job, the
+gateway, CronJob `openbao-config` and the node. A new client needs a line
+in policy `openbao` of the same file.
+
 ## OpenBao SSH CA
 
 Commissioned servers (task 53) trust one SSH CA in OpenBao, and the
@@ -1172,14 +1207,12 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    the tag there and in `bases/local/factory.sh` whenever
    `Dockerfile.tools` changes, as it did for the gate's `openssh-client`.
 7. OpenBao: throwaway init, ship the snapshot, `bao operator raft
-   snapshot restore -force`, restart, unseal with the original key.
+   snapshot restore -force`, restart, then `scripts/openbao-parts wait`,
+   which opens it with the seed file's keys, and `scripts/openbao-parts
+   split`, which gives each node its part ("OpenBao opens itself" above).
    Pass the throwaway root token over stdin (`kubectl exec -i ... -- sh
    -c 'BAO_TOKEN="$(cat)" bao ...'`); without `-i` the token is empty.
-   Unseal keys go the same way (`sh -c 'k="$(cat)"; bao operator unseal
-   "$k"'`); `bao operator unseal -` reads no key from a pipe. The
-   unseal is the one hand step left: the unseal key is the root of
-   trust, and auto-unseal needs a key service we do not run. The
-   snapshot carries the SSH CA (its signing key too), the gateway's and
+   The snapshot carries the SSH CA (its signing key too), the gateway's and
    factoryd's Kubernetes auth, the Forgejo admin's login
    `factory/forgejo-admin` (a snapshot from before factory-admin holds
    sebastian's) and role `openbao-config`. After the unseal, on this path
@@ -1195,11 +1228,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    one older than the tokens), start a fresh OpenBao instead (2026-09-29):
    `kubectl -n platform exec openbao-0 -- bao operator init
    -key-shares=1 -key-threshold=1 -format=json` into a mode-600 file;
-   write its unseal key and root token into `.env.seed` as
-   `OPENBAO_UNSEAL_KEY` and `OPENBAO_ROOT_TOKEN`, and keep the old pair
-   under other names for as long as a snapshot taken under it is kept
-   (it cannot be unsealed without them); shred the file; unseal with the
-   new key; run `scripts/openbao-config-bootstrap.sh` with the new root
+   append its unseal key and root token to `.env.seed` as
+   `OPENBAO_UNSEAL_KEY` and `OPENBAO_ROOT_TOKEN` (the last line of a name
+   counts), and keep the old lines for as long as a snapshot taken under
+   them is kept (it cannot be unsealed without them); shred the file; run
+   `scripts/openbao-parts wait` and `scripts/openbao-parts split`; run `scripts/openbao-config-bootstrap.sh` with the new root
    token. It writes the engines, a new CA, the roles and the policies;
    the next `openbao-config` run logs `no change`. Then run
    `scripts/seed-secrets.sh` again: it writes `factory/forgejo-admin`

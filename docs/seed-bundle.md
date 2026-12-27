@@ -23,8 +23,10 @@ this bundle.
       mounted by the gateway only; the project holds nothing but
       agent-commissioned resources, and the gateway's collector deletes
       anything there its registry does not know.
-- [x] OpenBao unseal keys (created in Stage 2, one key per OpenBao's
-      threshold-1 init; values in the Stage 2 task reports, task 17)
+- [x] OpenBao unseal keys: `OPENBAO_PART_0` to `_2` in `.env.seed`, two of
+      which open OpenBao (`scripts/openbao-parts split` writes them), and
+      `OPENBAO_UNSEAL_KEY`, the one key from before, which older snapshots
+      need. The last line of a name counts; older lines stay
 - [x] Talos secrets bundle (created in Stage 1, secrets.yaml)
 - [x] CNPG passwords (app, forgejo, litellm, temporal,
       gateway — `SF_PG_GATEWAY_PASSWORD`, the imperative `gateway` role — and

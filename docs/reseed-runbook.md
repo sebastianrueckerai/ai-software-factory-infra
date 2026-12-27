@@ -250,8 +250,8 @@ bash scripts/seed-secrets.sh    # pass 2
 
 ## 7. OpenBao snapshot
 
-Throwaway init, ship the snapshot, restore, restart, unseal with the
-original key (README step 7):
+Throwaway init, ship the snapshot, restore, restart, open OpenBao with the
+seed file's keys, give each node its part (README step 7):
 
 ```sh
 kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json > /tmp/bao-init.json
@@ -261,10 +261,12 @@ kubectl -n platform cp <restore-dir>/openbao-*.snap openbao-0:/tmp/openbao.snap
 # [trap] `kubectl exec -i -- sh -c 'cat > file'` can land a 0-byte file: use cp
 printf '%s' "$RT" | kubectl -n platform exec -i openbao-0 -- \
   sh -c 'BAO_TOKEN="$(cat)" bao operator raft snapshot restore -force /tmp/openbao.snap'
-kubectl -n platform delete pod openbao-0 && kubectl -n platform wait --for=Ready pod/openbao-0 --timeout=300s
-set -a; . ~/repos/ai-software-factory/.env.seed; set +a
-printf '%s' "$OPENBAO_UNSEAL_KEY" | kubectl -n platform exec -i openbao-0 -- \
-  sh -c 'k="$(cat)"; bao operator unseal "$k"'
+kubectl -n platform delete pod openbao-0
+scripts/openbao-parts wait     # up to 5 minutes for the nodes, then the seed file's keys
+scripts/openbao-parts split    # a one-part snapshot gets its parts; a split one gets them placed
+#   check: this says "open already" or "the nodes opened it"
+kubectl -n platform delete pod openbao-0 && scripts/openbao-parts wait
+shred -u /tmp/bao-init.json
 bash scripts/seed-secrets.sh    # pass 3: platform 28 / forgejo 19 / factory 16
 ```
 

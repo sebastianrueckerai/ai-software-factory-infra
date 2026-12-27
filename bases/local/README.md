@@ -5,7 +5,7 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|save|restore|round|forget|recreate|down`
+- `base NAME up|check|upgrade|save|restore|round|forget|recreate|openbao|down`
   builds, checks, upgrades, saves, puts back, recreates the container of
   and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
@@ -61,10 +61,12 @@ switches its primary away from the cordoned node first. A lone node has
 nowhere to move a pod to, so there the drain deletes. Either way the drain
 leaves OpenBao's server alone: its budget never lets it go, and its volume
 ties it to the node, so it stops with the reboot. OpenBao seals itself on
-every start; one step unseals it on both instances, with the key of the
-live seed file `~/repos/ai-software-factory/.env.seed` or the trial's
-`seed.env`. The same-schematic upgrade keeps the gVisor extension: v1.14.1
-to v1.14.8 on the trial, 2026-12-16.
+every start, and the nodes open it with their parts of its key
+(`scripts/openbao-parts`). Past 5 minutes the step opens it with the live
+seed file `~/repos/ai-software-factory/.env.seed` or the instance's
+`seed.env`, so a saved state from before the parts starts too. The
+same-schematic upgrade keeps the gVisor extension: v1.14.1 to v1.14.8 on
+the trial, 2026-12-16.
 
 ## The round
 
@@ -98,6 +100,7 @@ capped work (`factory-work.slice`) while it exists:
     bases/local/base trial round v1.14.8 v1.37.4
     bases/local/base trial down   # container, disks, state, saved copy; refuses local
     bases/local/base trial3 up
+    bases/local/base trial3 openbao   # OpenBao alone, opened by each two of its three parts
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
@@ -124,8 +127,7 @@ API before it uncordons sf-0. A stop leaves the pods it ended as failed;
 
 What the rehearsals do not prove for the live base: CNPG's switchover of
 its primary away from a drained node and the budgets of its instances,
-the drain leaving OpenBao's server in place on sf-1, the unseal with the
-live seed file's key (read, never used), a stop within docker's 300
+the drain leaving OpenBao's server in place on sf-1, a stop within docker's 300
 seconds under the live load, and the length of the copy of the live
 state. A restore rewinds everything the instance holds, and on the live
 base the database's archive in the backup bucket: `save` notes its moment
@@ -176,8 +178,9 @@ trial's network:
    `factory/forgejo-registry-read`, read once and deleted after the copy.
    The node resolves the store's name to itself, so it pulls nothing from
    the live side;
-6. points Flux at `clusters/trial`, initialises and unseals OpenBao
-   (key and root token in `seed.env`), waits for Flux to apply the
+6. points Flux at `clusters/trial`, initialises OpenBao with its key in
+   one part (key and root token in `seed.env`), puts the part on the node,
+   which opens OpenBao, waits for Flux to apply the
    factory's gate namespace and seeds again, which writes the gate's
    Secret `gate-keys` (its pod does not start without it, and Flux's wait
    on the factory fails once the deployment's deadline passes); `base`
@@ -194,8 +197,9 @@ commit, and the node's peak memory.
 
 Start and stop the live base with `scripts/factory-on local` and
 `scripts/factory-off local`; `docker stop factory-local` powers the
-machines down cleanly. After a start, OpenBao is sealed: `factory-on`
-unseals it.
+machines down cleanly. After a start, the nodes open OpenBao by
+themselves. The three disks and the seed file lie on this one machine, so
+the split of the key protects nothing against it.
 
 The machines have 12, 21 and 16 GB (`SIZES` in `base`). The trusted CI
 runner alone asks for 7 GiB, and only the third machine can hold it. Beside
