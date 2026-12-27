@@ -515,8 +515,9 @@ cancel() {
   exit 0
 }
 
-# The guard writes touched and then reads the ask, factoryd writes ended and
-# then reads touched: whatever the order, one of them sees the other.
+# The guard writes touched and only then reads the ask for the last time,
+# factoryd writes ended and only then reads touched, so one of them sees the
+# other. The other order lets factoryd lift the pause while the part stops.
 stop_part() {
   settled
   if [ -z "$(get replicas)" ]; then

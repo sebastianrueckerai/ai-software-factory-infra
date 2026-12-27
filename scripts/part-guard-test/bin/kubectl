@@ -2,8 +2,9 @@
 # A cluster in $STATE/cluster.json, as kubectl, helm, date and sleep answer for
 # it (the names link here). Every write lands in the file. The test turns its
 # keys: fail makes the commands that hold a text fail so many times, kill ends
-# the run right after its n-th write, race changes factoryd's ask right after the
-# guard wrote a key of its state.
+# the run right after its n-th write. race lets factoryd write ended right after
+# the guard wrote a key of its state or read the ask for the n-th time, and seen
+# is the touched that factoryd reads then.
 import hashlib
 import io
 import json
@@ -317,6 +318,12 @@ def create():
     wrote(f"job {kind}")
 
 
+def end_move():
+    objects["factory/configmap/part-move"]["data"]["phase"] = c["race"][1]
+    c["seen"] = objects["part-guard/configmap/state"]["data"].get("touched", "")
+    c["race"] = None
+
+
 def kubectl():
     global args
     ns = after("-n") if args[0] == "-n" else ""
@@ -340,6 +347,10 @@ def kubectl():
         key = f"{ns}/{what}{'s' * (what in ('deployment', 'statefulset'))}/{args[2]}"
         if key in objects:
             out(objects[key])
+            if c["race"] and key == "factory/configmap/part-move":
+                c["reads"] += 1
+                if c["race"][0] == c["reads"]:
+                    end_move()
         elif "--ignore-not-found" not in args:
             sys.exit(f"{key} not found")
     elif verb == "patch":
@@ -347,8 +358,7 @@ def kubectl():
         change = json.loads(after("-p"))
         merge(objects[key], change)
         if c["race"] and change.get("data", {}).get(c["race"][0]):
-            objects["factory/configmap/part-move"]["data"]["phase"] = c["race"][1]
-            c["race"] = None
+            end_move()
         if what == "configmap":
             out(objects[key])
         flux(key)
@@ -362,6 +372,8 @@ def kubectl():
         create()
     elif verb == "scale":
         kind, workload = what.split("/")
+        if args[2] == "--replicas=0" and c["seen"] == "":
+            c["met"].append("the part was stopped after factoryd lifted the pause")
         scale(f"{ns}/{kind}s/{workload}", int(args[2].split("=")[1]))
         wrote(f"scale {workload} {args[2].split('=')[1]}")
     elif verb == "delete" and what in ("pods", "jobs"):

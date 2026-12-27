@@ -42,10 +42,13 @@ move's id into it, then reads the ask once more, and only then scales. So:
 > `restore` and waits for the guard's answer. Only when it does not equal the
 > id may factoryd lift the pause.
 
-The order matters: factoryd must read after it wrote. When both write at the
-same moment, factoryd can see a `touched` that the guard then takes back. The
-move then counts as failed although it was good, which costs a repeat and no
-data.
+Each side writes first and reads after, so at least one sees the other.
+If the guard read first, factoryd could lift the pause on an empty `touched`
+while the guard, which read the ask just before `ended`, stops the part.
+
+When both write at the same moment, factoryd can see a `touched` that the guard
+then takes back. The move counts as failed although it was good, and the guard
+does the restore that factoryd asks for.
 
 ## The backup
 

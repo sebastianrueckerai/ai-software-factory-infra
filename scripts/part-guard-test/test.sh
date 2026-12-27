@@ -36,7 +36,7 @@ cluster() { # [<jq change>]
       metadata: {name: $name, namespace: $ns, part: $part, generation: 1}, spec: {replicas: 1, template: {spec: {volumes: [{name: "data", persistentVolumeClaim: {claimName: "gitea-shared-storage"}}]}}},
       status: {readyReplicas: 1, updatedReplicas: 1, observedGeneration: 1}}};
     def pod($ns; $part; $name): {key: "\($ns)/pods/\($name)", value: {metadata: {name: $name, part: $part}}};
-    {now: 1798372800, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
+    {now: 1798372800, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, reads: 0, seen: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
      jobs: "works", base: "completed", flux: "works", size: 1, tables: 3, main: "main@1", applied: "main@1", bucket: {}, repos: "old",
      dbs: {forgejo: "old", temporal: "old", temporal_visibility: "old", litellm: "old", gateway: "factoryd"},
      bao: {initialized: true, sealed: false, data: "old", key: "parts"},
@@ -354,33 +354,54 @@ until_answer "OpenBao: asked again" restored
 holds "$is_old"
 report "OpenBao: asked again, whole" $? ""
 
-# factoryd ends the move while a restore begins
-for when in held touched; do
+# factoryd writes ended and then reads touched, while a restore begins. The
+# guard reads the ask once at the start of each run (hold, load, stop) and once
+# more in stop, after it wrote touched: that is the fourth time.
+race() { # <the write or the read after which ended lands>
   cluster
   ask m1 litellm backup 3600
-  until_answer "backup" backed-up
+  until_answer "backup before ended after $1" backed-up
   moves litellm
   turn '.main = "main@2" | .log = []'
   ask m1 litellm merge 60
-  turn ".race = [\"$when\", \"ended\"]"
-  tries=0
-  while tries=$((tries + 1)) && [ $tries -lt 12 ]; do
-    once
-    ! holds "$suspended == false" || break
-  done
-  holds "$suspended == false and .dbs.litellm == \"new\" and .met == [] and $state.touched == \"\" and ([.log[] | select(startswith(\"scale\"))] == []) and (.dbs | length) == 5"
-  report "ended when the guard wrote $when: nothing touched, Flux goes on" $? "$line"
+  turn ".race = [$1, \"ended\"] | .reads = 0"
+  runs=0
+  while runs=$((runs + 1)) && [ $runs -lt 14 ] && ! holds ".seen != null and ($suspended == false or $state.phase == \"restored\")"; do once; done
+}
+untouched="$suspended == false and .dbs.litellm == \"new\" and .met == [] and $state.touched == \"\" and ([.log[] | select(startswith(\"scale\"))] == []) and (.dbs | length) == 5"
+race 3
+holds ".seen == \"\" and $untouched"
+report "(a) ended before the guard writes touched" $? "$line"
+race '"touched"'
+holds ".seen == \"m1\" and $untouched"
+report "(b) ended between touched and the last read" $? "$line"
+ask m1 litellm restore 3600
+until_answer "(b) factoryd saw touched and asks for the restore" restored
+holds "$is_old and $suspended"
+report "(b) an ordinary restore" $? ""
+race 4
+holds ".seen == \"m1\" and $is_old and $suspended and $state.touched == \"m1\""
+report "(c) ended after the last read" $? "$line"
+ask m1 litellm restore 3600
+run "(c) factoryd kept the pause and gets its answer" 0 "since an earlier ask"
+for n in 1 2 5; do
+  race $n
+  holds ".met == [] and (.seen == \"m1\" or ($untouched))"
+  report "ended after read $n of the ask" $? "$line"
 done
+race '"held"'
+holds "$untouched"
+report "ended while Flux is being held" $? "$line"
 cluster
 ask m1 litellm backup 3600
 until_answer "backup" backed-up
 moves litellm
-ask m1 litellm merge 60
-turn '.race = ["replicas", "ended"]'
-tries=0
-while tries=$((tries + 1)) && [ $tries -lt 12 ] && ! holds "$state.phase == \"restored\""; do once; done
-holds "$is_old and $suspended and $state.touched == \"m1\""
-report "ended after the scale to 0: factoryd sees touched, and the restore goes to its end" $? "$line"
+ask m1 litellm restore 3600
+run "hold" 0 "Flux is held"
+run "load" 0 "beside the live ones"
+turn '.fail = {"\"touched\":\"m1\"": 1} | .log = []'
+run "touched cannot be written: the part runs on" 1 "" '.log == ["patch configmap"] or .log == []'
+until_answer "and the next run writes it" restored
 
 # a Helm action that comes late
 cluster
