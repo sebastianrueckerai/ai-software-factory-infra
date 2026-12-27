@@ -88,7 +88,7 @@ parts:
     lane: human
     paths: [k8s/platform/openbao, scripts/cosign-keygen-test]
     notes: https://github.com/openbao/openbao/releases
-    after: The pod keeps the old image until it is deleted. Delete openbao-0, then unseal it by hand. It seals at every restart.
+    after: The pod keeps the old image until it is deleted. Delete openbao-0, then run scripts/openbao-parts wait. The nodes open it within a minute or two.
   - name: forgejo
     lane: human
     paths: [k8s/platform/forgejo/helmrelease.yaml]

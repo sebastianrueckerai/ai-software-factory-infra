@@ -532,6 +532,8 @@ risk:
     - class: runner
       paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]
     - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
+    # what holds and sends the parts of OpenBao's unseal key
+    - {class: policy, paths: ["k8s/platform/openbao/unseal.yaml", "scripts/openbao-parts"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
