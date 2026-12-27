@@ -3,9 +3,9 @@
 # factory-off snapshot, created off, given its old private address and its
 # old primary IPv4, then powered on. kubeconfig, talosconfig and the
 # DNS records keep working because no address changes. Once the
-# nodes are Ready it deletes the shutdown's leftover pods, unseals OpenBao
-# with the seed env's key, waits for Forgejo and restarts every pod whose
-# image pull backed off while Forgejo's registry was down, then resumes the
+# nodes are Ready it deletes the shutdown's leftover pods, waits until the
+# nodes have opened OpenBao (scripts/openbao-parts), waits for Forgejo and
+# restarts every pod whose image pull backed off while Forgejo's registry was down, then resumes the
 # CronJobs factory-off held, and writes the base's facts into
 # cluster-facts (scripts/cluster-facts). tofu state is stale after this:
 # the next tofu apply is only ever part of a full re-seed (README
@@ -167,7 +167,7 @@ for pod in json.loads(run(["kubectl", "get", "pods", "-A", "-o", "json"]))["item
         )
         if r.returncode == 0:
             print(f"deleted leftover pod {m['namespace']}/{m['name']}", flush=True)
-unseal_openbao(600)
+unseal_openbao()
 
 # Every image comes from Forgejo's registry: a pod that started before Forgejo
 # backs off up to five minutes per pull. Once Forgejo runs, those pull again.

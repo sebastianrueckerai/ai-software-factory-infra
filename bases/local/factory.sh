@@ -342,6 +342,8 @@ PY
   unset DOCKER_CONFIG
 }
 
+# OpenBao with its key in one part, since the trial has one node, and the part
+# on the node
 unseal() {
   until kubectl -n platform get pod openbao-0 >/dev/null 2>&1; do sleep 5; done
   kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/openbao-0 --timeout=15m >/dev/null
@@ -351,12 +353,9 @@ unseal() {
     kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json |
       jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' >>"$SEED_ENV"
   fi
-  if [ "$(st sealed)" = false ]; then
-    echo "OpenBao: unsealed already"; return
-  fi
-  var OPENBAO_UNSEAL_KEY | kubectl -n platform exec -i openbao-0 -- sh -c 'read -r k; bao operator unseal "$k"' >/dev/null
-  [ "$(st sealed)" = false ] || die "OpenBao is still sealed"
-  echo "OpenBao: was sealed, unsealed with the key in seed.env"
+  until kubectl -n openbao-unseal get daemonset unseal >/dev/null 2>&1; do sleep 5; done
+  "$repo/scripts/openbao-parts" place
+  "$repo/scripts/openbao-parts" wait
 }
 
 case $1 in

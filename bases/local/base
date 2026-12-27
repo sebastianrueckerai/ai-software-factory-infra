@@ -19,12 +19,14 @@
 #                                               node image, the nodes from
 #                                               their disks
 #   bases/local/base trial card                 one card from issue to merge
+#   bases/local/base trial3 openbao             OpenBao alone, its key in three
+#                                               parts, opened by each two
 #   bases/local/base trial down                 removes every trace
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
+cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate, card, openbao or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
@@ -124,8 +126,10 @@ EOF
     kubectl wait --for=condition=Ready "pod/$pod" --timeout=5m >/dev/null
     kernel=$(kubectl exec "$pod" -- uname -r)
     case $kernel in
-    *gvisor*) ;;
-    *) echo "sf-$i: $pod runs, but not under gVisor: its kernel is $kernel" >&2; exit 1 ;;
+      *gvisor*) ;;
+      *)
+        echo "sf-$i: $pod runs, but not under gVisor: its kernel is $kernel" >&2; exit 1
+        ;;
     esac
     echo "sf-$i: $pod kernel $kernel"
     kubectl delete pod "$pod" --wait=false >/dev/null
@@ -160,36 +164,13 @@ EOF
   kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=30m
 }
 
-# OpenBao seals itself whenever its node starts: unsealed with the instance's
-# key, from the live seed file (kept unpadded) or the trial's seed.env
+# OpenBao seals itself whenever its node starts: the nodes' parts open it, and
+# past 5 minutes the live seed file's keys or the instance's seed.env
 wake() {
   kubectl -n platform get statefulset openbao >/dev/null 2>&1 || return 0
   say "OpenBao unsealed"
-  seed=$HOME/repos/ai-software-factory/.env.seed
-  [ "$name" = local ] || seed=$STATE/seed.env
-  key=$(sed -n 's/^OPENBAO_UNSEAL_KEY=//p' "$seed" | tail -1)
-  [ -n "$key" ] || {
-    echo "no OPENBAO_UNSEAL_KEY in $seed" >&2; exit 1
-  }
-  while [ $((${#key} % 4)) != 0 ]; do key="$key="; done
-  # bao status prints the seal state, sealed or not, once the server answers
-  tries=0
-  until sealed=$(kubectl -n platform exec openbao-0 -- bao status -format=json 2>/dev/null | jq -r .sealed 2>/dev/null) &&
-    { [ "$sealed" = true ] || [ "$sealed" = false ]; }; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 90 ] || {
-      echo "OpenBao does not answer within 15 minutes" >&2; exit 1
-    }
-    sleep 10
-  done
-  [ "$sealed" = true ] || {
-    echo "OpenBao: unsealed already"; return 0
-  }
-  printf '%s\n' "$key" | kubectl -n platform exec -i openbao-0 -- sh -c 'read -r k; bao operator unseal -format=json "$k"' | jq -e '.sealed == false' >/dev/null ||
-    {
-      echo "OpenBao is still sealed after the unseal" >&2; exit 1
-    }
-  echo "OpenBao: was sealed, unsealed"
+  [ "$name" = local ] || export SEED_ENV="$STATE/seed.env"
+  "$repo/scripts/openbao-parts" wait
 }
 
 # the host reaches the Kubernetes API through sf-0 alone, so it is away
@@ -355,6 +336,96 @@ case $cmd in
       echo "a card runs on the trial only" >&2; exit 1
     }
     factory card
+    ;;
+  openbao)
+    [ "$name" = trial3 ] || {
+      echo "the proof of OpenBao's three parts runs on trial3 only" >&2; exit 1
+    }
+    export SEED_ENV="$STATE/seed.env"
+    parts=$repo/scripts/openbao-parts
+    say "OpenBao alone, its chart and images from their upstreams"
+    kubectl apply -f "$repo/k8s/platform/namespaces.yaml" -f "$repo/k8s/platform/priority-classes.yaml" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    kubectl -n local-path-storage wait --for=condition=Available deploy/local-path-provisioner --timeout=10m >/dev/null
+    helm -n platform status openbao >/dev/null 2>&1 || {
+      release=$repo/k8s/platform/openbao/helmrelease.yaml
+      crane=$(go env GOPATH)/bin/crane
+      chart=ghcr.io/openbao/charts/openbao@$(sed -n 's/^  ref: {digest: "\(.*\)"}$/\1/p' "$release")
+      layer=$("$crane" manifest "$chart" | jq -r '.layers[] | select(.mediaType | endswith("helm.chart.content.v1.tar+gzip")) | .digest')
+      "$crane" blob "${chart%@*}@$layer" >"$STATE/openbao.tgz"
+      # the HelmRelease's values, the last block of its file
+      sed '1,/^  values:$/d; s/^    //' "$release" >"$STATE/openbao-values.yaml"
+      helm -n platform install openbao "$STATE/openbao.tgz" -f "$STATE/openbao-values.yaml" \
+        --set server.image.registry=quay.io --set global.imagePullSecrets=null >/dev/null
+    }
+    until kubectl -n platform get pod openbao-0 >/dev/null 2>&1; do sleep 5; done
+    kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/openbao-0 --timeout=15m >/dev/null
+    grep -qs '^OPENBAO_UNSEAL_KEY=' "$SEED_ENV" || (
+      umask 077
+      until kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json 2>/dev/null >"$STATE/init.json"; do sleep 5; done
+      jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' "$STATE/init.json" >>"$SEED_ENV"
+      rm "$STATE/init.json"
+    )
+    "$parts" wait
+    kubectl apply -f "$repo/k8s/platform/openbao/unseal.yaml" >/dev/null
+    kubectl -n openbao-unseal rollout status daemonset/unseal --timeout=10m
+    if [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq .n)" = 1 ]; then
+      say "a rotation somebody left unfinished, which the split cancels"
+      sed -n 's/^OPENBAO_ROOT_TOKEN=//p' "$SEED_ENV" | kubectl -n platform exec -i openbao-0 -- \
+        sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao operator rotate-keys -init -key-shares=5 -key-threshold=3 -verify' >/dev/null
+    fi
+    "$parts" split
+    # OpenBao starts anew, and the nodes must open it, not the seed file
+    reopen() {
+      kubectl -n platform delete pod openbao-0 >/dev/null
+      opened=$("$parts" wait) || exit 1
+      echo "$opened"
+      case $opened in *"seed file"*)
+        echo "the nodes did not open OpenBao" >&2; exit 1
+        ;;
+      esac
+    }
+    say "all three parts"
+    reopen
+    read -r tag digest <<EOF
+$(pin docker.io/library/busybox)
+EOF
+    for i in $nodes; do
+      say "without the part of sf-$i"
+      kubectl -n openbao-unseal delete pod wipe --ignore-not-found --wait >/dev/null
+      kubectl apply -f - <<EOF >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: wipe, namespace: openbao-unseal}
+spec:
+  nodeName: sf-$i
+  restartPolicy: Never
+  containers:
+  - name: c
+    image: docker.io/library/busybox:$tag@$digest
+    command: [rm, /part/part]
+    volumeMounts: [{name: part, mountPath: /part}]
+  volumes: [{name: part, hostPath: {path: /var/lib/openbao-unseal}}]
+EOF
+      kubectl -n openbao-unseal wait --for=jsonpath='{.status.phase}'=Succeeded pod/wipe --timeout=5m >/dev/null
+      kubectl -n openbao-unseal delete pod wipe >/dev/null
+      reopen
+      "$parts" place
+    done
+    say "a wrong part on sf-0"
+    (
+      umask 077
+      { cat "$SEED_ENV" && echo "OPENBAO_PART_0=$(openssl rand -base64 33)"; } >"$STATE/wrong.env"
+    )
+    SEED_ENV=$STATE/wrong.env "$parts" place
+    rm "$STATE/wrong.env"
+    reopen
+    "$parts" place
+    say "back to one key, and to three parts again"
+    "$parts" split 1
+    "$parts" split
+    reopen
+    say "OpenBao opens itself with each two of its three parts"
     ;;
   upgrade)
     talos=${3:?Talos version} k8s=${4:?Kubernetes version}

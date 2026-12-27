@@ -132,7 +132,7 @@ run(
 )
 print(f"CNPG backup factory-off-{stamp} completed", flush=True)
 
-unseal_openbao(60)
+unseal_openbao()
 token = env_file_vars(SEED / ".env.seed")["OPENBAO_ROOT_TOKEN"]
 snap = f"/tmp/openbao-{stamp}.snap"
 run(
