@@ -180,6 +180,10 @@ an etcd snapshot into the claim `etcd-snapshots` (the newest three stay),
 `talosctl upgrade-k8s`, Flux's CoreDNS file put back, since `upgrade-k8s` writes
 Talos's own over it, a canary.
 There is no automatic way back: a failure stops the job and it reports.
+From then on no node may go back to the old Talos minor either: on the trial of
+27 December 2026 a node with Kubernetes v1.38.0 in its configuration that was
+rolled back by hand to Talos v1.14.8 answered a ping and nothing else, after a
+power cycle too. The job rolls a node back only before Kubernetes moves.
 
 A run that stops for a human fails once, and the alert "Job failed" files its
 card. The same stop does not fail the next runs. On a lone node the run that
