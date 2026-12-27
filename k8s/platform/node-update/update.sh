@@ -8,17 +8,17 @@
 # ConfigMap state: phase (idle, waiting, booting, settling, canary, and
 # k8s-upgrading, k8s-settling, k8s-canary), goal (upgrade or rollback), node,
 # target, from, boot (the node's boot id before its restart), since (when the
-# phase began), coredns (its hash before Kubernetes moved), canary (the id
+# phase began), drained (when its first drain began), coredns (its hash before Kubernetes moved), canary (the id
 # asked), tries (0 until an upgrade ended without a restart), proven_talos (the
 # target whose canary passed), failed_talos, failed_kubernetes, retry_after,
 # stopped (the last stop reported).
 set -eu
 mode=${1:?nodes or kubernetes}
 now=$(date +%s)
-image=${TALOS%@*}
+image=${TALOS%@*} # the name and tag; Talos gets the whole reference
 wanted=${image##*:}
 schematic=${image%:*} schematic=${schematic##*/}
-DAY=86400 HEALTHY=900 SETTLED=1800 CANARY=14400
+DAY=86400 HEALTHY=900 SETTLED=1800 CANARY=14400 DRAIN=3600
 
 say() { echo "$*"; }
 get() { printf '%s' "$state" | jq -r --arg k "$1" '.data[$k] // ""'; }
@@ -34,6 +34,20 @@ halt() { # <key> <what happened and what the job does next>
   [ "$(get stopped)" != "$1" ] || exit 0
   put "stopped=$1"
   exit 1
+}
+
+# versions.env changes without a human, so it can name a release and its
+# digest and nothing else: neither another host nor another image.
+names_makers() {
+  release='v[0-9]+[.][0-9]+[.][0-9]+' digest='@sha256:[0-9a-f]{64}'
+  matches() { # <name> <value> <pattern> <what it must be>
+    # no line that differs: grep alone would pass a second line
+    ! printf '%s\n' "$2" | grep -vqxE "$3" ||
+      halt "refused:$1:$2" "versions.env sets $1 to '$2', which is not $4: nothing was started and nothing goes on until it is"
+  }
+  matches TALOS "$TALOS" "factory[.]talos[.]dev/installer/[0-9a-f]{64}:$release$digest" "an installer of factory.talos.dev with its version and digest"
+  matches TALOSCTL "$TALOSCTL" "ghcr[.]io/siderolabs/talosctl:$release$digest" "ghcr.io/siderolabs/talosctl with its version and digest"
+  matches KUBERNETES "$KUBERNETES" "$release" "a release like v1.2.3"
 }
 
 # next: b is newer than a by at most one minor
@@ -91,6 +105,25 @@ healthy() {
   t "$first" health --wait-timeout 2m --control-plane-nodes "$members" >/tmp/health 2>&1
 }
 
+# why: what is wrong on the node itself, empty when it is sound. Talos's own
+# check above wants every node schedulable, and the node stays cordoned until
+# it has proved itself.
+node_sound() { # <node>
+  why=$(kubectl -n kube-system get pods --field-selector "spec.nodeName=$1" -o json | jq -r '[.items[]
+    | select(.status.phase == "Pending" or .status.phase == "Running")
+    | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
+    | .metadata.name] | if . == [] then "" else "not ready on it: " + join(", ") end')
+  [ -z "$why" ] || return 0
+  etcd_whole "" || why="etcd on $away does not answer: $(tail -1 /tmp/etcd)"
+}
+# away: the first node, but for the named one, whose etcd does not answer
+etcd_whole() { # <node to leave out, or empty>
+  for away in $(names); do
+    [ "$away" != "$1" ] || continue
+    timeout 60 /tmp/talosctl -e "$(ip "$away")" -n "$(ip "$away")" etcd status >/tmp/etcd 2>&1 || return 1
+  done
+}
+
 # bad: every workload of the platform that is not whole. A customer project's
 # own workloads and the agents' namespaces do not count: a broken app of theirs
 # must not hold the nodes back.
@@ -133,7 +166,7 @@ ready_to_start() {
       say "$n is not Ready: nothing was started, the next run looks again"; exit 0
     }
     [ "$(node "$n" '.spec.unschedulable // false')" = false ] || {
-      say "$n is cordoned, not by this job: nothing was started, uncordon it to go on"; exit 0
+      halt "cordoned:$n" "$n is cordoned, not by this job: nothing was started. The job waits and goes on by itself once $n is uncordoned"
     }
   done
   look
@@ -153,6 +186,7 @@ hold() {
 release() {
   kubectl uncordon "$1" >/dev/null
   kubectl label node "$1" factory/node-update- >/dev/null
+  put drained=
 }
 
 ask_canary() { # <phase> <node> <target>
@@ -204,19 +238,21 @@ start_node() {
       halt "schematic:$n:$schematic" "$n runs schematic '$runs' and versions.env names $schematic: an update in place must keep the extensions, nothing was started"
   done
   choose
-  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" tries=0 retry_after=0 stopped=
+  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" tries=0 drained= retry_after=0 stopped=
   hold "$next"
   say "$next is cordoned for Talos $wanted (now $(get from)): the next run waits for its agent pods"
 }
 
 give_up() { # <why>
+  [ "$goal" = upgrade ] || [ -z "$drained" ] ||
+    halt "held:$node:$target" "$1: $node is not healthy on Talos $target and cannot go back to $from while they run. It stays cordoned, and the job goes on when they have ended"
   release "$node"
   if [ "$goal" = rollback ]; then
     put phase=idle
-    halt "gaveup:$node:$target" "$1 for 24 hours: $node stays on Talos $target, whose canary failed. A human decides; the job starts no other node on $target"
+    halt "gaveup:$node:$target" "$1: $node stays on Talos $target, which is marked as failed. A human decides; the job starts no other node on $target"
   fi
   put phase=idle "retry_after=$((now + DAY))"
-  halt "gaveup:$node:$target:$now" "$1 for 24 hours: $node is uncordoned and still on Talos $from. The job tries again in 24 hours"
+  halt "gaveup:$node:$target:$now" "$1: $node is uncordoned and still on Talos $from. The job tries again in 24 hours"
 }
 
 restart_node() {
@@ -226,23 +262,32 @@ restart_node() {
     say "versions.env now wants Talos $wanted, not $target: $node is uncordoned, the next run starts again"; exit 0
   fi
   hold "$node"
+  # Before the drain the node serves and may wait a day for its sessions. A
+  # drain that began has taken down what is tied to the node, such as Forgejo:
+  # the checks before the drain would see that and never go on, and an hour
+  # of it is the most.
+  drained=$(get drained)
   over=false
-  [ "$(age)" -le $DAY ] || over=true
+  if [ -n "$drained" ] && [ "$goal" = upgrade ]; then
+    [ $((now - drained)) -le $DRAIN ] || over=true
+  else
+    [ "$(age)" -le $DAY ] || over=true
+  fi
   pods=$(kubectl get pods -A --field-selector "spec.nodeName=$node" -o json | jq -r '[.items[]
     | select(.metadata.namespace | startswith("factory-agents-") and (startswith("factory-agents-gate-") | not))
     | select(.status.phase == "Pending" or .status.phase == "Running")
     | "\(.metadata.namespace)/\(.metadata.name)"] | join(", ")')
   if [ -n "$pods" ]; then
-    ! $over || give_up "agent pods held $node ($pods)"
+    ! $over || give_up "agent pods held $node too long ($pods)"
     say "$node waits for its agent pods, $(($(age) / 60)) minutes so far: $pods"; exit 0
   fi
-  ! in_window || {
-    say "$node has no agent pod left, and no restart starts between 01:30 and 03:30 UTC: it waits, cordoned"; exit 0
-  }
-  if [ "$goal" = upgrade ]; then
-    look
-    if [ -n "$bad" ]; then
-      ! $over || give_up "workloads were not ready ($bad)"
+  if [ -z "$drained" ]; then
+    ! in_window || {
+      say "$node has no agent pod left, and no restart starts between 01:30 and 03:30 UTC: it waits, cordoned"; exit 0
+    }
+    [ "$goal" = rollback ] || look
+    if [ "$goal" = upgrade ] && [ -n "$bad" ]; then
+      ! $over || give_up "workloads were not ready for 24 hours ($bad)"
       say "$node has no agent pod left, but these are not ready: $bad: the next run looks again"; exit 0
     fi
   fi
@@ -251,13 +296,18 @@ restart_node() {
     say "this run is on $node itself: the next run should start on another node and restart it"; exit 0
   }
   tools
-  # Talos 1.13 and newer restarts a node without a look at etcd's quorum
-  for n in $(names); do
-    timeout 60 /tmp/talosctl -e "$(ip "$n")" -n "$(ip "$n")" etcd status >/tmp/etcd 2>&1 || {
-      ! $over || give_up "etcd was not whole ($n did not answer)"
-      say "etcd on $n does not answer: $(tail -1 /tmp/etcd): $node is not restarted, the next run looks again"; exit 0
-    }
-  done
+  # Talos 1.13 and newer restarts a node without a look at etcd's quorum. A
+  # node that goes back may be the one whose etcd is ill.
+  spared=""
+  [ "$goal" != rollback ] || spared=$node
+  etcd_whole "$spared" || {
+    if $over; then
+      [ "$goal" = rollback ] || give_up "etcd was not whole ($away did not answer)"
+      halt "etcd:$node:$target" "etcd on $away does not answer, so $node cannot go back to $from: it stays cordoned, and the job goes on when etcd answers"
+    fi
+    say "etcd on $away does not answer: $(tail -1 /tmp/etcd): $node is not restarted, the next run looks again"; exit 0
+  }
+  [ -n "$drained" ] || put "drained=$now"
   # OpenBao's budget never lets its one server go and its volume ties it to
   # its node: it stops with the restart. A lone node has nowhere to move a
   # pod to, so there the drain deletes.
@@ -266,10 +316,13 @@ restart_node() {
   # shellcheck disable=SC2086 # empty or one flag
   kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
     --pod-selector 'app.kubernetes.io/name notin (openbao, node-update)' || {
-    ! $over || give_up "the drain of $node did not end"
-    say "the drain of $node did not end in 15 minutes (the lines above name the pods): the next run tries again"; exit 0
+    if [ "$goal" = upgrade ]; then
+      ! $over || give_up "the drain of $node did not end for an hour"
+      say "the drain of $node did not end in 15 minutes (the lines above name the pods): the next run tries again"; exit 0
+    fi
+    say "the drain of $node did not end; its sessions have ended, so the way back does not wait for the rest"
   }
-  put phase=booting "since=$now" "boot=$(node "$node" .status.nodeInfo.bootID)"
+  put phase=booting "since=$(date +%s)" "boot=$(node "$node" .status.nodeInfo.bootID)"
   if [ "$goal" = rollback ]; then
     say "$node goes back to Talos $from"
     t "$node" rollback || say "talosctl rollback ended with an error: the next run reads the node"
@@ -277,7 +330,7 @@ restart_node() {
   fi
   say "$node goes from Talos $from to $target"
   # this run ends here when it is on the node itself
-  t "$node" upgrade --image "$image" --drain=false --progress plain ||
+  t "$node" upgrade --image "$TALOS" --drain=false --progress plain ||
     say "talosctl upgrade ended with an error: the next run reads the node"
   put "since=$(date +%s)"
   say "$node restarted: the next run checks it"
@@ -295,6 +348,12 @@ check_node() {
       put phase=idle
       say "$node is back on Talos $from, Ready and uncordoned: Talos $target stays marked as failed"; exit 0
     fi
+    # sent again only while the node still runs the version it is to leave: a
+    # second rollback of a node that went back would bring that version again
+    if ! $restarted && [ "$runs" = "$target" ]; then
+      say "$node did not restart yet: the rollback to $from is sent again"
+      t "$node" rollback || say "talosctl rollback ended with an error"
+    fi
     [ "$(age)" -le $HEALTHY ] ||
       halt "norollback:$node:$target" "$node answers Talos '$runs' and is not back on $from 15 minutes after the rollback: a human must look at it. It stays cordoned, and the job goes on when it is back"
     say "$node answers Talos '$runs' after the rollback, $(($(age) / 60)) minutes so far: the next run looks again"; exit 0
@@ -308,13 +367,12 @@ check_node() {
     elif ! $restarted || ! is_ready "$node"; then
       why="Kubernetes does not see it restarted and Ready"
     else
-      release "$node"
-      facts
-      if healthy; then
+      node_sound "$node"
+      if [ -z "$why" ]; then
+        release "$node"
         put phase=settling "since=$now"
         say "$node runs Talos $target with its extensions, Ready, etcd whole: uncordoned, the next run checks the workloads"; exit 0
       fi
-      why="talosctl health fails: $(tail -1 /tmp/health)"
     fi
   elif [ "$runs" = "$from" ] && $restarted && is_ready "$node"; then
     release "$node"
@@ -325,10 +383,8 @@ check_node() {
     say "$node is not healthy yet, $(($(age) / 60)) minutes so far: $why"; exit 0
   }
   if [ "$runs" = "$target" ]; then
-    hold "$node"
-    put "failed_talos=$target" goal=rollback "since=$now" "boot=$(node "$node" .status.nodeInfo.bootID)"
-    t "$node" rollback || say "talosctl rollback ended with an error: the next run reads the node"
-    halt "unhealthy:$node:$target" "$node runs Talos $target and is not healthy after 15 minutes ($why): the job rolls it back to $from, $target is marked as failed and no other node gets it"
+    put phase=waiting goal=rollback "since=$now" "failed_talos=$target"
+    halt "unhealthy:$node:$target" "$node runs Talos $target and is not healthy after 15 minutes ($why): $target is marked as failed, no other node gets it, and the next runs roll $node back to $from once it has no agent pod"
   elif [ "$runs" = "$from" ] && is_ready "$node"; then
     if [ "$(get tries)" = 0 ]; then
       put phase=waiting tries=1 "since=$now"
@@ -343,6 +399,8 @@ check_node() {
 
 settle_node() {
   look
+  tools
+  healthy || bad="${bad:+$bad, }talosctl health ($(tail -1 /tmp/health))"
   if [ -n "$bad" ]; then
     [ "$(age)" -le $SETTLED ] ||
       halt "unsettled:$node:$target" "30 minutes after $node came back on Talos $target these are not ready: $bad. No other node starts; the job goes on by itself when they are"
@@ -477,6 +535,7 @@ printf '%s' "$lease" | jq --arg u "$POD_UID" '.spec.holderIdentity = $u' | kubec
 
 state=$(kubectl -n node-update get configmap state -o json)
 facts
+names_makers
 phase=$(get phase) goal=$(get goal) node=$(get node) target=$(get target) from=$(get from)
 
 case $mode in

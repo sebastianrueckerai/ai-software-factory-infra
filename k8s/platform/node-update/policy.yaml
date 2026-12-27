@@ -14,7 +14,10 @@ spec:
             k8s:k8s-app: kube-dns
       toPorts:
         - ports: [{port: "53", protocol: ANY}]
+    # the entity is the whole node that an API server runs on
     - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{port: "6443", protocol: TCP}]
     - toEntities: [host, remote-node]
       toPorts:
         - ports: [{port: "50000", protocol: TCP}]

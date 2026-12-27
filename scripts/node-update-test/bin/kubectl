@@ -4,6 +4,7 @@
 # its keys to make a node come back old, sick or not at all.
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -59,7 +60,9 @@ def talosctl():
         out(f"NODE\n{ip} runtime ExtensionStatus 1 1 schematic {c['schematic']}")
     elif rest[0] == "upgrade":
         log(f"upgrade {node['name']}")
-        version = after("--image").rsplit(":", 1)[1]
+        c["image"] = after("--image")
+        version = after("--image").split("@")[0].rsplit(":", 1)[1]
+        c["now"] += c["upgrade_takes"]
         if c["upgrade"] == "works":
             restart(node, version)
         elif c["upgrade"] == "goes-back":
@@ -68,7 +71,8 @@ def talosctl():
             node["up"] = False
     elif rest[0] == "rollback":
         log(f"rollback {node['name']}")
-        restart(node, c["old"])
+        if c["rollback"] == "works":
+            restart(node, c["old"])
     elif rest[:2] == ["etcd", "snapshot"]:
         log("snapshot")
         Path(rest[2]).write_text("etcd")
@@ -78,7 +82,10 @@ def talosctl():
             sys.exit("no")
         c["kubernetes"] = "v" + after("--to")
         c["coredns"] = c["coredns_after"]
-    elif rest[:2] != ["etcd", "status"]:
+    elif rest[:2] == ["etcd", "status"]:
+        if c["etcd"] == node["name"]:
+            sys.exit("no leader")
+    else:
         sys.exit(f"talosctl stub: {args}")
 
 
@@ -124,6 +131,18 @@ def get(what, ns):
         )
     elif what == "pod":
         out(c["primary"])
+    elif what == "pods" and ns == "kube-system":
+        items(
+            [
+                {
+                    "metadata": {"name": "cilium"},
+                    "status": {
+                        "phase": "Running",
+                        "conditions": [{"type": "Ready", "status": str(not c["sick"])}],
+                    },
+                }
+            ]
+        )
     elif what == "pods" and ns is None:
         node = after("--field-selector").split("=")[1]
         items(
@@ -165,8 +184,35 @@ def get(what, ns):
 
 def patch_configmap():
     data = c["configmaps"][args[2]]
-    data.update(json.loads(after("-p"))["data"])
+    written = json.loads(after("-p"))["data"]
+    data.update(written)
     out({"data": data})
+    # the run dies right after the write that sets this key to this value
+    if any(written.get(k) == v for k, v in c["dies_at"].items()):
+        c["dies_at"] = {}
+        kill_run()
+
+
+def kill_run():
+    FILE.write_text(json.dumps(c))
+    os.kill(int(os.environ["RUN"]), signal.SIGKILL)
+    sys.exit(1)
+
+
+def drain():
+    log(
+        f"drain {args[1]}" + (" deletes" if "--disable-eviction" in args else " evicts")
+    )
+    # Forgejo is tied to its node by its volume: away until the uncordon
+    if c["tied"] == args[1]:
+        c["litellm"] = 0
+    c["now"] += c["drain_takes"]
+    if c["drain"] == "killed":
+        c["drain"] = "works"
+        kill_run()
+    if c["drain"] == "fails":
+        FILE.write_text(json.dumps(c))
+        sys.exit("error: timed out")
 
 
 def kubectl():
@@ -186,11 +232,12 @@ def kubectl():
     elif args[0] in ("cordon", "uncordon"):
         node = next(n for n in c["nodes"] if n["name"] == args[1])
         node["cordoned"] = args[0] == "cordon"
+        if args[0] == "uncordon":
+            c["uncordoned"].append(args[1])
+        if args[0] == "uncordon" and c["tied"] == args[1]:
+            c["litellm"] = 1
     elif args[0] == "drain":
-        log(
-            f"drain {args[1]}"
-            + (" deletes" if "--disable-eviction" in args else " evicts")
-        )
+        drain()
     elif args[0] != "label":
         sys.exit(f"kubectl stub: {args}")
 
