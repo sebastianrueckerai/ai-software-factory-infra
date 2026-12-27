@@ -599,6 +599,7 @@ case $1 in
       ask restore 3600
       answered failed
       ask ended 0
+      kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
       say "the backup of the database cluster stands, and its restore stays a human's"
       exit 0
     fi
