@@ -603,10 +603,8 @@ check() {
   [ -z "$bad" ] || wait_for $READY "not ready: $bad"
   attempt
   if [ "$part" = forgejo ]; then
-    for c in hooks enable-push-options; do
-      kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run $c --fix >/tmp/doctor 2>&1 ||
-        trouble "forgejo doctor --run $c failed: $(tail -1 /tmp/doctor)"
-    done
+    kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run enable-push-options --fix >/tmp/doctor 2>&1 ||
+      trouble "forgejo doctor failed: $(grep -v '^command terminated' /tmp/doctor | tail -1)"
     kubectl -n forgejo exec deploy/forgejo -c forgejo -- sh -c 'rm -rf /data/git/gitea-repositories.moved /data/git/gitea-repositories/.part-guard' ||
       trouble "the repositories of the new version were not deleted"
   fi

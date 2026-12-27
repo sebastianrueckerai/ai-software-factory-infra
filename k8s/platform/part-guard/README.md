@@ -115,8 +115,8 @@ goes on.
    history lies in the cluster and needs no Forgejo.
 6. `fill`, OpenBao only: initialise it with a throwaway key, restore the
    snapshot, start the pod again. The nodes then open it with their parts.
-7. `check`: every workload is ready, Forgejo's hooks are repaired by `forgejo
-   doctor`, OpenBao takes the guard's login. Only then the data of the new
+7. `check`: every workload is ready, `forgejo doctor` sets the push options of
+   the repositories, OpenBao takes the guard's login. Only then the data of the new
    version is deleted.
 
 Flux stays held until factoryd says `reverted`. The guard then makes Flux read

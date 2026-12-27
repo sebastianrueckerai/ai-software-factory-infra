@@ -346,7 +346,7 @@ turn '.starts = false'
 until_answer "it fails twice" failed
 holds '.dbs.litellm_moved == "new" and .dbs.litellm == "old"'
 report "the data of the new version is still there" $? ""
-restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "doctor --run hooks failed"
+restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "forgejo doctor failed: made to fail"
 restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" '.aside.data == "new"'
 turn '.fail = {}'
 ask m1 openbao restore 36001
