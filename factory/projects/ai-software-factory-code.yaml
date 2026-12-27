@@ -55,7 +55,7 @@ routines:
     while_open: hold
     missed: file-once
     tell: inbox
-    budget_eur: 5
+    budget_eur: 40
     adapt_cards: 3
   - name: long-waits
     title: Cards waiting on a human
