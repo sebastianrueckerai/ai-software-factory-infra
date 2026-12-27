@@ -8,9 +8,10 @@
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$here/../../k8s/platform/part-guard
 shell=${SHELL_UNDER_TEST:-sh}
-STATE=$(mktemp -d)
-trap 'rm -rf "$STATE"' EXIT
-sed "s|/tmp/|$STATE/tmp/|g; s|/backups|$STATE/backups|g; s|/scripts/|$dir/|g; s|/var/run/secrets/openbao/|$STATE/|g
+set -u
+STATE=$(mktemp -d) && [ -d "$STATE" ] || exit 1
+trap 'rm -rf "${STATE:?}"' EXIT
+sed "s|/tmp/|$STATE/tmp/|g; s|^BACKUPS=.*|BACKUPS=$STATE/backups|; s|/scripts/|$dir/|g; s|/var/run/secrets/openbao/|$STATE/|g
   s|SNAP=$STATE/tmp|SNAP=/tmp|
   s|^set -eu\$|&; date() { $here/bin/date \"\$@\"; }; sleep() { $here/bin/sleep \"\$@\"; }|" "$dir/guard.sh" >"$STATE/guard.sh"
 printf jwt >"$STATE/token"
@@ -20,7 +21,7 @@ report() { # <name> <0 when it passed> <what was seen>
   if [ "$2" = 0 ]; then pass=$((pass + 1)); else
     fail=$((fail + 1))
     echo "FAIL $1: $3"
-    jq -c '{ask: .objects["factory/configmap/part-move"].data, state: (.objects["part-guard/configmap/state"].data | del(.why)), dbs, bao, repos, met, log: [.log[] | select(. != "patch configmap")]}' "$STATE/cluster.json"
+    jq -c '{ask: .objects["factory/configmap/part-move"].data, state: (.objects["part-guard/configmap/state"].data | del(.why)), dbs, bao, repos, met, aside, log: [.log[] | select(. != "patch configmap")]}' "$STATE/cluster.json"
   fi
 }
 turn() { jq "$1" "$STATE/cluster.json" >"$STATE/new" && mv "$STATE/new" "$STATE/cluster.json"; }
@@ -29,13 +30,13 @@ stamp() { jq -rn --argjson t "$(jq .now "$STATE/cluster.json")" "\$t + $1 | toda
 
 # 2026-12-27 12:00 UTC, every part on its old version with old data
 cluster() { # [<jq change>]
-  rm -rf "$STATE/tmp" "$STATE/backups" "$STATE/pod"
+  rm -rf "${STATE:?}/tmp" "${STATE:?}/backups" "${STATE:?}/pod"
   mkdir "$STATE/tmp" "$STATE/backups" "$STATE/pod"
   jq -n 'def workload($kind; $ns; $part; $name): {key: "\($ns)/\($kind)s/\($name)", value: {kind: ($kind | if . == "deployment" then "Deployment" else "StatefulSet" end),
       metadata: {name: $name, namespace: $ns, part: $part, generation: 1}, spec: {replicas: 1, template: {spec: {volumes: [{name: "data", persistentVolumeClaim: {claimName: "gitea-shared-storage"}}]}}},
       status: {readyReplicas: 1, updatedReplicas: 1, observedGeneration: 1}}};
     def pod($ns; $part; $name): {key: "\($ns)/pods/\($name)", value: {metadata: {name: $name, part: $part}}};
-    {now: 1798372800, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true,
+    {now: 1798372800, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
      jobs: "works", base: "completed", flux: "works", size: 1, tables: 3, main: "main@1", applied: "main@1", bucket: {}, repos: "old",
      dbs: {forgejo: "old", temporal: "old", temporal_visibility: "old", litellm: "old", gateway: "factoryd"},
      bao: {initialized: true, sealed: false, data: "old", key: "parts"},
@@ -48,7 +49,7 @@ cluster() { # [<jq change>]
        "part-guard/configmap/state": {data: {}}, "part-guard/lease/part-guard": {spec: {}},
        "part-guard/pod/me": {spec: {containers: [{image: "docker.io/alpine/k8s:1"}]}},
        "platform/clusters.postgresql.cnpg.io/sf-cluster": {status: {currentPrimary: "sf-cluster-2"}},
-       "platform/persistentvolumeclaim/data-openbao-0": {},
+       "openbao-unseal/configmap/key-generation": {data: {fingerprint: "0123456789abcdef"}},
        "flux-system/kustomization/platform": {spec: {}}, "flux-system/gitrepository/flux-system": {metadata: {}, status: {}},
        "forgejo/helmrelease/forgejo": {spec: {}}, "platform/helmrelease/temporal": {spec: {}}, "platform/helmrelease/litellm": {spec: {}}, "platform/helmrelease/openbao": {spec: {}},
        "forgejo/cronjob/forgejo-dump": {spec: {jobTemplate: {spec: {template: {spec: {initContainers: [{name: "dump"}],
@@ -96,7 +97,7 @@ kept() { # <name> <part> <the backups on the volume>
 # every database, repository and snapshot is the old one, no old version met
 # new data, and factoryd's own database is untouched
 is_old='([.dbs[] | select(. != "factoryd")] | all(. == "old")) and .repos == "old" and .bao == {initialized: true, sealed: false, data: "old", key: "parts"}
-  and .met == [] and .dbs.gateway == "factoryd" and (.dbs | length) == 5 and ([.objects[] | .spec.replicas? // empty] | all(. == 1))'
+  and .met == [] and .aside == null and .dbs.gateway == "factoryd" and (.dbs | length) == 5 and ([.objects[] | .spec.replicas? // empty] | all(. == 1))'
 suspended='.objects["flux-system/kustomization/platform"].spec.suspend'
 
 whole_part() { # <part>: backup, restore, and a kill after each write
@@ -132,12 +133,12 @@ whole_part() { # <part>: backup, restore, and a kill after each write
       moves "$part"
       ask m1 "$part" restore 3600
     fi
-    rm -rf "$STATE/before"
+    rm -rf "${STATE:?}/before"
     mkdir "$STATE/before"
     cp -a "$STATE/cluster.json" "$STATE/backups" "$STATE/before/"
     n=0
     while n=$((n + 1)); do
-      rm -rf "$STATE/backups"
+      rm -rf "${STATE:?}/backups"
       cp -a "$STATE/before/." "$STATE/"
       turn ".kill = $n"
       until_answer "$part: killed after write $n of the $phase" "$(case $phase in backup) echo backed-up ;; *) echo restored ;; esac)"
@@ -209,11 +210,11 @@ ask m2 litellm restore 3600
 run "a restore without a backup" 1 "there is no backup of litellm for the move m2" "$state.phase == \"failed\" and $suspended == null"
 run "a refused restore is not done twice" 0 "is answered: failed"
 ask ../x litellm backup 3600
-run "an id that is a path" 1 "cannot read" "$state.phase == \"failed\""
+run "an id that is a path" 1 "cannot read (id)" "$state.phase == \"failed\""
 ask m1 signoz backup 3600
 run "an unknown part" 0 "knows no part signoz" "$state.phase == \"failed\""
 ask m1 litellm merged 3600
-run "an unknown phase" 1 "unknown phase 'merged'"
+run "an unknown phase" 1 "cannot read (phase)"
 cluster '.runs = ["other"] | .objects["part-guard/lease/part-guard"].spec.holderIdentity = "other"'
 ask m1 litellm backup 3600
 run "the lock" 0 "is at work" "$state == {}"
@@ -241,11 +242,29 @@ backup_fails "no room" litellm '.size = 1e15' "KiB free"
 backup_fails "the release is not deployed" litellm '.helm.litellm[0].status = "failed"' "is not deployed"
 backup_fails "pg_dump fails" temporal '.fail = {pg_dump: 9}' "the dump of the database temporal failed"
 backup_fails "copies cut short" litellm '.cuts = 9' "the dump of the database litellm failed"
-backup_fails "the dump Job fails" forgejo '.jobs = "fails"' "failed 3 times"
-backup_fails "the base backup fails" litellm '.base = "failed"' "failed 3 times"
+backup_fails "the dump Job fails" forgejo '.jobs = "fails"' "failed, 3 times"
+backup_fails "the base backup fails" litellm '.base = "failed"' "failed, 3 times"
 backup_fails "the WAL is not archived" litellm '.archives = false' "not in the archive"
 backup_fails "the dump Job hangs" forgejo '.jobs = "hangs"' "was not ready at its deadline"
 backup_fails "OpenBao refuses" openbao '.bao.sealed = true' "no sound snapshot"
+backup_fails "a split of the key is not finished" openbao '.objects["openbao-unseal/configmap/key-generation"].data.fingerprint = "changing"' "run scripts/openbao-parts place"
+backup_fails "the snapshot does not start" openbao '.fail = {"snapshot restore": 9}' "did not take the snapshot"
+backup_fails "the database's volume is full" temporal '.free = 1000000 | .size = 900000' "has 1000000 KiB free, and this needs 900000"
+backup_fails "every dump of the database is torn" litellm '.torn = 9' "the dump of the database litellm failed"
+backup_fails "every dump of the repositories is torn" forgejo '.torn = 99 | .fail = {"pg_restore -f": 0}' "failed"
+cluster '.torn = 1'
+ask m1 litellm backup 3600
+until_answer "one torn dump" backed-up
+moves litellm
+ask m1 litellm restore 3600
+until_answer "and the whole one is what comes back" restored
+cluster
+ask m1 forgejo backup 3600
+run "dump" 0 "the database is dumped"
+turn '.torn = 1'
+until_answer "a torn dump of the repositories is made again" backed-up
+holds '[.log[] | select(. == "job dump")] | length == 2'
+report "two dumps" $? ""
 cluster '.cuts = 1 | .fail = {"sf-cluster": 1}'
 ask m1 litellm backup 3600
 until_answer "a passing fault" backed-up
@@ -256,7 +275,35 @@ ask m1 litellm ended 0
 run "an ask taken back" 0 "it is dropped" '.log[-1] == "patch configmap"'
 run "nothing left" 0 "nothing to do"
 
-# a restore that fails leaves the part stopped, Flux held, and says so
+# a restore that fails before the scale to 0 leaves the part as it runs, and
+# Flux goes on
+as_it_was() { # <name> <part> <jq change> <text of why>
+  cluster
+  ask m1 "$2" backup 3600
+  until_answer "$1: backup" backed-up
+  moves "$2"
+  turn '.main = "main@2" | .log = []'
+  ask m1 "$2" restore 36000
+  turn "$3"
+  until_answer "$1" failed
+  [ "$code" = 1 ] && holds "($state.why | contains(\"$4\")) and ($state.why | contains(\"touched nothing\")) and $state.touched == \"\" and .met == []
+    and ([.objects[] | .spec.replicas? // empty] | all(. == 1)) and ([.log[] | select(startswith(\"scale\"))] == [])"
+  report "$1: untouched, and why" $? "exit $code"
+  turn '.fail = {} | .jobs = "works"'
+  run "$1: Flux reads main" 0 "Flux reads main again"
+  run "$1: Flux goes on" 0 "runs again" "$suspended == false and .met == [] and ([.dbs | keys[] | select(endswith(\"_restored\"))] == [])"
+}
+as_it_was "Flux is not held" litellm '.fail = {"patch helmrelease": 99}' "was not suspended"
+as_it_was "Helm never answers" litellm '.fail = {"history": 99}' "Helm does not answer"
+as_it_was "the revision is gone" litellm '.helm.litellm |= map(select(.manifest == "new"))' "no revision like the one of the backup"
+as_it_was "the load fails" temporal '.fail = {"pg_restore -U": 9}' "the database temporal was not loaded"
+as_it_was "a table is missing" litellm '.fail = {"FROM pg_class": 9}' "was not loaded"
+as_it_was "no room for the load" litellm '.free = 1000' "has 1000 KiB free"
+as_it_was "the dump is gone from the bucket" forgejo '.bucket = {}' "is not a zip file"
+as_it_was "the dump in the bucket changed" forgejo '.bucket |= map_values("other")' "not the one that the backup read"
+as_it_was "the key was split after the backup" openbao '.objects["openbao-unseal/configmap/key-generation"].data.fingerprint = "fedcba9876543210"' "was split or rotated"
+
+# one that fails after it leaves the part stopped, Flux held, and says so
 restore_fails() { # <name> <part> <jq change> <text of why> [<jq that must hold>]
   cluster
   ask m1 "$2" backup 3600
@@ -265,21 +312,147 @@ restore_fails() { # <name> <part> <jq change> <text of why> [<jq that must hold>
   ask m1 "$2" restore 36000
   turn "$3"
   until_answer "$1" failed
-  [ "$code" = 1 ] && holds "($state.why | contains(\"$4\")) and ($state.why | contains(\"is stopped and Flux is held\")) and $suspended
+  [ "$code" = 1 ] && holds "($state.why | contains(\"$4\")) and ($state.why | contains(\"is stopped and Flux is held\")) and $suspended and $state.touched == \"m1\"
     and .met == [] and ([.objects[] | select(.metadata.part? == \"$2\" and .spec) | .spec.replicas] | all(. == 0)) and (${5:-true})"
   report "$1: stopped, and why" $? "exit $code"
 }
-restore_fails "Flux is not held" litellm '.fail = {"patch helmrelease": 99}' "was not suspended"
 restore_fails "the pods do not end" litellm '.lingers = true' "these pods still end: litellm-pod" '.dbs.litellm == "new"'
-restore_fails "the load fails" temporal '.fail = {"pg_restore -U": 9}' "the database temporal was not loaded" '.dbs.temporal == "new"'
-restore_fails "a table is missing" litellm '.fail = {"FROM pg_class": 9}' "was not loaded" '.dbs.litellm == "new"'
 restore_fails "the swap fails" temporal '.fail = {"RENAME TO": 9}' "did not take their places" '.dbs | .temporal == "new" and .temporal_visibility == "new"'
-restore_fails "the return of the repositories fails" forgejo '.jobs = "fails"' "failed 3 times" '.repos == "new"'
+turn '.fail = {}'
+ask m1 temporal reverted 0
+run "the old version does not meet the new data" 1 "the restore of temporal did not end" "$suspended"
+ask m1 temporal ended 0
+run "the change is kept" 0 "keeps its new version and its data" '([.objects[] | .spec.replicas? // empty] | all(. == 1)) and .met == []'
+run "Flux goes on with it" 0 "runs again" "$suspended == false"
+restore_fails "the return of the repositories fails" forgejo '.fail = {"repos_swap": 1}' "failed (made to fail), 3 times" '.repos == "new" and .dbs.forgejo_moved == "new"'
 restore_fails "helm rollback fails" litellm '.fail = {"helm -n platform rollback": 9}' "helm rollback to revision 7 failed" '.dbs.litellm == "old"'
-restore_fails "the old version does not start" litellm '.starts = false' "not ready: deployment/litellm"
+ask m1 litellm ended 0
+run "the new version does not meet the old data" 1 "already took the place of the data of litellm" "$suspended and $state.phase == \"failed\""
+run "said once" 0 "is answered: failed"
+turn '.fail = {}'
+ask m1 litellm restore 3600
+until_answer "asked again, it ends" restored
+holds "$is_old"
+report "asked again: whole" $? ""
+ask m1 litellm ended 0
+run "a restored part and an ended move" 1 "say reverted once main holds the old version" "$suspended"
+ask m1 litellm reverted 0
+run "goes on" 0 "Flux reads main again"
+restore_fails "the old version does not start" litellm '.starts = false' "not ready: deployment/litellm" '.dbs.litellm_moved == "new"'
+turn '.starts = true'
+ask m1 litellm restore 36001
+once
+turn '.starts = false'
+until_answer "it fails twice" failed
+holds '.dbs.litellm_moved == "new" and .dbs.litellm == "old"'
+report "the data of the new version is still there" $? ""
 restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "doctor --run hooks failed"
-restore_fails "the claim stays" openbao '.fail = {"delete persistentvolumeclaim": 99}' "claim was not deleted" '.bao.data == "new"'
-restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries"
+restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" '.aside.data == "new"'
+turn '.fail = {}'
+ask m1 openbao restore 36001
+until_answer "OpenBao: asked again" restored
+holds "$is_old"
+report "OpenBao: asked again, whole" $? ""
+
+# factoryd ends the move while a restore begins
+for when in held touched; do
+  cluster
+  ask m1 litellm backup 3600
+  until_answer "backup" backed-up
+  moves litellm
+  turn '.main = "main@2" | .log = []'
+  ask m1 litellm merge 60
+  turn ".race = [\"$when\", \"ended\"]"
+  tries=0
+  while tries=$((tries + 1)) && [ $tries -lt 12 ]; do
+    once
+    ! holds "$suspended == false" || break
+  done
+  holds "$suspended == false and .dbs.litellm == \"new\" and .met == [] and $state.touched == \"\" and ([.log[] | select(startswith(\"scale\"))] == []) and (.dbs | length) == 5"
+  report "ended when the guard wrote $when: nothing touched, Flux goes on" $? "$line"
+done
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+ask m1 litellm merge 60
+turn '.race = ["replicas", "ended"]'
+tries=0
+while tries=$((tries + 1)) && [ $tries -lt 12 ] && ! holds "$state.phase == \"restored\""; do once; done
+holds "$is_old and $suspended and $state.touched == \"m1\""
+report "ended after the scale to 0: factoryd sees touched, and the restore goes to its end" $? "$line"
+
+# a Helm action that comes late
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+ask m1 litellm restore 3600
+run "held" 0 "Flux is held"
+run "loaded" 0 "are loaded beside"
+turn '.helm.litellm[-1].status = "pending-upgrade"'
+run "an upgrade after hold" 0 "Helm still works on the release" '([.log[] | select(startswith("scale"))] == [])'
+turn '.helm.litellm[-1].status = "deployed"'
+run "stopped" 0 "it is stopped"
+turn '.objects["platform/deployments/litellm"].spec.replicas = 1 | .objects["platform/pods/litellm-pod"] = {metadata: {name: "litellm-pod", part: "litellm"}}'
+run "started again behind the guard's back" 0 "runs again (litellm-pod)" '.dbs.litellm == "new"'
+until_answer "stopped again and restored" restored
+holds "$is_old"
+report "a late start: whole" $? ""
+
+# Helm 4 writes by server-side apply
+cluster '.helm_version = "v4.1.0+gabc"'
+ask m1 temporal backup 3600
+until_answer "backup" backed-up
+moves temporal
+ask m1 temporal restore 3600
+until_answer "Helm 4" restored
+
+# one fault of Helm at the deadline is not the end
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+ask m1 litellm merge -10
+turn '.fail = {"history": 1}'
+run "Helm does not answer once" 0 "Helm does not answer. The next run tries again" "$state.phase == \"backed-up\""
+until_answer "and then the restore ends" restored
+
+# nothing in the ask becomes state, a path or a command
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+for field in id part phase deadline; do
+  ask m1 litellm merge 3600
+  turn ".objects[\"factory/configmap/part-move\"].data.$field = \"m1\\njob=restore\\nstep=start\\npart=litellm\\nwork_id=m1\""
+  run "an injected $field" 1 "cannot read ($field)" "$state.job == \"\" and $state.part == \"litellm\" and $state.phase == \"backed-up\" and $suspended == null"
+  run "an injected $field changes no later run" 0 "cannot read ($field)" '.dbs.litellm == "new" and .met == []'
+done
+ask 'm1$(id)' litellm merge 3600
+run "a command in the id" 1 "cannot read (id)"
+ask m1 litellm merge 3600
+turn '.objects["factory/configmap/part-move"].data.deadline = "2026-13-45T00:00:00Z"'
+run "a day that does not exist" 1 "cannot read (deadline)"
+
+# a repeated merge restores once, and one phase does not answer another
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+turn ".objects[\"factory/configmap/part-move\"].data.phase = \"merge\""
+run "a merge with the backup's deadline" 0 "without a verdict its backup is restored at"
+turn '.now += 3600'
+until_answer "is restored at it" restored
+ask m1 litellm merge -10
+turn '.log = []'
+run "merge again" 0 "since an earlier ask" '[.log[] | select(. != "patch configmap")] == []'
+
+# the lock
+cluster '.lock = "Error: Operation cannot be fulfilled on leases \"part-guard\": the object has been modified"'
+run "another run was first" 0 "another run took the lock first"
+turn '.lock = "Error: leases \"part-guard\" is forbidden"'
+run "the lock cannot be written" 1 "the lock was not written, and nothing was done: Error: leases"
 
 # a passing fault, an upgrade that still runs, a history that lost its start
 cluster
@@ -339,12 +512,15 @@ run "the chart's source is behind" 0 "has not applied main@3" '.objects["platfor
 turn '.objects["flux-system/ocirepository/litellm"].status.observedGeneration = 3'
 run "goes on" 0 "runs again" '.met == [] and .objects["platform/helmrelease/litellm"].spec.suspend == false'
 
-# repos.py: a real zip, a hook keeps its mode, a run that died between the
-# moves, and a dump without repositories
+# repos.py: a real zip, a hook keeps its mode, runs that died, torn dumps
 git=$STATE/git
-swap() { GIT_ROOT=$git DUMP_FILE=$STATE/$1 python3 "$dir/repos.py" k1 2>&1; }
+repos() { # <dump> <arguments>
+  dump=$1
+  shift
+  GIT_ROOT=$git DUMP_FILE=$STATE/$dump MESSAGE=$STATE/message python3 "$dir/repos.py" "$@" 2>&1
+}
 reset_git() {
-  rm -rf "$git"
+  rm -rf "${STATE:?}/git"
   mkdir -p "$git/gitea-repositories/sf/new.git"
 }
 python3 - "$STATE" <<'PY'
@@ -353,26 +529,77 @@ with zipfile.ZipFile(sys.argv[1] + "/dump.zip", "w") as z:
     for name, mode in (("repos/sf/a.git/HEAD", 0o644), ("repos/sf/a.git/hooks/update", 0o755), ("forgejo-db.sql", 0o600)):
         i = zipfile.ZipInfo(name)
         i.external_attr = mode << 16
-        z.writestr(i, "x")
+        z.writestr(i, "content of " + name)
 zipfile.ZipFile(sys.argv[1] + "/empty.zip", "w").close()
+whole = open(sys.argv[1] + "/dump.zip", "rb").read()
+open(sys.argv[1] + "/short.zip", "wb").write(whole[:-40])
+open(sys.argv[1] + "/torn.zip", "wb").write(whole.replace(b"content of repos/sf/a.git/hooks", b"CONTENT of repos/sf/a.git/hooks", 1))
 PY
+hash=$(sha256sum "$STATE/dump.zip" | cut -d' ' -f1)
+repos dump.zip test >/dev/null && jq -e --arg h "$hash" '. == {sha256: $h, repositories: 1}' "$STATE/message" >/dev/null
+report "repos.py reads a whole dump" $? "$(cat "$STATE/message")"
+for f in empty short torn missing; do
+  ! repos $f.zip test >/dev/null
+  report "repos.py refuses the $f dump" $? "$(cat "$STATE/message")"
+done
 there() { [ -x "$git/gitea-repositories/sf/a.git/hooks/update" ] && [ ! -e "$git/gitea-repositories/sf/new.git" ] && [ -d "$git/gitea-repositories.moved/sf/new.git" ] && [ ! -e "$git/gitea-repositories.new" ]; }
 reset_git
-line=$(swap dump.zip) && there
+line=$(repos dump.zip unpack k1 "$hash") && [ -d "$git/gitea-repositories/sf/new.git" ]
+report "repos.py unpacks beside the live ones" $? "$line"
+line=$(repos dump.zip swap k1) && there
 report "repos.py swaps" $? "$line"
-line=$(swap dump.zip) && there
-report "repos.py twice" $? "$line"
+line=$(repos dump.zip swap k1) && there
+report "repos.py swaps once" $? "$line"
 mv "$git/gitea-repositories" "$git/gitea-repositories.new"
-line=$(swap dump.zip) && there
+line=$(repos dump.zip swap k1) && there
 report "repos.py after a death between the moves" $? "$line"
+line=$(repos dump.zip unpack k2 "$hash" && repos dump.zip swap k2) && there
+report "repos.py in a second try keeps the repositories of the new version" $? "$line"
 reset_git
 mkdir -p "$git/gitea-repositories.new/half"
-line=$(swap dump.zip) && there && [ ! -e "$git/gitea-repositories/half" ]
+line=$(repos dump.zip unpack k1 "$hash" && repos dump.zip swap k1) && there && [ ! -e "$git/gitea-repositories/half" ]
 report "repos.py after a death in the unpacking" $? "$line"
 reset_git
-line=$(swap empty.zip)
-[ $? = 1 ] && [ -d "$git/gitea-repositories/sf/new.git" ]
-report "repos.py on an empty dump" $? "$line"
+! line=$(repos dump.zip unpack k1 other) && ! line=$(repos dump.zip swap k1) && ! line=$(repos dump.zip swap "") && [ -d "$git/gitea-repositories/sf/new.git" ]
+report "repos.py: another dump, nothing unpacked and no key change nothing" $? "$line"
+
+# aside.sh: the live store stays, a store that did not open goes
+data=$STATE/data
+aside() { DATA=$data MESSAGE=$STATE/message sh "$dir/aside.sh" "$@" 2>&1; }
+mkdir -p "$data/raft"
+echo live >"$data/vault.db"
+line=$(aside m1) && [ "$(cat "$data/part-guard-old/vault.db")" = live ] && [ ! -e "$data/raft" ] && [ ! -e "$data/vault.db" ]
+report "aside.sh sets the store aside" $? "$line"
+mkdir "$data/raft"
+echo half >"$data/vault.db"
+line=$(aside m1) && [ "$(cat "$data/part-guard-old/vault.db")" = live ] && [ ! -e "$data/vault.db" ]
+report "aside.sh drops a store that did not open" $? "$line"
+mkdir "$data/raft"
+echo later >"$data/vault.db"
+line=$(aside m2) && [ "$(cat "$data/part-guard-old/vault.db")" = later ]
+report "aside.sh drops the store of an earlier move" $? "$line"
+rm "$data/part-guard-old/.whole"
+mv "$data/part-guard-old/vault.db" "$data/vault.db"
+line=$(aside m2) && [ "$(cat "$data/part-guard-old/vault.db")" = later ] && [ ! -e "$data/vault.db" ]
+report "aside.sh after a death between two moves" $? "$line"
+! line=$(aside "") && ! line=$(DATA=$STATE/nowhere sh "$dir/aside.sh" m1 2>&1)
+report "aside.sh without an id or a volume does nothing" $? "$line"
+
+# guarded-check
+guarded=$here/../guarded-check
+if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
+  mkdir "$STATE/code"
+  for subject in "{kind: User, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccount:part-guard:part-guard'}" \
+    "{kind: Group, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccounts:part-guard'}" \
+    "{kind: Group, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccounts'}" "{kind: ServiceAccount, name: part-guard, namespace: part-guard}"; do
+    printf 'resources: [b.yaml]\n' >"$STATE/code/kustomization.yaml"
+    printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: {name: b}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}\nsubjects: ["%s"]\n' x |
+      sed "s|\[\"x\"\]|[$subject]|" >"$STATE/code/b.yaml"
+    line=$(PATH=${PATH#"$here/bin:"} /usr/bin/python3 "$guarded" "$here/../.." "$STATE/code" 2>&1)
+    [ $? = 1 ] && printf '%s' "$line" | grep -q "belongs to the namespace part-guard"
+    report "guarded-check refuses $subject from the code repository" $? "$line"
+  done
+fi
 
 wait
 for part in forgejo temporal litellm openbao; do

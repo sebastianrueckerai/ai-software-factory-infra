@@ -11,8 +11,10 @@
 #     pods                 ends a stopped part's pods before LiteLLM's 25
 #                          minutes of grace, starts openbao-0 again
 #     scale                stops a part and starts it
-#     jobs                 ends a migration that still runs, and in forgejo
-#                          runs the dump and the return of the repositories
+#     jobs                 ends a migration that still runs. In forgejo they
+#                          dump, read and return the repositories, in
+#                          platform they prove a snapshot in a throwaway
+#                          OpenBao and set the live store aside
 #     secrets              Helm keeps its history in Secrets, and RBAC cannot
 #                          name Secrets by a pattern: every Secret of the two
 #                          namespaces is readable (README.md)
@@ -22,7 +24,8 @@
 #                          the guard does not hold
 #     helmreleases         suspends the one of the part
 #     backups, clusters    the base backup, and which instance is the primary
-#     data-openbao-0       OpenBao's restore begins on an empty volume
+#   openbao-unseal  reads key-generation, a hash that says which parts the
+#                   nodes hold (k8s/platform/openbao/unseal.yaml)
 #   the cluster  openbao-server-binding, the one object of the four charts
 #                outside a namespace, for the same rollback
 apiVersion: v1
@@ -147,10 +150,6 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [backups]
     verbs: [get, create]
-  - apiGroups: [""]
-    resources: [persistentvolumeclaims]
-    resourceNames: [data-openbao-0]
-    verbs: [get, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

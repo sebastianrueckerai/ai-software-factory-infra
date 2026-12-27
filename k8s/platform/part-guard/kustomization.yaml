@@ -10,4 +10,4 @@ resources:
 configMapGenerator:
   - name: part-guard-script
     namespace: part-guard
-    files: [guard.sh, repos.py]
+    files: [guard.sh, repos.py, aside.sh]

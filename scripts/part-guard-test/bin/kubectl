@@ -2,7 +2,8 @@
 # A cluster in $STATE/cluster.json, as kubectl, helm, date and sleep answer for
 # it (the names link here). Every write lands in the file. The test turns its
 # keys: fail makes the commands that hold a text fail so many times, kill ends
-# the run right after its n-th write.
+# the run right after its n-th write, race changes factoryd's ask right after the
+# guard wrote a key of its state.
 import hashlib
 import io
 import json
@@ -57,12 +58,13 @@ def found(ns, kind, only=None):
 
 
 def selected(ns, kinds):
-    part = after("-l").split("=")[1]
+    label, part = after("-l").split("=")
+    field = "job" if "job-name" in label else "part"
     return [
         k
         for kind in kinds.split(",")
         for k in found(ns, kind)
-        if objects[k]["metadata"].get("part") == part
+        if objects[k]["metadata"].get(field) == part
     ]
 
 
@@ -94,12 +96,6 @@ def scale(key, replicas):
             and content != c["helm"][part][-1]["manifest"]
         ):
             c["met"].append(f"{part} started on {db}={content}")
-    if (
-        part == "openbao"
-        and "platform/persistentvolumeclaim/data-openbao-0" not in objects
-    ):
-        objects["platform/persistentvolumeclaim/data-openbao-0"] = {}
-        bao.update(initialized=False, sealed=True, data="", key="")
 
 
 def pod_file(path):
@@ -123,8 +119,10 @@ def snapshot(data):
 
 
 def sql(text, db):
-    if text.startswith("SELECT (sum(pg_database_size"):
+    if "pg_database_size" in text:
         out(str(c["size"]))
+    elif text.startswith("SELECT count(*) FROM pg_database WHERE datname = "):
+        out(str(int(text.split("'")[1] in dbs)))
     elif "FROM pg_class" in text:
         out(str(c["tables"] if db in dbs else 0))
     elif text.startswith("DROP DATABASE"):
@@ -156,14 +154,27 @@ def execute(command):
         f = pod_file(command[1])
         out(hashlib.sha256(f.read_bytes()).hexdigest() + "  " + command[1])
     elif program == "rm":
-        pod_file(command[-1]).unlink(missing_ok=True)
+        for path in command[2:]:
+            pod_file(path).unlink(missing_ok=True)
+    elif program == "df":
+        out(f"Filesystem 1024-blocks Used Available\n/dev/x 9 9 {c['free']} 9% /x")
     elif program == "pg_dump":
-        pod_file(after("-f")).write_text(dbs[command[-1]])
+        if c["free"] < c["size"]:
+            c["met"].append("a dump filled the database's volume")
+        pod_file(after("-f")).write_text(dbs[command[-1]] + "TORN" * bool(c["torn"]))
     elif program == "pg_restore" and "-l" in command:
         out("1; 2 3 TABLE DATA public t owner\n" * c["tables"])
     elif program == "pg_restore":
-        dbs[after("-d")] = pod_file(command[-1]).read_text()
-        wrote("load " + after("-d"))
+        content = pod_file(command[-1]).read_text()
+        if content.endswith("TORN"):
+            c["torn"] -= 1
+            save()
+            sys.exit("could not read from input file: end of file")
+        if "-d" in command:
+            if c["free"] < c["size"]:
+                c["met"].append("a load filled the database's volume")
+            dbs[after("-d")] = content
+            wrote("load " + after("-d"))
     elif program == "psql":
         sql(command[-1], after("-d") if "-d" in command else "")
     elif program == "forgejo":
@@ -178,39 +189,96 @@ def execute(command):
 
 def in_bao(script):
     given = sys.stdin.readline().strip() if "read -r" in script else ""
-    if "platform/pods/openbao-0" not in objects:
+    pod = args[args.index("--") - 1]
+    if f"platform/pods/{pod}" not in objects:
         sys.exit("no pod")
+    # a throwaway OpenBao has a store of its own
+    store = bao if pod == "openbao-0" else c["proof"]
+    parts = {"parts": (2, 3), "throwaway": (1, 1)}.get(store["key"], (0, 0))
     if script.startswith("bao status"):
-        out({"initialized": bao["initialized"], "sealed": bao["sealed"]})
-        sys.exit(2 if bao["sealed"] else 0)
+        out(
+            {k: store[k] for k in ("initialized", "sealed")}
+            | dict(zip("tn", parts, strict=True))
+        )
+        sys.exit(2 if store["sealed"] else 0)
+    elif script == "killall bao":
+        store["sealed"] = True
+    elif "part-guard-old" in script:
+        c["aside"] = None
+        wrote("drop the old store")
     elif "role=part-guard" in script:
-        if bao["sealed"] or given != "jwt" or not bao["data"]:
+        if store["sealed"] or given != "jwt" or not store["data"]:
             sys.exit("permission denied")
         if "snapshot save" in script:
-            pod_file("/tmp/part-guard.snap").write_bytes(snapshot(bao["data"]))
+            pod_file("/tmp/part-guard.snap").write_bytes(snapshot(store["data"]))
     elif "operator init" in script:
-        if bao["initialized"]:
+        if store["initialized"]:
             sys.exit("already initialised")
-        bao.update(initialized=True, key="throwaway")
+        store.update(initialized=True, key="throwaway")
         out({"unseal_keys_b64": ["throwaway"], "root_token": "root"})
         wrote("init")
     elif "sys/unseal" in script:
-        bao["sealed"] = given != bao["key"]
+        store["sealed"] = given != store["key"]
         wrote("unseal")
     elif "snapshot restore" in script:
-        if bao["sealed"] or given != "root":
+        if store["sealed"] or given != "root":
             sys.exit("sealed")
         import tarfile
 
         with tarfile.open(pod_file("/tmp/part-guard.snap")) as t:
             member = t.extractfile("state.bin")
             assert member
-            bao.update(data=member.read().decode(), key="parts")
+            store.update(data=member.read().decode(), key="parts")
         wrote("snapshot restore")
     elif script.startswith("rm -f"):
         pod_file("/tmp/part-guard.snap").unlink()
     else:
         sys.exit("bao stub: " + script)
+
+
+EMPTY = {"initialized": False, "sealed": True, "data": "", "key": ""}
+
+
+# what a Job of the guard does: whether it completes, and its last word
+def work(kind, o):
+    pod = o["spec"]["template"]["spec"]
+    main = pod["containers"][0]
+    env = {
+        e["name"]: e.get("value")
+        for e in (pod.get("initContainers") or [main])[0].get("env", [])
+    }
+    if kind == "dump":
+        c["bucket"][main["env"][-1]["value"]] = c["repos"] + "TORN" * bool(c["torn"])
+        c["torn"] -= bool(c["torn"])
+        return True, ""
+    if kind == "aside":
+        if objects["platform/statefulsets/openbao"]["spec"]["replicas"]:
+            return False, "OpenBao runs on its volume"
+        if not c["aside"]:
+            c["aside"] = dict(bao)
+        bao.update(EMPTY)
+        return True, ""
+    mode, *rest = main["command"][3:]
+    if mode != "swap":
+        content = c["bucket"].get(env["DUMP"], "TORN")
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        if content.endswith("TORN"):
+            return False, "BadZipFile: File is not a zip file"
+    if mode == "test":
+        return True, json.dumps({"sha256": digest, "repositories": 3})
+    if mode == "unpack":
+        if rest[1] != digest:
+            return False, "the dump is not the one that the backup read"
+        c["unpacked"] = {"key": rest[0], "content": content}
+        return True, ""
+    if objects["forgejo/deployments/forgejo"]["spec"]["replicas"]:
+        return False, "Forgejo runs on its volume"
+    if "repos_swap" in c["fail"]:
+        return False, "made to fail"
+    if c["unpacked"]["key"] != rest[0]:
+        return False, "no unpacked repositories of this backup"
+    c["repos"] = c["unpacked"]["content"]
+    return True, ""
 
 
 def create():
@@ -225,29 +293,28 @@ def create():
         objects[key] = {"status": {"phase": c["base"]}}
         return wrote("base backup")
     o = json.loads(raw)
-    meta = o["metadata"]
-    key = f"{meta['namespace']}/job/{meta['name']}"
-    pod = o["spec"]["template"]["spec"]
-    env = {
-        e["name"]: e.get("value")
-        for e in (pod.get("initContainers", []) + pod["containers"])[
-            0 if "repos" in key else -1
-        ]["env"]
-    }
-    ok = c["jobs"] == "works"
-    if ok and "part-guard-dump-" in key:
-        c["bucket"][env["DUMP"]] = c["repos"]
-    elif ok:
-        if objects["forgejo/deployments/forgejo"]["spec"]["replicas"]:
-            sys.exit("Forgejo runs on its volume")
-        c["repos"] = c["bucket"][env["DUMP"]]
-    o["status"] = {
-        "conditions": [{"type": "Complete" if ok else "Failed", "status": "True"}]
-    }
-    if c["jobs"] == "hangs":
-        o["status"] = {}
-    objects[key] = o
-    wrote("job " + key)
+    ns, job = o["metadata"]["namespace"], o["metadata"]["name"]
+    kind = job.split("-")[2]
+    label = {"name": job + "-pod", "job": job}
+    if kind == "proof":
+        c["proof"] = dict(EMPTY)
+        objects[f"{ns}/pods/{job}-pod"] = {
+            "metadata": label,
+            "status": {"phase": "Running"},
+        }
+    elif c["jobs"] != "hangs":
+        ok, word = work(kind, o) if c["jobs"] == "works" else (False, "made to fail")
+        o["status"] = {
+            "conditions": [{"type": "Complete" if ok else "Failed", "status": "True"}]
+        }
+        objects[f"{ns}/pods/{job}-pod"] = {
+            "metadata": label,
+            "status": {
+                "containerStatuses": [{"state": {"terminated": {"message": word}}}]
+            },
+        }
+    objects[f"{ns}/job/{job}"] = o
+    wrote(f"job {kind}")
 
 
 def kubectl():
@@ -270,20 +337,26 @@ def kubectl():
             }
         )
     elif verb == "get":
-        key = f"{ns}/{what}{'s' * (what == 'deployment')}/{args[2]}"
+        key = f"{ns}/{what}{'s' * (what in ('deployment', 'statefulset'))}/{args[2]}"
         if key in objects:
             out(objects[key])
         elif "--ignore-not-found" not in args:
             sys.exit(f"{key} not found")
     elif verb == "patch":
         key = f"{ns}/{what}/{args[2]}"
-        merge(objects[key], json.loads(after("-p")))
+        change = json.loads(after("-p"))
+        merge(objects[key], change)
+        if c["race"] and change.get("data", {}).get(c["race"][0]):
+            objects["factory/configmap/part-move"]["data"]["phase"] = c["race"][1]
+            c["race"] = None
         if what == "configmap":
             out(objects[key])
         flux(key)
         wrote(f"patch {what}")
     elif verb == "replace":
         lease = json.load(sys.stdin)
+        if c["lock"]:
+            sys.exit(c["lock"])
         objects["part-guard/lease/part-guard"] = lease
     elif verb == "create":
         create()
@@ -295,9 +368,9 @@ def kubectl():
         for k in selected(ns, what):
             if not c["lingers"]:
                 del objects[k]
-    elif verb == "delete" and what == "persistentvolumeclaim":
-        del objects[f"{ns}/{what}/{args[2]}"]
-        wrote("delete claim")
+    elif verb == "delete" and what == "job":
+        del objects[f"{ns}/job/{args[2]}"]
+        objects.pop(f"{ns}/pods/{args[2]}-pod")
     elif verb == "delete" and what == "pod":
         bao["sealed"] = bao["key"] != "parts"
         wrote("delete pod")
@@ -348,6 +421,8 @@ def flux(key):
 
 
 def helm():
+    if args[0] == "version":
+        return out(c["helm_version"])
     release = args[3] if args[2] != "get" else args[4]
     history = c["helm"][release]
     if args[2] == "history":
@@ -361,6 +436,8 @@ def helm():
             ]
         )
     elif args[2] == "rollback":
+        if c["helm_version"].startswith("v4") and "--force-conflicts" not in args:
+            sys.exit("conflict with helm-controller")
         to = next(r for r in history if str(r["revision"]) == args[4])
         for r in history:
             r["status"] = "superseded"
