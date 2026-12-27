@@ -238,7 +238,10 @@ def kubectl():
             c["litellm"] = 1
     elif args[0] == "drain":
         drain()
-    elif args[0] != "label":
+    elif args[0] == "label":
+        node = next(n for n in c["nodes"] if n["name"] == args[2])
+        node["labelled"] = not args[-1].endswith("-")
+    else:
         sys.exit(f"kubectl stub: {args}")
 
 

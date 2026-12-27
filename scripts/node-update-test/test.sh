@@ -49,13 +49,13 @@ run "nothing behind" kubernetes 0 "nothing to do" '.log == [] and .configmaps.st
 
 # three nodes: the canary after the first, the order, the wait for a session
 cluster 3 '.pods["sf-2"] = ["factory-agents-gate-factory", "factory-agents-t-1"] | .kubernetes = "v1.37.4"'
-run "fewest volumes first" nodes 0 "sf-2 is cordoned" '.nodes[2].cordoned'
+run "fewest volumes first" nodes 0 "sf-2 is cordoned" '.nodes[2] | .cordoned and .labelled'
 run "kubernetes waits for the nodes" kubernetes 0 "Kubernetes waits"
 run "waits for the session" nodes 0 "waits for its agent pods" '.log == []'
 turn '.pods["sf-2"] = ["factory-agents-gate-factory"]'
 NODE_NAME=sf-2 run "not from the node itself" nodes 0 "this run is on sf-2" '.log == []'
 run "upgrades past the gate" nodes 0 "sf-2 restarted" '.log == ["drain sf-2 evicts", "upgrade sf-2"]'
-run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2].cordoned == false'
+run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2] | (.cordoned or .labelled) | not'
 turn '.litellm = 0'
 run "waits for the workloads" nodes 0 "Deployment platform/litellm"
 turn '.litellm = 1'
@@ -237,7 +237,7 @@ run "goes on when it is back" nodes 0 "uncordoned"
 for count in 3 1; do
   cluster $count
   NODE_NAME=sf-0
-  run "cordon" nodes 0 "is cordoned"
+  run "cordon" nodes 0 "is cordoned" "any(.nodes[]; .labelled) == ($count == 3)"
   run "upgrade" nodes 0 "restarted" ".log[0] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
   run "check" nodes 0 "uncordoned"
   run "ask" nodes 0 "canary v1.15.0-"

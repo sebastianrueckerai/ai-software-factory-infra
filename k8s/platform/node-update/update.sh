@@ -202,8 +202,10 @@ ready_to_start() {
   }
 }
 
+# The label keeps this job's pods off the node (cronjob.yaml). A lone node has
+# no other place for them.
 hold() {
-  kubectl label node "$1" --overwrite "factory/node-update=$(get target)" >/dev/null
+  [ "$(names | wc -l)" = 1 ] || kubectl label node "$1" --overwrite "factory/node-update=$(get target)" >/dev/null
   kubectl cordon "$1" >/dev/null
 }
 release() {

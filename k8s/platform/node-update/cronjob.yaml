@@ -2,7 +2,8 @@
 # (update.sh). The image is named at its upstream: Forgejo, which holds the
 # factory's copy, is down while its own node restarts. talosctl comes as an
 # image volume, and the job tolerates a cordoned node because a lone node
-# updates itself; with several it prefers a node that is not being updated.
+# updates itself; with several it never starts on the one that is being
+# updated, which carries a label, however full the others are.
 apiVersion: batch/v1
 kind: CronJob
 metadata: {name: node-update, namespace: node-update}
@@ -30,10 +31,9 @@ spec:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           affinity:
             nodeAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  preference:
-                    matchExpressions: [{key: factory/node-update, operator: DoesNotExist}]
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions: [{key: factory/node-update, operator: DoesNotExist}]
           containers:
             - name: update
               # pin docker.io/alpine/k8s
@@ -55,7 +55,9 @@ spec:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
               resources:
-                requests: {cpu: 10m, memory: 128Mi}
+                # 34 MiB in a drain. At its priority the pod takes the room of a
+                # session where there is none, so it asks for no more than it needs
+                requests: {cpu: 10m, memory: 40Mi}
                 limits: {memory: 512Mi}
               volumeMounts:
                 - {name: script, mountPath: /scripts, readOnly: true}
@@ -100,12 +102,6 @@ spec:
           priorityClassName: system-cluster-critical
           tolerations:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
-          affinity:
-            nodeAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  preference:
-                    matchExpressions: [{key: factory/node-update, operator: DoesNotExist}]
           containers:
             - name: update
               # pin docker.io/alpine/k8s
@@ -127,7 +123,7 @@ spec:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
               resources:
-                requests: {cpu: 10m, memory: 128Mi}
+                requests: {cpu: 10m, memory: 40Mi}
                 limits: {memory: 512Mi}
               volumeMounts:
                 - {name: script, mountPath: /scripts, readOnly: true}
