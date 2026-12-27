@@ -19,8 +19,8 @@
 #                                               node image, the nodes from
 #                                               their disks
 #   bases/local/base NAME node-update TALOS K8S on a trial: the job of
-#                                               k8s/platform/node-update, each
-#                                               minute, towards these versions
+#                                               k8s/platform/node-update, every
+#                                               two minutes, towards these versions
 #   bases/local/base trial card                 one card from issue to merge
 #   bases/local/base trial3 openbao             OpenBao alone, its key in three
 #                                               parts, opened by each two
@@ -697,14 +697,14 @@ EOF
     mkdir -p "$STATE/node-update"
     kubectl kustomize "$repo/k8s/platform/node-update" |
       sed -E "s|(installer/$schematic):v[^ ]*|\\1:$talos@$installer|; s|(siderolabs/talosctl):v[0-9][^ ]*|\\1:$talos@$client|; s|^( *KUBERNETES): .*|\\1: $k8s|
-        s|^( *suspend): true|\\1: false|; s|^( *schedule): .*|\\1: '* * * * *'|" >"$STATE/node-update/all.yaml"
+        s|^( *suspend): true|\\1: false|; s|^( *schedule: .*/)10 |\\12 |; s|^( *schedule: )5-|\\11-|" >"$STATE/node-update/all.yaml"
     cat >"$STATE/node-update/kustomization.yaml" <<EOF
 resources: [all.yaml]
 labels: [{pairs: {kustomize.toolkit.fluxcd.io/name: node-update, kustomize.toolkit.fluxcd.io/namespace: flux-system}}]
 EOF
     kubectl kustomize "$STATE/node-update" |
       kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f -
-    say "the job runs each minute towards Talos $talos and Kubernetes $k8s"
+    say "the job runs every two minutes, Kubernetes in the minutes between, towards Talos $talos and Kubernetes $k8s"
     ;;
   forget)
     rm -rf "$saved"
