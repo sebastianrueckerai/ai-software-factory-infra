@@ -23,7 +23,9 @@ spec:
         spec:
           serviceAccountName: node-update
           restartPolicy: Never
-          priorityClassName: factory-platform
+          # the drain sends Cilium's operator to another node, and a pod of a
+          # lower class would make room for it in the middle of the drain
+          priorityClassName: system-cluster-critical
           tolerations:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           affinity:
@@ -95,7 +97,7 @@ spec:
         spec:
           serviceAccountName: node-update
           restartPolicy: Never
-          priorityClassName: factory-platform
+          priorityClassName: system-cluster-critical
           tolerations:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           affinity:
