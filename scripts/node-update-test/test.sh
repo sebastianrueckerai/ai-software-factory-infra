@@ -284,5 +284,39 @@ turn '.talosctl = "v1.15.1" | .nodes[2].talos = "v1.15.0"'
 run "a newer version starts" nodes 0 "is cordoned for Talos v1.15.1" '.configmaps.state.failed_talos == ""'
 pins
 
+# The images of the pods are the admission policy's to refuse, by the pattern in
+# admission.yaml; the script is inside one of them already.
+# <name> <yes or no> <image> <a word of its pattern>
+image() {
+  pattern=$(sed -n "s/.*matches('\\(.*$4.*\\)').*/\\1/p" "$manifests/admission.yaml")
+  got=no
+  [ -z "$pattern" ] || ! printf '%s\n' "$3" | grep -qE "$pattern" || got=yes
+  if [ -n "$pattern" ] && [ "$got" = "$2" ]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    echo "FAIL $1: $3 admitted: $got, the pattern is '$pattern'"
+  fi
+}
+manifests=$here/../../k8s/platform/node-update
+kubectl=$(PATH=${PATH#"$here/bin:"} command -v kubectl)
+"$kubectl" kustomize "$manifests" >"$STATE/rendered.yaml"
+job=$(sed -n 's/^JOB=//p' "$manifests/versions-job.env")
+count=$(grep -cxF "            image: $job" "$STATE/rendered.yaml")
+if [ "$count" = 2 ]; then pass=$((pass + 1)); else
+  fail=$((fail + 1))
+  echo "FAIL both CronJobs run the image of versions-job.env: $count do"
+fi
+image "the job's image" yes "$job" alpine
+image "another registry" no "evil.example/alpine/k8s:1.36.7@sha256:$hex" alpine
+image "a longer host" no "docker.io.evil.example/alpine/k8s:1.36.7@sha256:$hex" alpine
+image "another name" no "docker.io/evil/k8s:1.36.7@sha256:$hex" alpine
+image "no digest" no "docker.io/alpine/k8s:1.36.7" alpine
+image "a tag that is no version" no "docker.io/alpine/k8s:latest@sha256:$hex" alpine
+image "a short digest" no "docker.io/alpine/k8s:1.36.7@sha256:abc" alpine
+image "not replaced" no "docker.io/alpine/k8s:versions-job.env" alpine
+image "talosctl" yes "$(sed -n 's/^TALOSCTL=//p' "$manifests/versions-talos.env")" siderolabs
+image "another talosctl" no "ghcr.io/evil/talosctl:v1.15.0@sha256:$hex" siderolabs
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

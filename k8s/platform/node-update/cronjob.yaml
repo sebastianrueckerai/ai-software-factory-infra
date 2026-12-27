@@ -1,7 +1,5 @@
-# Moves the nodes to the versions of the two versions files, one step per run
-# (update.sh). The image is named at its upstream: Forgejo, which holds the
-# factory's copy, is down while its own node restarts. talosctl comes as an
-# image volume, and the job tolerates a cordoned node because a lone node
+# Moves the nodes to the versions of the versions files, one step per run
+# (update.sh). talosctl comes as an image volume, and the job tolerates a cordoned node because a lone node
 # updates itself; with several it never starts on the one that is being
 # updated, which carries a label, however full the others are.
 apiVersion: batch/v1
@@ -38,8 +36,8 @@ spec:
                   - matchExpressions: [{key: factory/node-update, operator: DoesNotExist}]
           containers:
             - name: update
-              # pin docker.io/alpine/k8s
-              image: docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
+              # replaced by the value of that file (kustomization.yaml)
+              image: docker.io/alpine/k8s:versions-job.env
               command: [sh, /scripts/update.sh, nodes]
               envFrom: [{configMapRef: {name: node-update-versions}}]
               env:
@@ -106,8 +104,8 @@ spec:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           containers:
             - name: update
-              # pin docker.io/alpine/k8s
-              image: docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
+              # replaced by the value of that file (kustomization.yaml)
+              image: docker.io/alpine/k8s:versions-job.env
               command: [sh, /scripts/update.sh, kubernetes]
               envFrom: [{configMapRef: {name: node-update-versions}}]
               env:

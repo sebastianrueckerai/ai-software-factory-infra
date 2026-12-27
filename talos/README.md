@@ -220,9 +220,10 @@ Whoever holds it holds every node, so:
   from a checkout, and on `main`. No runner serves a pull request of this
   repository, so there it finds the fault only after the merge.
 - A human approves every change of the paths that decide this
-  (`factory/policy.yaml`, class `policy`). The two versions files are the
-  exception, and the script refuses every value in them that is not a release under the
-  maker's name with a digest.
+  (`factory/policy.yaml`, class `policy`). The versions files are the
+  exception: the script and the admission policy refuse every value in them
+  that is not a release under the maker's name, an image also with its digest.
+  `versions-job.env` holds the image that the job itself runs in.
 - Every pod outside the namespace is cut off from port 50000 (`policy.yaml`).
 
 What stays open: the credential is a Secret, and CNPG's operator, its barman

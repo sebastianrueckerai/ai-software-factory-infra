@@ -53,7 +53,7 @@ sync path `clusters/sf`:
   platform changes ship as commits to this tree and Flux applies them;
   nothing is applied by hand.
 - `k8s/platform/node-update/` — the job that moves the nodes to the Talos
-  and Kubernetes of its two versions files, suspended until its proofs on the
+  and Kubernetes of its versions files, suspended until its proofs on the
   trials have passed (`talos/README.md`, "The job that updates the nodes";
   tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
   (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every

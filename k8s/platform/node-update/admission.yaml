@@ -59,12 +59,18 @@ spec:
          variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && object.spec == oldObject.spec) ||
         (request.kind.kind == 'ConfigMap' && object.metadata.name == 'state' && variables.user == 'system:serviceaccount:node-update:node-update')
       message: in node-update only Flux's part node-update writes workloads and the script, only the Job and CronJob controllers run them, only the job writes its state, and nobody executes in a pod
-    # versions-talos.env, which names talosctl's image, changes without a human
+    # the versions files, which name these two images, change without a human
     - expression: >-
         request.kind.kind != 'CronJob' ||
         object.spec.jobTemplate.spec.template.spec.volumes.all(v, !has(v.image) ||
           v.image.reference.matches('^ghcr[.]io/siderolabs/talosctl:v[0-9]+[.][0-9]+[.][0-9]+@sha256:[0-9a-f]{64}$'))
       message: the one image volume in node-update is ghcr.io/siderolabs/talosctl with its version and digest
+    - expression: >-
+        request.kind.kind != 'CronJob' ||
+        (!has(object.spec.jobTemplate.spec.template.spec.initContainers) &&
+         object.spec.jobTemplate.spec.template.spec.containers.all(c,
+           c.image.matches('^docker[.]io/alpine/k8s:[0-9]+[.][0-9]+[.][0-9]+@sha256:[0-9a-f]{64}$')))
+      message: the containers in node-update run docker.io/alpine/k8s with its version and digest
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

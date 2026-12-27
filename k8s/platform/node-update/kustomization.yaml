@@ -12,11 +12,15 @@ configMapGenerator:
     files: [update.sh]
   - name: node-update-versions
     namespace: node-update
-    envs: [versions-talos.env, versions-kubernetes.env]
-# a new Talos changes versions-talos.env alone, so talosctl's
-# image comes from it too
+    envs: [versions-talos.env, versions-kubernetes.env, versions-job.env]
+# a new version changes a versions file alone, so the two images come from
+# there too
 replacements:
   - source: {kind: ConfigMap, name: node-update-versions, fieldPath: data.TALOSCTL}
     targets:
       - select: {kind: CronJob, namespace: node-update}
         fieldPaths: ["spec.jobTemplate.spec.template.spec.volumes.[name=talosctl].image.reference"]
+  - source: {kind: ConfigMap, name: node-update-versions, fieldPath: data.JOB}
+    targets:
+      - select: {kind: CronJob, namespace: node-update}
+        fieldPaths: ["spec.jobTemplate.spec.template.spec.containers.[name=update].image"]
