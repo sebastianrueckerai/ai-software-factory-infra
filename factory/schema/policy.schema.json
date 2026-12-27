@@ -183,7 +183,7 @@
               "minimum": 0
             }
           },
-          "description": "Pool is what all rungs together may extend and grant in a project per UTC month. Absent or 0: the part takes policy.yaml's figure, and in policy.yaml 30 sessions, 30h, 60 EUR.",
+          "description": "Pool is what all rungs together may extend and grant in a project per UTC month. Absent or 0: the part uses policy.yaml's figure, and in policy.yaml 30 sessions, 30h, 60 EUR.",
           "additionalProperties": false
         },
         "card_draw": {
