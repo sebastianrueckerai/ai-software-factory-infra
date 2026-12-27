@@ -1,0 +1,127 @@
+# Opens OpenBao after every start without a human. Each node's disk holds one
+# part of the unseal key in /var/lib/openbao-unseal/part, which
+# scripts/openbao-parts puts there, and this DaemonSet sends its node's part
+# whenever OpenBao is sealed. More than half of the parts open it, so on
+# three nodes one part alone opens nothing. A part never enters a machine
+# configuration, a Secret or git. The image has its upstream name: Forgejo's
+# registry can be down when OpenBao starts.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openbao-unseal
+  labels:
+    factory/objects: seed
+    # a hostPath volume needs it
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: unseal
+  namespace: openbao-unseal
+  annotations:
+    ignore-check.kube-linter.io/run-as-non-root: "uid 0 owns the part on the node's disk"
+spec:
+  selector:
+    matchLabels: {app: openbao-unseal}
+  template:
+    metadata:
+      labels: {app: openbao-unseal}
+    spec:
+      priorityClassName: factory-platform
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: unseal
+          # pin quay.io/openbao/openbao
+          image: quay.io/openbao/openbao:2.6.3@sha256:99c8dd178200d9a5f1a0420d6b1923514280e31e9271bdd92c69f765738c42aa
+          # bao status exits 0 open, 2 sealed, 1 on an error. The pause
+          # differs from node to node: a wrong part spoils one try, and the
+          # good parts then meet in a later one.
+          command:
+            - sh
+            - -c
+            - |
+              while :; do
+                code=0
+                answer=$(bao status -format=json 2>&1) || code=$?
+                if [ $code = 2 ] && [ -s /part/part ]; then
+                  bao write sys/unseal key=@/part/part >/dev/null && echo "OpenBao is sealed: sent this node's part"
+                elif [ $code = 2 ]; then
+                  echo "OpenBao is sealed and this node holds no part: run scripts/openbao-parts place"
+                elif [ $code != 0 ]; then
+                  echo "OpenBao does not answer: $answer"
+                fi
+                sleep $((10 + RANDOM % 11))
+              done
+          env:
+            - {name: BAO_ADDR, value: 'http://openbao-0.openbao-internal.platform.svc.cluster.local:8200'}
+            - {name: BAO_CLIENT_TIMEOUT, value: "10"}
+            - {name: HOME, value: /tmp}
+          # uid 0 owns the part, which nobody else may read
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: part, mountPath: /part, readOnly: true}
+      volumes:
+        - name: part
+          hostPath: {path: /var/lib/openbao-unseal, type: DirectoryOrCreate}
+---
+# The namespace's pods reach OpenBao and the DNS for its name, nothing else,
+# and nothing reaches them.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: unseal, namespace: openbao-unseal}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules:
+            dns:
+              - matchName: openbao-0.openbao-internal.platform.svc.cluster.local
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: platform
+            app.kubernetes.io/name: openbao
+            app.kubernetes.io/instance: openbao
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
+---
+# Ingress of OpenBao. sys/unseal takes no login, and whoever reaches it can
+# send a reset that throws the parts sent so far away: so the port answers
+# only the DaemonSet above, OpenBao's three clients in factory, the config
+# job and the node.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: openbao, namespace: platform}
+spec:
+  endpointSelector:
+    matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: openbao}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': openbao-unseal, app: openbao-unseal}
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': platform, app.kubernetes.io/name: openbao-config}
+        - matchLabels: {'k8s:io.kubernetes.pod.namespace': factory}
+          matchExpressions:
+            - {key: app, operator: In, values: [factoryd, factoryd-remove, factory-gateway]}
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
+    - fromEntities: [host]
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
