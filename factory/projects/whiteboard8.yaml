@@ -19,8 +19,8 @@ routines:
     while_open: hold
 images:
   default:
-    digest: sha256:66455b0c8eca488083a14e7db8c1df061d2c547c5a456abbda37c1c15d0ea9b7
-    key: k-45174ba9a5497ed06a5454fe
+    digest: sha256:6889c4bd869e2134c44ee5bb85a493ea32ea3abd00c79e318a13ad863d810f1c
+    key: k-c4877d3fe0895213baaac5c8
     tools:
       - go
       - node
