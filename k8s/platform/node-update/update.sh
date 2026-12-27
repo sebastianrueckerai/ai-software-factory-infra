@@ -436,6 +436,12 @@ check_node() {
   halt "gone:$node:$target" "$node is not healthy 15 minutes after its restart ($why), and without its Talos API the job cannot roll it back: a human must look at its console. It stays cordoned, no other node starts, and the job goes on when it answers"
 }
 
+# The nodes are free again. After the last one the part is done: Kubernetes can
+# start before the next run for the nodes would say so.
+free_nodes() {
+  if [ -n "$(versions | awk -v v="$target" '$2 != v')" ]; then put phase=idle; else put phase=idle "done_talos=$target"; fi
+}
+
 settle_node() {
   look
   tools
@@ -446,7 +452,7 @@ settle_node() {
     say "$node is back on Talos $target, not ready yet: $bad"; exit 0
   fi
   if [ "$(get proven_talos)" = "$target" ]; then
-    put phase=idle
+    free_nodes
     say "$node is done, every workload is ready: the next run takes the next node"
   else
     ask_canary canary "$node" "$target"
@@ -457,7 +463,8 @@ judge_node() {
   canary_verdict
   case $verdict in
     proven)
-      put phase=idle "proven_talos=$target"
+      put "proven_talos=$target"
+      free_nodes
       say "the canary proved Talos $target on $node: the next run takes the next node"
       ;;
     failed)

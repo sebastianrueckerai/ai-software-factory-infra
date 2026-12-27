@@ -9,7 +9,9 @@ kind: CronJob
 metadata: {name: node-update, namespace: node-update}
 spec:
   suspend: true
-  schedule: "*/10 * * * *"
+  # From the drain to the check after the restart, what is tied to a node, such
+  # as Forgejo and OpenBao, is down: the next run must come soon
+  schedule: "*/2 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
@@ -84,7 +86,7 @@ kind: CronJob
 metadata: {name: kubernetes-update, namespace: node-update}
 spec:
   suspend: true
-  schedule: "5-59/10 * * * *"
+  schedule: "1-59/2 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3

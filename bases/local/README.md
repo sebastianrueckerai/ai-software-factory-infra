@@ -144,7 +144,7 @@ when the database's daily backup and Forgejo's dump run.
 
 `k8s/platform/node-update` updates the nodes from inside the cluster
 (`talos/README.md`). `base trial|trial3 node-update TALOS K8S` runs it on a
-trial, every two minutes and towards these versions. It refuses `local`, where git
+trial, towards these versions. It refuses `local`, where git
 switches the job on. It reads the digests of the two images from their makers
 with `crane`. On `trial` it suspends Flux's part `node-update` first, which
 would suspend the job again; the part stays so until `down`, so `check` does
