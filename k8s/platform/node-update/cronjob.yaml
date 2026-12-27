@@ -1,3 +1,14 @@
+# The job waits for room and takes none: a session holds unpushed work, and the
+# update can wait. 1000000000 is the highest value outside the system classes,
+# so only their pods can take the job's room. A run that dies of it is taken up
+# by the next.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: node-update}
+value: 1000000000
+preemptionPolicy: Never
+description: The job that updates the nodes, which evicts no pod.
+---
 # Moves the nodes to the versions of the versions files, one step per run
 # (update.sh). talosctl comes as an image volume, and the job tolerates a cordoned node because a lone node
 # updates itself; with several it never starts on the one that is being
@@ -24,9 +35,7 @@ spec:
         spec:
           serviceAccountName: node-update
           restartPolicy: Never
-          # the drain sends Cilium's operator to another node, and a pod of a
-          # lower class would make room for it in the middle of the drain
-          priorityClassName: system-cluster-critical
+          priorityClassName: node-update
           tolerations:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           affinity:
@@ -55,8 +64,7 @@ spec:
                 capabilities: {drop: [ALL]}
                 seccompProfile: {type: RuntimeDefault}
               resources:
-                # 34 MiB in a drain. At its priority the pod takes the room of a
-                # session where there is none, so it asks for no more than it needs
+                # 34 MiB in a drain, and the pod waits until a node has the room
                 requests: {cpu: 10m, memory: 40Mi}
                 limits: {memory: 512Mi}
               volumeMounts:
@@ -99,7 +107,7 @@ spec:
         spec:
           serviceAccountName: node-update
           restartPolicy: Never
-          priorityClassName: system-cluster-critical
+          priorityClassName: node-update
           tolerations:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           containers:

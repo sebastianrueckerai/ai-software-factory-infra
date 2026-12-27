@@ -185,6 +185,12 @@ From then on no node may go back to the old Talos minor either: on the trial of
 rolled back by hand to Talos v1.14.8 answered a ping and nothing else, after a
 power cycle too. The job rolls a node back only before Kubernetes moves.
 
+The job never takes the room of a running session: its class `node-update`
+waits until a node has 40 MiB free, and a run that got none for 90 minutes
+fails and files a card. Only a pod of the two system classes can evict the job,
+and the next run goes on. This class has not run on a cluster yet; the trial of
+27 December 2026 ran the job at `system-cluster-critical`.
+
 A run that stops for a human fails once, and the alert "Job failed" files its
 card. The same stop does not fail the next runs. On a lone node the run that
 restarts the node dies with it and counts as failed too.
