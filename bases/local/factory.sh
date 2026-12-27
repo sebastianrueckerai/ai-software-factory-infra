@@ -410,10 +410,13 @@ guard() {
   ! kubectl -n flux-system get kustomization part-guard >/dev/null 2>&1 ||
     kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":true}}' >/dev/null
   kubectl -n factory get configmap part-move >/dev/null 2>&1 || kubectl -n factory create configmap part-move >/dev/null
-  kubectl kustomize "$repo/k8s/platform/part-guard" |
-    sed -E "s|^( *schedule): .*|\1: '* * * * *'|" |
-    kubectl label --local --overwrite -f - -o yaml \
-      kustomize.toolkit.fluxcd.io/name=part-guard kustomize.toolkit.fluxcd.io/namespace=flux-system |
+  mkdir -p "$R/part-guard"
+  kubectl kustomize "$repo/k8s/platform/part-guard" | sed -E "s|^( *schedule): .*|\1: '* * * * *'|" >"$R/part-guard/all.yaml"
+  cat >"$R/part-guard/kustomization.yaml" <<EOF
+resources: [all.yaml]
+labels: [{pairs: {kustomize.toolkit.fluxcd.io/name: part-guard, kustomize.toolkit.fluxcd.io/namespace: flux-system}}]
+EOF
+  kubectl kustomize "$R/part-guard" |
     kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f - >/dev/null
   BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
 }
