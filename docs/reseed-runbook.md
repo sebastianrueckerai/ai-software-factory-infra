@@ -142,7 +142,7 @@ docs = list(yaml.safe_load_all(open('k8s/platform/forgejo/helmrelease.yaml')))
 hr = [d for d in docs if d['kind']=='HelmRelease'][0]
 yaml.safe_dump(hr['spec']['values'], open('/tmp/forgejo-values.yaml','w'))"
 # from its upstream by the digest the OCIRepository names, as cert-manager above
-digest=$(sed -n 's/^  ref: {digest: "\(sha256:[0-9a-f]*\)"}.*/\1/p' k8s/platform/forgejo/helmrelease.yaml)
+digest=$(sed -n 's/^  ref: {.*digest: "\(sha256:[0-9a-f]*\)"}.*/\1/p' k8s/platform/forgejo/helmrelease.yaml)
 helm install forgejo oci://code.forgejo.org/forgejo-helm/forgejo@$digest \
   -n forgejo -f /tmp/forgejo-values.yaml
 ```

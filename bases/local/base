@@ -354,7 +354,7 @@ case $cmd in
     helm -n platform status openbao >/dev/null 2>&1 || {
       release=$repo/k8s/platform/openbao/helmrelease.yaml
       crane=$(go env GOPATH)/bin/crane
-      chart=ghcr.io/openbao/charts/openbao@$(sed -n 's/^  ref: {digest: "\(.*\)"}$/\1/p' "$release")
+      chart=ghcr.io/openbao/charts/openbao@$(sed -n 's/^  ref: {.*digest: "\(.*\)"}$/\1/p' "$release")
       layer=$("$crane" manifest "$chart" | jq -r '.layers[] | select(.mediaType | endswith("helm.chart.content.v1.tar+gzip")) | .digest')
       "$crane" blob "${chart%@*}@$layer" >"$STATE/openbao.tgz"
       # the HelmRelease's values, the last block of its file
