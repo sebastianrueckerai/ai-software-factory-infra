@@ -575,7 +575,9 @@ parts, the root token and every older key as the break-glass copy.
 - `split` makes a new key in one part per node, writes the parts into the
   seed file, puts them on the nodes and only then lets the change take
   effect. It takes a raft snapshot before and after. Run it again after any
-  failure. `split 1` goes back to one key.
+  failure. A split to fewer parts needs `--fewer`: `split 1 --fewer` goes
+  back to one key. When a node is missing, bring it back first: two nodes
+  get two parts, and both must then be up.
 - `place` puts the parts on the nodes again: after a node was replaced or
   its disk was wiped, or when a part is wrong.
 - `wait` gives the nodes 5 minutes, then opens OpenBao from the seed file.
@@ -584,7 +586,7 @@ parts, the root token and every older key as the break-glass copy.
 One node may be down. When the node with OpenBao's volume is lost, restore
 the snapshot (Rebuild step 7). Rules:
 
-- Do not delete old `OPENBAO_*` lines of the seed file while a snapshot or
+- Do not delete or reorder `OPENBAO_*` lines of the seed file while a snapshot or
   a saved state from their time exists: only they open it.
 - A copy of a node's disk (`base save`, a switch-off snapshot) holds its
   part. Copies of two nodes' disks open OpenBao: guard them like the disks.
@@ -593,7 +595,7 @@ the snapshot (Rebuild step 7). Rules:
   there the split protects nothing against that machine.
 
 Port 8200 answers only the DaemonSet, factoryd, its removal Job, the
-gateway, CronJob `openbao-config` and the node. A new client needs a line
+gateway and CronJob `openbao-config`. A new client needs a line
 in policy `openbao` of the same file.
 
 ## OpenBao SSH CA
