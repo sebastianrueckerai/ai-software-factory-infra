@@ -1,0 +1,56 @@
+# The values of Cilium that differ from its chart, for the seed
+# (scripts/cilium-install) and for the HelmRelease beside this file. The
+# versions and digests are not here: they follow upstream-images.txt. Why the
+# resources are set: docs/reseed-runbook.md, section 2.
+
+# The DNS proxy forwards from its own sockets, not transparently from the
+# pod's address and source port: a gVisor pod keeps its own port table, in
+# which Cilium's reservation of the node's UDP ports (WireGuard's 51871,
+# VXLAN's 8472) does not hold, so a lookup that drew one of them as its
+# source port failed to bind ("address already in use").
+dnsProxy:
+  enableTransparentMode: false
+ipam:
+  mode: kubernetes
+# a changed value rolls the agents, one node at a time
+rollOutCiliumPods: true
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
+kubeProxyReplacement: true
+# KubePrism's loopback, never a node's address
+k8sServiceHost: localhost
+k8sServicePort: 7445
+securityContext:
+  capabilities:
+    ciliumAgent: [CHOWN, KILL, NET_ADMIN, NET_RAW, IPC_LOCK, SYS_ADMIN, SYS_RESOURCE, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    cleanCiliumState: [NET_ADMIN, SYS_ADMIN, SYS_RESOURCE]
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+encryption:
+  enabled: true
+  type: wireguard
+gatewayAPI:
+  enabled: true
+  hostNetwork:
+    enabled: true
+envoy:
+  securityContext:
+    capabilities:
+      keepCapNetBindService: true
+      envoy: [NET_ADMIN, SYS_ADMIN, NET_BIND_SERVICE]
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: 500m, memory: 512Mi}
+operator:
+  resources:
+    requests: {cpu: 50m, memory: 320Mi}
+    limits: {memory: 1Gi}
+resources:
+  requests: {memory: 256Mi}
+  limits: {memory: 1Gi}
+initResources:
+  requests: {memory: 16Mi}
+  limits: {memory: 256Mi}

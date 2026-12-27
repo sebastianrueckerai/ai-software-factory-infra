@@ -27,6 +27,9 @@ for path in sorted(glob.glob("k8s/**/*.yaml", recursive=True)):
         ) or not spec.get("timeout"):
             bad.append("%s: no timeout fitted to its chart" % name)
         for action in ("install", "upgrade"):
+            strategy = (spec.get(action) or {}).get("strategy") or {}
+            if strategy.get("name") == "RetryOnFailure":
+                continue  # tries again without an uninstall or a rollback
             retries = ((spec.get(action) or {}).get("remediation") or {}).get(
                 "retries", 0
             )

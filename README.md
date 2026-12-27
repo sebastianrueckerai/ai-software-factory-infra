@@ -52,6 +52,13 @@ sync path `clusters/sf`:
   tree deletes the rewrite and re-breaks the Flux sync. From here on,
   platform changes ship as commits to this tree and Flux applies them;
   nothing is applied by hand.
+- `k8s/platform/node-update/` — the job that moves the nodes to the Talos
+  and Kubernetes of its `versions.env`, suspended until its proofs on the
+  trials have passed (`talos/README.md`, "The job that updates the nodes";
+  tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
+  (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
+  other file out of its namespace. Its Talos ServiceAccount needs the nodes'
+  KubeTalosAPIAccessConfig document first.
 - Seeded secrets (`app-secret`, `pg-*`,
   `cnpg-s3-creds`, `athens-s3-creds` (Athens's own S3 key pair, `ATHENS_S3_ACCESS_KEY_ID` and `ATHENS_S3_SECRET_ACCESS_KEY`, of a second Hetzner project without a bucket), `forgejo-admin-secret` (keys `username` `factory-admin`, `password` `FORGEJO_FACTORY_ADMIN_PASSWORD`: the chart's site admin, see Accounts), `forgejo-db-creds`,
   `hetzner-s3-creds`, `runner-init`, `litellm-master-key`,
@@ -925,7 +932,9 @@ then `apk add sqlite && sqlite3 /proc/1/root/var/lib/signoz/signoz.db
   factory caches) through kubeletstats `k8s.node.filesystem.*`, averaged
   over 5 minutes, per node. The images lie on it too, so the kubelet's
   `imagefs.available<15%` sets DiskPressure at 85 % and evicts pods; its
-  image garbage collection starts at 75 % (`talos/patches.yaml`).
+  image garbage collection starts at 60 % (`talos/patches.yaml`). On the
+  local base the DaemonSet `trim` (`k8s/platform/local-path`) gives the
+  deleted blocks back to the host each week.
   Local-path volume reads each node's local-path user volume (every
   local-path claim on it: ClickHouse's disk `default`, the CNPG instance,
   OpenBao, ZooKeeper, SigNoz's database; a claim's size is no limit), a
@@ -995,6 +1004,36 @@ values). It is installed and upgraded imperatively alongside Talos by
 `scripts/cilium-install`, at the version of `upstream-images.txt`, and
 deliberately not in the Flux tree, so no sync can break the network the
 sync depends on.
+
+It is to move into Flux, so that a new version arrives like any other part's.
+`k8s/platform/cilium` holds the HelmRelease for it, and its `values.yaml` is
+already the one that the script installs with. The directory stands in no
+kustomization, because reading cannot settle what the takeover does to a
+running release. The trial must show first:
+
+1. `helm -n kube-system get values cilium` is `values.yaml` plus the inline
+   values of `helmrelease.yaml`, and nothing more. The CLI added values of its
+   own at the install. The cluster's name is the one that matters: another
+   name gives every pod a new identity. Compare it on the live base too.
+2. `kubectl apply -k k8s/platform/cilium`, with the chart in the store's Helm
+   repository, makes the release's next revision and no second release, and
+   the pods of `cilium` and `cilium-envoy` keep their start times. Hubble's
+   certificates are the one expected change: the chart makes them anew at each
+   render.
+3. While an agent rolls after a changed value, Flux's own requests go on, and
+   a value that breaks the agents is rolled back by the HelmRelease.
+
+4. With the HelmRelease renamed to a release that does not exist, on a trial
+   that may break: Flux installs, the install fails on the objects that
+   exist, and the running Cilium stays whole. The file sets
+   `RetryOnFailure` for the install, since the usual remediation uninstalls.
+
+Until all four hold, the directory joins no kustomization.
+
+Then the list gets a line for the chart, the references in `helmrelease.yaml`
+get their `# pin` markers, the part `cilium` of the project file leaves the
+lane `hand`, `k8s/platform/kustomization.yaml` names the directory, a human merges it, and
+`scripts/cilium-install` stays for the seed alone.
 
 ## Home address change
 

@@ -31,6 +31,9 @@ kubectl kustomize k8s/platform >"$tmp/platform.yaml" || {
 kubectl kustomize clusters/sf/flux-system >"$tmp/flux.yaml" || {
   echo "FAIL kustomize clusters/sf/flux-system"; exit 1
 }
+kubectl kustomize k8s/platform/node-update >"$tmp/node-update.yaml" || {
+  echo "FAIL kustomize k8s/platform/node-update"; exit 1
+}
 python3 - "$tmp" "$list" <<'PY'
 import base64, glob, hashlib, json, os, re, subprocess, sys, urllib.request, yaml
 tmp, listfile = sys.argv[1], sys.argv[2]
@@ -56,6 +59,7 @@ if listfile:
             image, digest = f[0].split("@")
             name, tag = image.rsplit(":", 1)
             boot[(name, digest)] = tag
+            copies.add(f[0])
         else:
             copies.add(f[0])
 else:
@@ -141,7 +145,7 @@ def scan(docs):
             found.append((where + " SIDECAR_IMAGE", d["stringData"]["SIDECAR_IMAGE"].strip()))
         if d.get("kind") == "ConfigMap" and "helperPod.yaml" in (d.get("data") or {}):
             pods(yaml.safe_load(d["data"]["helperPod.yaml"]), where + " helperPod")
-docs = [d for f in ("platform.yaml", "flux.yaml") for d in yaml.safe_load_all(open(os.path.join(tmp, f))) if d]
+docs = [d for f in ("platform.yaml", "node-update.yaml", "flux.yaml") for d in yaml.safe_load_all(open(os.path.join(tmp, f))) if d]
 scan(docs)
 sources = {(d["kind"], d["metadata"]["name"]): d["spec"] for d in docs if d.get("kind") in ("HelmRepository", "OCIRepository")}
 helm_env = dict(os.environ, HELM_REGISTRY_CONFIG=os.path.join(tmp, "registry.json"), HELM_REPOSITORY_CACHE=os.path.join(tmp, "cache"))

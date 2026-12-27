@@ -5,6 +5,7 @@ resources:
   - local-path-storage.yaml
   - factory-cache.yaml
   - factory-cache-sweep.yaml
+  - trim.yaml
 # Pinned by digest at the upstream: local-path serves the volumes Forgejo
 # runs on, so it cannot start from the store.
 images:

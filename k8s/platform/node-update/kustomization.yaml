@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - access.yaml
+  - admission.yaml
+  - policy.yaml
+  - cronjob.yaml
+configMapGenerator:
+  - name: node-update-script
+    namespace: node-update
+    files: [update.sh]
+  - name: node-update-versions
+    namespace: node-update
+    envs: [versions.env]
+# versions.env is the one file that a new version changes, so talosctl's
+# image comes from it too
+replacements:
+  - source: {kind: ConfigMap, name: node-update-versions, fieldPath: data.TALOSCTL}
+    targets:
+      - select: {kind: CronJob, namespace: node-update}
+        fieldPaths: ["spec.jobTemplate.spec.template.spec.volumes.[name=talosctl].image.reference"]

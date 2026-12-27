@@ -1,0 +1,128 @@
+# Talos writes a talosconfig of these roles into the Secret of the same name.
+# The nodes give it to this namespace alone (KubeTalosAPIAccessConfig,
+# talos/patches.yaml), and without that document the kind does not exist and
+# Flux cannot apply this directory.
+apiVersion: talos.dev/v1alpha1
+kind: ServiceAccount
+metadata: {name: node-update-talos, namespace: node-update}
+spec:
+  roles: [os:admin]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: node-update, namespace: node-update}
+---
+# These rights keep the script from mistakes and are no boundary: os:admin can
+# fetch the admin kubeconfig.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: node-update}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, patch]
+  - apiGroups: [""]
+    resources: [namespaces, persistentvolumeclaims]
+    verbs: [get, list]
+  # delete: the drain of a lone node, where a disruption budget would hold
+  # an eviction for good
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/eviction]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: node-update}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: node-update}
+subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: node-update, namespace: node-update}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [state]
+    verbs: [get, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [node-update]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: node-update, namespace: node-update}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: node-update}
+subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
+---
+# upgrade-k8s writes Talos's own CoreDNS; the script checks that Flux's is back
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: node-update, namespace: kube-system}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [coredns]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: node-update, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: node-update}
+subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
+---
+# The canary: the job asks in node-canary-request, factoryd runs one card's
+# sandbox on that node and answers in node-canary-result.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: node-update, namespace: factory}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [node-canary-request]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [node-canary-result]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: node-update, namespace: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: node-update}
+subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
+---
+# Flux makes the three objects below once and then leaves their content to
+# the job.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-canary-request
+  namespace: factory
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: state
+  namespace: node-update
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: node-update
+  namespace: node-update
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}

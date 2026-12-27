@@ -1,0 +1,262 @@
+#!/bin/sh
+# Offline test of k8s/platform/node-update/update.sh against a cluster of stubs
+# (bin/kubectl): from the repository root, sh scripts/node-update-test/test.sh
+here=$(cd "$(dirname "$0")" && pwd)
+STATE=$(mktemp -d)
+trap 'rm -rf "$STATE"' EXIT
+mkdir "$STATE/tmp" "$STATE/snapshots"
+sed "s|/tmp/|$STATE/tmp/|g; s|/snapshots/|$STATE/snapshots/|g; s|/talosctl/talosctl|$here/bin/talosctl|g" \
+  "$here/../../k8s/platform/node-update/update.sh" >"$STATE/update.sh"
+export STATE PATH="$here/bin:$PATH" KUBERNETES_SERVICE_HOST=10.96.0.1 NODE_NAME=elsewhere POD_UID=me
+hex=d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5
+pins() {
+  export TALOS=factory.talos.dev/installer/$hex:v1.15.0@sha256:$hex KUBERNETES=v1.38.0
+  export TALOSCTL=ghcr.io/siderolabs/talosctl:v1.15.0@sha256:$hex
+}
+pins
+pass=0 fail=0
+
+# 2026-12-27 12:00 UTC; sf-0 holds the primary, sf-1 two volumes, sf-2 one
+cluster() { # <nodes> [<jq change>]
+  jq -n --argjson count "$1" --arg hex "$hex" '{
+    now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
+    upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
+    rollback: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [],
+    pods: {}, runs: [], lease: {spec: {}}, log: [],
+    configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
+    nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.]}]}' >"$STATE/cluster.json"
+  [ -z "${2:-}" ] || turn "$2"
+}
+turn() { jq "$1" "$STATE/cluster.json" >"$STATE/new" && mv "$STATE/new" "$STATE/cluster.json"; }
+answer() { turn ".configmaps[\"node-canary-result\"] = {id: .configmaps.state.canary, result: \"$1\"}"; }
+# <name> <mode> <wanted exit> <text of the line> [<jq that must hold>], 10 minutes after the last
+run() {
+  turn '.now += 600'
+  line=$(sh -c 'export RUN=$$; exec sh "$STATE/update.sh" "$1"' - "$2" 2>&1)
+  code=$?
+  if [ "$code" = "$3" ] && printf '%s\n' "$line" | grep -qF -- "$4" && jq -e "${5:-true}" "$STATE/cluster.json" >/dev/null; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1))
+    echo "FAIL $1: exit $code: $line"
+    jq -c '{state: .configmaps.state, log, nodes: [.nodes[] | [.name, .talos, .cordoned]]}' "$STATE/cluster.json"
+  fi
+}
+
+cluster 3 '.nodes[].talos = "v1.15.0"'
+run "nothing behind" nodes 0 "nothing to do" '.log == []'
+run "nothing behind" kubernetes 0 "nothing to do" '.log == []'
+
+# three nodes: the canary after the first, the order, the wait for a session
+cluster 3 '.pods["sf-2"] = ["factory-agents-gate-factory", "factory-agents-t-1"] | .kubernetes = "v1.37.4"'
+run "fewest volumes first" nodes 0 "sf-2 is cordoned" '.nodes[2].cordoned'
+run "kubernetes waits for the nodes" kubernetes 0 "Kubernetes waits"
+run "waits for the session" nodes 0 "waits for its agent pods" '.log == []'
+turn '.pods["sf-2"] = ["factory-agents-gate-factory"]'
+NODE_NAME=sf-2 run "not from the node itself" nodes 0 "this run is on sf-2" '.log == []'
+run "upgrades past the gate" nodes 0 "sf-2 restarted" '.log == ["drain sf-2 evicts", "upgrade sf-2"]'
+run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2].cordoned == false'
+turn '.litellm = 0'
+run "waits for the workloads" nodes 0 "Deployment platform/litellm"
+turn '.litellm = 1'
+run "asks the canary" nodes 0 "canary v1.15.0-" '.configmaps["node-canary-request"].node == "sf-2"'
+run "waits for the canary" nodes 0 "has no answer yet"
+answer proven
+run "proven" nodes 0 "the canary proved"
+run "then the other one" nodes 0 "sf-1 is cordoned"
+run "upgrade" nodes 0 "sf-1 restarted"
+run "check" nodes 0 "uncordoned"
+run "one canary per version" nodes 0 "sf-1 is done"
+run "the primary's node last" nodes 0 "sf-0 is cordoned"
+run "upgrade" nodes 0 "sf-0 restarted"
+run "check" nodes 0 "uncordoned"
+run "settle" nodes 0 "sf-0 is done"
+run "all done" nodes 0 "nothing to do"
+run "kubernetes" kubernetes 0 "Kubernetes v1.38.0 is in place" '.log[-2:] == ["snapshot", "upgrade-k8s"]'
+turn '.coredns = "theirs"'
+run "coredns must come back" kubernetes 0 "coredns"
+turn '.coredns = "ours"'
+run "nodes wait for kubernetes" nodes 0 "the nodes wait"
+run "kubernetes canary" kubernetes 0 "canary v1.38.0-"
+answer proven
+run "kubernetes done" kubernetes 0 "the update is done"
+run "kubernetes stays" kubernetes 0 "nothing to do"
+
+# refusals
+cluster 3 '.nodes[1].talos = "v1.15.1"'
+run "downgrade" nodes 1 "older than the running v1.15.1" '.log == []'
+run "the same stop fails one run" nodes 0 "older than the running"
+cluster 3 '.nodes[1].talos = "v1.13.9"'
+run "jump" nodes 1 "more than one minor"
+cluster 3 '.now = 1798335600' # 01:40 with run's 10 minutes
+run "backup window" nodes 0 "between 01:30 and 03:30"
+cluster 3 '.nodes[1].cordoned = true'
+run "a human's cordon" nodes 1 "not by this job"
+run "said once" nodes 0 "goes on by itself"
+turn '.nodes[1].cordoned = false'
+run "goes on" nodes 0 "sf-2 is cordoned"
+cluster 3 '.schematic = "other"'
+run "other extensions" nodes 1 "schematic 'other'"
+cluster 3 '.talosctl = "v1.14.8"'
+run "old talosctl" nodes 1 "must be the same version"
+cluster 3 '.runs = ["other"] | .lease.spec.holderIdentity = "other"'
+run "the lock" nodes 0 "is at work" '.configmaps.state == {}'
+turn '.runs = []'
+run "a dead run frees the lock" nodes 0 "sf-2 is cordoned" '.lease.spec.holderIdentity == "me"'
+
+# a session that does not end
+cluster 3 '.pods["sf-2"] = ["factory-agents-t-1"]'
+run "cordon" nodes 0 "sf-2 is cordoned"
+turn '.now += 86400'
+run "gives up after a day" nodes 1 "uncordoned and still on Talos v1.14.8" '.nodes[2].cordoned == false and .log == []'
+run "not before a day" nodes 0 "the last try gave up"
+
+# Talos went back by itself
+cluster 3 '.upgrade = "goes-back"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2 restarted"
+run "went back" nodes 1 "went back by itself" '.nodes[2].cordoned == false and .configmaps.state.failed_talos == "v1.15.0"'
+run "no second try" nodes 0 "failed on a node before"
+
+# the run was killed before the restart, then the upgrade fails
+cluster 3 '.upgrade = "nothing"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2"
+run "not yet" nodes 0 "not healthy yet"
+run "once more" nodes 0 "tries it once more"
+run "upgrade" nodes 0 "sf-2"
+run "not yet" nodes 0 "not healthy yet"
+run "no restart" nodes 1 "after two tries" '.nodes[2].cordoned == false'
+
+# versions.env names nothing but the makers' releases
+for bad in \
+  "TALOS=evil.example/installer/$hex:v1.15.0@sha256:$hex" \
+  "TALOS=factory.talos.dev.evil.example/installer/$hex:v1.15.0@sha256:$hex" \
+  "TALOS=factory.talos.dev/installer/$hex:v1.15.0" \
+  "TALOS=factory.talos.dev/installer/$hex:latest@sha256:$hex" \
+  "TALOS=factory.talos.dev/other/$hex:v1.15.0@sha256:$hex" \
+  "TALOS=" \
+  "TALOSCTL=ghcr.io/evil/talosctl:v1.15.0@sha256:$hex" \
+  "TALOSCTL=ghcr.io/siderolabs/talosctl:v1.15.0" \
+  "KUBERNETES=v1.38.0 --kubelet-image=evil.example/kubelet" \
+  "KUBERNETES=v1.38.0
+evil" \
+  "KUBERNETES=1.38"; do
+  for m in nodes kubernetes; do
+    cluster 3
+    export "${bad?}"
+    run "refuses $bad" $m 1 "versions.env sets ${bad%%=*}" '.log == []'
+    pins
+  done
+done
+cluster 3
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "Talos gets the digest" nodes 0 "sf-2 restarted" '.image | endswith("@sha256:'$hex'")'
+
+# the drain takes Forgejo down, which is tied to the node
+cluster 3 '.tied = "sf-2" | .drain = "fails" | .drain_takes = 900'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "the drain times out" nodes 0 "did not end in 15 minutes" '.litellm == 0'
+turn '.drain = "works"'
+run "drains again past what it took down" nodes 0 "sf-2 restarted"
+run "check" nodes 0 "uncordoned" '.litellm == 1'
+cluster 3 '.tied = "sf-2" | .drain = "killed"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "killed in the drain" nodes 137 ""
+run "goes on" nodes 0 "sf-2 restarted"
+cluster 3 '.tied = "sf-2" | .drain = "fails" | .drain_takes = 900'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "drain 1" nodes 0 "did not end in 15 minutes"
+run "drain 2" nodes 0 "did not end in 15 minutes"
+run "drain 3" nodes 0 "did not end in 15 minutes"
+run "an hour is the most" nodes 1 "for an hour: sf-2 is uncordoned" '.nodes[2].cordoned == false and .litellm == 1'
+
+# killed between two writes: after the mark, before the command
+cluster 3 '.tied = "sf-2" | .dies_at = {phase: "booting"}'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "killed before the upgrade" nodes 137 "" '.log == ["drain sf-2 evicts"]'
+run "not yet" nodes 0 "not healthy yet"
+run "once more" nodes 0 "tries it once more"
+run "past what the drain took down" nodes 0 "sf-2 restarted"
+run "check" nodes 0 "uncordoned"
+cluster 3 '.dies_at = {phase: "waiting"}'
+run "killed before the cordon" nodes 137 "" '.nodes[2].cordoned == false'
+run "cordons and goes on" nodes 0 "sf-2 restarted" '.nodes[2].cordoned'
+turn '.dies_at = {drained: ""}'
+run "killed after the uncordon" nodes 137 "" '.nodes[2].cordoned == false'
+run "checks again" nodes 0 "uncordoned" '.configmaps.state.phase == "settling"'
+turn '.dies_at = {phase: "canary"}'
+run "killed before the canary is asked" nodes 137 "" '.configmaps["node-canary-request"] == {}'
+run "asks it" nodes 0 "canary v1.15.0-" '.configmaps["node-canary-request"].id == .configmaps.state.canary'
+
+# a long drain and a slow upgrade leave the node its whole 15 minutes
+cluster 1 '.drain_takes = 890 | .upgrade_takes = 300 | .dies_at = {phase: "booting"}'
+NODE_NAME=sf-0
+run "cordon" nodes 0 "sf-0 is cordoned"
+run "a lone node's run dies" nodes 137 ""
+turn '.nodes[0] |= (.talos = "v1.15.0" | .boot = 2) | .sick = true'
+run "still starts" nodes 0 "not healthy yet"
+turn '.sick = false'
+run "is not rolled back" nodes 0 "uncordoned" 'any(.log[]; startswith("rollback")) | not'
+NODE_NAME=elsewhere
+
+# new version, sick, with a session on it: it stays cordoned, the rollback waits
+cluster 3 '.tied = "sf-2"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2 restarted"
+turn '.sick = true | .etcd = "sf-2" | .pods["sf-2"] = ["factory-agents-t-1"]'
+run "sick" nodes 0 "not healthy yet" '.nodes[2].cordoned and .uncordoned == []'
+run "will roll back" nodes 1 "roll sf-2 back to v1.14.8" '.nodes[2].cordoned and (any(.log[]; startswith("rollback")) | not)'
+run "waits for the session" nodes 0 "waits for its agent pods" 'any(.log[]; startswith("rollback")) | not'
+turn '.pods = {} | .rollback = "lost" | .drain = "fails"'
+run "rolls back past a drain that hangs" nodes 0 "goes back to Talos v1.14.8" '.log[-1] == "rollback sf-2"'
+turn '.rollback = "works"'
+run "sends it again" nodes 0 "sent again" '.nodes[2].talos == "v1.14.8"'
+turn '.sick = false | .etcd = ""'
+run "is back, one rollback was enough" nodes 0 "back on Talos v1.14.8" '.nodes[2].cordoned == false and ([.log[] | select(startswith("rollback"))] | length) == 2'
+cluster 3
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2 restarted"
+turn '.sick = true'
+run "sick" nodes 0 "not healthy yet"
+run "will roll back" nodes 1 "roll sf-2 back"
+turn '.dies_at = {phase: "booting"}'
+run "killed before the rollback" nodes 137 ""
+run "sends it" nodes 0 "sent again" '.nodes[2].talos == "v1.14.8"'
+
+# the node stays away
+cluster 3 '.upgrade = "dies"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2"
+run "away" nodes 0 "not healthy yet"
+run "gone" nodes 1 "a human must look" '.nodes[2].cordoned'
+turn '.nodes[2] |= (.up = true | .talos = "v1.15.0" | .boot = 2)'
+run "goes on when it is back" nodes 0 "uncordoned"
+
+# the canary fails, on a lone node too
+for count in 3 1; do
+  cluster $count
+  NODE_NAME=sf-0
+  run "cordon" nodes 0 "is cordoned"
+  run "upgrade" nodes 0 "restarted" ".log[0] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
+  run "check" nodes 0 "uncordoned"
+  run "ask" nodes 0 "canary v1.15.0-"
+  if [ $count = 3 ]; then answer failed; else turn '.now += 14400'; fi
+  run "canary fails" nodes 1 "the canary failed"
+  run "rolls back" nodes 0 "goes back to Talos v1.14.8" '.log[-1] | startswith("rollback")'
+  run "is back" nodes 0 "back on Talos v1.14.8" '[.nodes[].cordoned] | any | not'
+  run "stays there" nodes 0 "failed on a node before"
+done
+
+# Kubernetes fails: a stop, no way back
+cluster 3 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4" | .upgrade = "breaks"'
+run "kubernetes fails" kubernetes 1 "there is no automatic way back"
+run "kubernetes stays" kubernetes 0 "failed before"
+cluster 3 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4"'
+run "kubernetes" kubernetes 0 "is in place"
+run "ask" kubernetes 0 "canary v1.38.0-"
+answer failed
+run "kubernetes canary fails" kubernetes 1 "no automatic way back"
+
+echo "$pass passed, $fail failed"
+[ "$fail" = 0 ]

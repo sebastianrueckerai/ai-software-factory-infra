@@ -1,0 +1,74 @@
+# Only Flux's part node-update (clusters/sf/node-update.yaml) writes a workload
+# here, and only the CronJob and Job controllers make its Jobs and pods: any
+# other pod of this namespace could mount the Talos credential. Flux marks
+# each object with the part that applied it and overwrites a mark that the
+# manifest brings, so an object from any other directory or repository is
+# refused, although the same controller applies it. The script and its state
+# are ConfigMaps, which CNPG's operator may write in every namespace, so they
+# are held the same way. A human who must act impersonates Flux
+# (talos/README.md).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: node-update}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: node-update}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, CONNECT]
+        resources: [pods, pods/exec, pods/attach, pods/portforward, pods/proxy, pods/ephemeralcontainers, replicationcontrollers, configmaps]
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets, replicasets]
+      - apiGroups: [batch]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      - apiGroups: [talos.dev]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [serviceaccounts]
+  matchConditions:
+    # the cluster's own ConfigMaps, such as kube-root-ca.crt, are not the job's
+    - name: not-another-configmap
+      expression: "request.resource.resource != 'configmaps' || object.metadata.name == 'state' || object.metadata.name.startsWith('node-update-')"
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: flux
+      expression: >-
+        variables.user == 'system:serviceaccount:flux-system:kustomize-controller' && request.operation != 'CONNECT' &&
+        has(object.metadata.labels) &&
+        'kustomize.toolkit.fluxcd.io/name' in object.metadata.labels &&
+        object.metadata.labels['kustomize.toolkit.fluxcd.io/name'] == 'node-update' &&
+        'kustomize.toolkit.fluxcd.io/namespace' in object.metadata.labels &&
+        object.metadata.labels['kustomize.toolkit.fluxcd.io/namespace'] == 'flux-system'
+  validations:
+    # the garbage collector takes the finalizer off a finished Job that the
+    # TTL controller deletes, and off its pods
+    - expression: >-
+        variables.flux ||
+        (request.kind.kind == 'Job' && variables.user in
+         ['system:serviceaccount:kube-system:cronjob-controller', 'system:serviceaccount:kube-system:job-controller']) ||
+        (request.kind.kind == 'Pod' && variables.user == 'system:serviceaccount:kube-system:job-controller') ||
+        (request.kind.kind in ['Job', 'Pod'] && request.operation == 'UPDATE' &&
+         variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && object.spec == oldObject.spec) ||
+        (request.kind.kind == 'ConfigMap' && object.metadata.name == 'state' && variables.user == 'system:serviceaccount:node-update:node-update')
+      message: in node-update only Flux's part node-update writes workloads and the script, only the Job and CronJob controllers run them, only the job writes its state, and nobody executes in a pod
+    # versions.env, which names talosctl's image, changes without a human
+    - expression: >-
+        request.kind.kind != 'CronJob' ||
+        object.spec.jobTemplate.spec.template.spec.volumes.all(v, !has(v.image) ||
+          v.image.reference.matches('^ghcr[.]io/siderolabs/talosctl:v[0-9]+[.][0-9]+[.][0-9]+@sha256:[0-9a-f]{64}$'))
+      message: the one image volume in node-update is ghcr.io/siderolabs/talosctl with its version and digest
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: node-update}
+spec:
+  policyName: node-update
+  validationActions: [Deny]

@@ -504,7 +504,9 @@ risk:
     # agent is told, so human keeps a person on its merge at full auto, and
     # no merge on a passed audit as class high has; factoryd's own
     # mechanical pull requests (schema copy, template update, revert, roll)
-    # carry code reviewed in the code repository and stay automatic
+    # carry code reviewed in the code repository and stay automatic. The job
+    # that updates the nodes is here too: its right os:admin reads every
+    # node's disk, so whoever changes it holds the whole factory
     - {name: policy, outcome: requires_approval, human: true}
     # the prompts and the writing guide of the code repository, every text
     # that enters an agent's context: only Sebastian approves their merge
@@ -537,6 +539,13 @@ risk:
     - {class: policy, paths: ["k8s/platform/openbao/**", "scripts/openbao-parts", "clusters/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
+    # the job that updates the nodes, the nodes' configuration, what Flux
+    # applies and patches, and the check that keeps every other file out of
+    # the guarded namespaces. The wanted versions alone stay with the update
+    # cards: the script and the admission policy refuse every value that is
+    # not a release under the makers' names with a digest
+    - {class: high, paths: ["k8s/platform/node-update/versions.env"]}
+    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay
