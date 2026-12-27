@@ -74,7 +74,7 @@ spec:
 # Kubernetes moves in a job of its own: the etcd snapshot lies on a volume, and
 # a local volume ties its pod to one node, which the job above must be free to
 # leave. The job above makes the claim: one that waits for its first pod
-# would keep Flux's platform from Ready while this job is suspended.
+# would keep Flux's part from Ready while this job is suspended.
 apiVersion: batch/v1
 kind: CronJob
 metadata: {name: kubernetes-update, namespace: node-update}

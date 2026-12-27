@@ -489,15 +489,21 @@ case $cmd in
     [ "$name" != local ] || {
       echo "node-update refuses the live base: there git switches the job on" >&2; exit 1
     }
+    # versions.env takes a release by its digest only
+    crane=$(go env GOPATH)/bin/crane
+    installer=$("$crane" digest --platform linux/amd64 "factory.talos.dev/installer/$schematic:$talos")
+    client=$("$crane" digest --platform linux/amd64 "ghcr.io/siderolabs/talosctl:$talos")
     # Flux would put the suspended job of the trial's repository back
-    ! kubectl -n flux-system get kustomization platform >/dev/null 2>&1 ||
-      kubectl -n flux-system patch kustomization platform --type merge -p '{"spec":{"suspend":true}}' >/dev/null
+    ! kubectl -n flux-system get kustomization node-update >/dev/null 2>&1 ||
+      kubectl -n flux-system patch kustomization node-update --type merge -p '{"spec":{"suspend":true}}' >/dev/null
     kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" >/dev/null
     kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
-    # as Flux, the one writer that the namespace's admission policy admits
+    # as Flux and with the mark of its part, which the admission policy asks for
     kubectl kustomize "$repo/k8s/platform/node-update" |
-      sed -E "s|(installer/$schematic):v[^ ]*|\1:$talos|; s|(siderolabs/talosctl):v[^ ]*|\1:$talos|; s|^( *KUBERNETES): .*|\1: $k8s|
-        s|^( *suspend): true|\1: false|; s|^( *schedule): .*|\1: '* * * * *'|" |
+      sed -E "s|(installer/$schematic):v[^ ]*|\\1:$talos@$installer|; s|(siderolabs/talosctl):v[0-9][^ ]*|\\1:$talos@$client|; s|^( *KUBERNETES): .*|\\1: $k8s|
+        s|^( *suspend): true|\\1: false|; s|^( *schedule): .*|\\1: '* * * * *'|" |
+      kubectl label --local --overwrite -f - -o yaml \
+        kustomize.toolkit.fluxcd.io/name=node-update kustomize.toolkit.fluxcd.io/namespace=flux-system |
       kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f -
     say "the job runs each minute towards Talos $talos and Kubernetes $k8s"
     ;;

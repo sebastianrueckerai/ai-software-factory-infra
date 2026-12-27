@@ -15,7 +15,6 @@ resources:
   - cnpg/databases.yaml
   - cnpg/backup.yaml
   - local-path
-  - node-update
   - forgejo
   - build-cache
   - athens

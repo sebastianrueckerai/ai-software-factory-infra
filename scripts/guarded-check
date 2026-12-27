@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# The namespaces that hold the nodes' Talos credential and the parts of
+# OpenBao's unseal key take their objects from their own directory alone. A
+# human approves a change by its path (factory/policy.yaml), so an object or a
+# patch from any other file would pass without that. Renders k8s/platform and
+# clusters/sf and refuses an object that belongs to one of these namespaces and
+# stands in no file of its directory, one that was changed from outside it, and
+# a Flux part outside clusters/, which could apply any path.
+#   scripts/guarded-check [root]
+import os
+import subprocess
+import sys
+
+import yaml
+
+GUARDED = {
+    "node-update": "k8s/platform/node-update",
+    "openbao-unseal": "k8s/platform/openbao",
+    "part-guard": "k8s/platform/openbao",
+}
+
+os.chdir(
+    sys.argv[1]
+    if len(sys.argv) > 1
+    else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+)
+
+
+def render(path):
+    out = subprocess.run(
+        ["kubectl", "kustomize", path], capture_output=True, text=True, check=False
+    )
+    if out.returncode:
+        sys.exit("guarded-check: %s does not render: %s" % (path, out.stderr.strip()))
+    return {ident(d): d for d in yaml.safe_load_all(out.stdout) if d}
+
+
+def ident(d):
+    m = d["metadata"]
+    group = d["apiVersion"].rpartition("/")[0]
+    return group, d["kind"], m.get("namespace", ""), m["name"]
+
+
+def namespaces(d):
+    spec = d.get("spec") if isinstance(d.get("spec"), dict) else {}
+    found = {d["metadata"].get("namespace"), spec.get("targetNamespace")}
+    if d["kind"] == "Namespace":
+        found.add(d["metadata"]["name"])
+    if d["kind"] in ("RoleBinding", "ClusterRoleBinding"):
+        found |= {s.get("namespace") for s in d.get("subjects") or []}
+    return found
+
+
+own = {path: render(path) for path in sorted(set(GUARDED.values()))}
+bad = []
+for tree in ("k8s/platform", "clusters/sf"):
+    for key, d in render(tree).items():
+        name = "%s: %s %s" % (tree, d["kind"], "/".join(filter(None, key[2:])))
+        home = next((p for p, objects in own.items() if key in objects), None)
+        if home and own[home][key] != d:
+            bad.append("%s is changed from outside %s: change it there" % (name, home))
+        elif not home:
+            bad += [
+                "%s belongs to the namespace %s and comes from outside %s: move it there"
+                % (name, ns, GUARDED[ns])
+                for ns in sorted(namespaces(d) & GUARDED.keys(), key=str)
+            ]
+        if tree == "k8s/platform" and key[0] == "kustomize.toolkit.fluxcd.io":
+            bad.append("%s: a Flux part belongs under clusters/" % name)
+for b in bad:
+    print("guarded-check:", b, file=sys.stderr)
+if bad:
+    sys.exit(1)
+print("guarded-check: %s take their objects from their own files" % ", ".join(GUARDED))

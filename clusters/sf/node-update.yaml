@@ -1,0 +1,17 @@
+# The job that updates the nodes (k8s/platform/node-update), a part of its own
+# and not of platform: its admission policy admits objects of this part alone,
+# so no other manifest of this repository or of the code repository can change
+# the job, and while the nodes lack the Talos API access document, whose kind
+# it needs, this part fails and the platform does not.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: node-update, namespace: flux-system}
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn: [{name: platform}]
+  interval: 10m
+  timeout: 5m
+  wait: true
+  path: ./k8s/platform/node-update
+  prune: true
+  sourceRef: {kind: GitRepository, name: flux-system}

@@ -1,7 +1,7 @@
 # Talos writes a talosconfig of these roles into the Secret of the same name.
 # The nodes give it to this namespace alone (KubeTalosAPIAccessConfig,
 # talos/patches.yaml), and without that document the kind does not exist and
-# Flux cannot apply the platform.
+# Flux cannot apply this directory.
 apiVersion: talos.dev/v1alpha1
 kind: ServiceAccount
 metadata: {name: node-update-talos, namespace: node-update}

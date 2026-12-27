@@ -55,8 +55,10 @@ sync path `clusters/sf`:
 - `k8s/platform/node-update/` — the job that moves the nodes to the Talos
   and Kubernetes of its `versions.env`, suspended until its proofs on the
   trials have passed (`talos/README.md`, "The job that updates the nodes";
-  tested by `scripts/node-update-test/test.sh`). Its Talos ServiceAccount
-  needs the nodes' KubeTalosAPIAccessConfig document first.
+  tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
+  (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
+  other file out of its namespace. Its Talos ServiceAccount needs the nodes'
+  KubeTalosAPIAccessConfig document first.
 - Seeded secrets (`app-secret`, `pg-*`,
   `cnpg-s3-creds`, `athens-s3-creds` (Athens's own S3 key pair, `ATHENS_S3_ACCESS_KEY_ID` and `ATHENS_S3_SECRET_ACCESS_KEY`, of a second Hetzner project without a bucket), `forgejo-admin-secret` (keys `username` `factory-admin`, `password` `FORGEJO_FACTORY_ADMIN_PASSWORD`: the chart's site admin, see Accounts), `forgejo-db-creds`,
   `hetzner-s3-creds`, `runner-init`, `litellm-master-key`,
@@ -984,9 +986,16 @@ running release. The trial must show first:
 3. While an agent rolls after a changed value, Flux's own requests go on, and
    a value that breaks the agents is rolled back by the HelmRelease.
 
+4. With the HelmRelease renamed to a release that does not exist, on a trial
+   that may break: Flux installs, the install fails on the objects that
+   exist, and the running Cilium stays whole. The file sets
+   `RetryOnFailure` for the install, since the usual remediation uninstalls.
+
+Until all four hold, the directory joins no kustomization.
+
 Then the list gets a line for the chart, the references in `helmrelease.yaml`
 get their `# pin` markers, the part `cilium` of the project file leaves the
-lane `hand`, `k8s/platform/kustomization.yaml` names the directory, and
+lane `hand`, `k8s/platform/kustomization.yaml` names the directory, a human merges it, and
 `scripts/cilium-install` stays for the seed alone.
 
 ## Home address change

@@ -143,9 +143,10 @@ when the database's daily backup and Forgejo's dump run.
 `k8s/platform/node-update` updates the nodes from inside the cluster
 (`talos/README.md`). `base trial|trial3 node-update TALOS K8S` runs it on a
 trial, each minute and towards these versions. It refuses `local`, where git
-switches the job on. On `trial` it suspends Flux's part `platform` first,
-which would suspend the job again; the part stays so until `down`, so `check`
-does not end there any more.
+switches the job on. It reads the digests of the two images from their makers
+with `crane`. On `trial` it suspends Flux's part `node-update` first, which
+would suspend the job again; the part stays so until `down`, so `check` does
+not end there any more.
 
 Build the trial one step behind, by a list of older versions, so that the job
 has a way to go. The versions here are examples:
@@ -174,9 +175,23 @@ three nodes:
 - **The way back that Talos takes by itself:** right after the line
   "restarted", run `talosctl rollback` on that node by hand. The job must
   report that Talos went back.
+- **The interrupted drain:** a disruption budget that allows nothing for a
+  pod on the cordoned node. The job must say that the drain did not end, and
+  go on by itself once the budget is gone.
+- **The sick node:** after the line "restarted", stop the kubelet's way to
+  Ready (`talosctl service kubelet stop` on that node). It must stay cordoned,
+  and after 15 minutes the job must roll it back.
 - **The wall:** `nc -w 3 10.0.1.10 50000` from a pod in `default` must fail,
-  and the same pod must still resolve and reach other addresses. A pod created
-  in `node-update` by the admin must be refused.
+  and the same pod must still resolve and reach other addresses. A pod and a
+  change of ConfigMap `state` by the admin in `node-update` must be refused,
+  and so must a CronJob that is applied as Flux without the mark of the part.
+- **The end of a finished run:** `kubectl -n node-update patch cronjob
+  node-update --type json -p '[{"op":"replace","path":
+  "/spec/jobTemplate/spec/ttlSecondsAfterFinished","value":60}]'` as Flux
+  (`--as system:serviceaccount:flux-system:kustomize-controller`). Two minutes
+  later `kubectl -n node-update get jobs` must show no Job that finished more
+  than a minute before and none with a deletion timestamp: the garbage
+  collector may take its finalizer off.
 - **Kubernetes:** after the last node, the etcd snapshot, the new version and
   the canary.
 
