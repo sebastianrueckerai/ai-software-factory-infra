@@ -16,7 +16,10 @@ spec:
   releaseName: cilium
   # the agents roll one node at a time
   timeout: 15m
-  install: {remediation: {retries: 3}}
+  # The release exists, so Flux upgrades it. Should it not find it, it installs,
+  # and the remediation of a failed install is an uninstall: another try
+  # leaves what runs in place.
+  install: {strategy: {name: RetryOnFailure}}
   upgrade: {remediation: {retries: 3}}
   chart:
     spec:
