@@ -1,0 +1,29 @@
+# What factoryd and the cluster's own jobs tell each other. They stand here
+# without data: Flux makes each once (IfNotPresent) and then leaves it to the
+# programs. The rights of factoryd are in the code repository's k8s/factoryd.yaml.
+#   node-canary-request  id, node, target: the job node-update asks for a
+#                        canary card on that node
+#   node-canary-result   id, result (proven or failed): factoryd's answer
+#   part-move            id, part, phase (backup, merge, restore, reverted or
+#                        ended), deadline: factoryd's word on a part's move to
+#                        the job part-guard
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-canary-request
+  namespace: factory
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-canary-result
+  namespace: factory
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: part-move
+  namespace: factory
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}

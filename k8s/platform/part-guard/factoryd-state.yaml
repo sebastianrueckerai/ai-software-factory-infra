@@ -1,0 +1,16 @@
+# factoryd reads the answers of the job part-guard. No kustomization names this
+# file until the namespace part-guard exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: factoryd-state, namespace: part-guard}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [state]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: factoryd-state, namespace: part-guard}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: factoryd-state}
+subjects: [{kind: ServiceAccount, name: factoryd, namespace: factory}]
