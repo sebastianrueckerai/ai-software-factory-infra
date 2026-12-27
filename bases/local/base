@@ -18,13 +18,16 @@
 #   bases/local/base NAME recreate              the container again from the
 #                                               node image, the nodes from
 #                                               their disks
+#   bases/local/base NAME node-update TALOS K8S on a trial: the job of
+#                                               k8s/platform/node-update, each
+#                                               minute, towards these versions
 #   bases/local/base trial card                 one card from issue to merge
 #   bases/local/base trial down                 removes every trace
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
+cmd=${2:?up, check, upgrade, save, restore, round, node-update, forget, recreate or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
@@ -48,7 +51,8 @@ TALOSCONFIG=$STATE/talos/talosconfig
 KUBECONFIG=$STATE/kubeconfig
 export NAME="$name" STATE COUNT TALOSCONFIG KUBECONFIG
 nodes=$(seq 0 $((COUNT - 1)))
-list=$repo/upstream-images.txt
+# UPSTREAM_IMAGES names another list, to build a trial at older versions
+list=${UPSTREAM_IMAGES:-$repo/upstream-images.txt}
 installer=$(sed -n 's|^factory.talos.dev/installer/\([0-9a-f]*\):\(v[^@]*\)@.*|\1 \2|p' "$list")
 schematic=${installer% *}
 pin() { sed -n "s|^$1:\([^@]*\)@\([^ ]*\) .*|\1 \2|p" "$list"; }
@@ -479,6 +483,23 @@ case $cmd in
     echo "before: $before"
     echo "after:  $(versions)"
     echo "the saved state of $at stays in $saved until the next save"
+    ;;
+  node-update)
+    talos=${3:?Talos version} k8s=${4:?Kubernetes version}
+    [ "$name" != local ] || {
+      echo "node-update refuses the live base: there git switches the job on" >&2; exit 1
+    }
+    # Flux would put the suspended job of the trial's repository back
+    ! kubectl -n flux-system get kustomization platform >/dev/null 2>&1 ||
+      kubectl -n flux-system patch kustomization platform --type merge -p '{"spec":{"suspend":true}}' >/dev/null
+    kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    # as Flux, the one writer that the namespace's admission policy admits
+    kubectl kustomize "$repo/k8s/platform/node-update" |
+      sed -E "s|(installer/$schematic):v[^ ]*|\1:$talos|; s|(siderolabs/talosctl):v[^ ]*|\1:$talos|; s|^( *KUBERNETES): .*|\1: $k8s|
+        s|^( *suspend): true|\1: false|; s|^( *schedule): .*|\1: '* * * * *'|" |
+      kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f -
+    say "the job runs each minute towards Talos $talos and Kubernetes $k8s"
     ;;
   forget)
     rm -rf "$saved"

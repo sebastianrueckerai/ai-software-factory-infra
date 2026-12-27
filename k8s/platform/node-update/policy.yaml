@@ -1,0 +1,39 @@
+# The job reaches DNS, the Kubernetes API and the nodes' Talos API. Nothing
+# reaches the job.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: node-update, namespace: node-update}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+    - toEntities: [kube-apiserver]
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "50000", protocol: TCP}]
+---
+# No other pod reaches the nodes' Talos API. A policy with an egress section
+# puts every pod it selects under default deny, and this one selects nearly
+# all of them: a pod without a policy of its own would lose all egress.
+# enableDefaultDeny false leaves such a pod open but for the port denied here,
+# and a deny wins over any allow, so a pod with its own policy loses only this
+# port. A pod on the host's network has the node's identity and is not covered.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata: {name: talos-api}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: 'k8s:io.kubernetes.pod.namespace', operator: NotIn, values: [node-update]}
+  enableDefaultDeny: {egress: false, ingress: false}
+  egressDeny:
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "50000", protocol: TCP}]

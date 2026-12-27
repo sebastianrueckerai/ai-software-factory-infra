@@ -7,7 +7,7 @@ autonomy: autonomous
 objects: seed
 agents: none
 # the platform's alerts file human-lane issues here
-namespaces: [platform, forgejo, flux-system, cnpg-system]
+namespaces: [platform, forgejo, flux-system, cnpg-system, node-update]
 # factory-config reads the writers (the trust gate, the heal pass's close
 # of a human-lane task) and the push runs the chain records; it cannot read
 # the hooks, the seed keeps them; factory-chat's is the project agent's own
@@ -111,6 +111,11 @@ parts:
     paths: [k8s/platform/cnpg/barman]
     notes: https://github.com/cloudnative-pg/plugin-barman-cloud/releases
     after: Check that the next base backup and the WAL archive still succeed.
+  - name: node-update
+    lane: human
+    paths: [k8s/platform/node-update]
+    notes: https://github.com/siderolabs/talos/releases
+    after: The job moves the nodes one by one, then Kubernetes, and asks a canary card after each. Read its last run (talos/README.md) until it says that there is nothing to do.
   - name: talos
     lane: hand
     paths: [main.tf, talos]
@@ -120,7 +125,7 @@ parts:
     notes: https://github.com/kubernetes/kubernetes/releases
   - name: cilium
     lane: hand
-    paths: [docs/reseed-runbook.md]
+    paths: [docs/reseed-runbook.md, k8s/platform/cilium]
     notes: https://github.com/cilium/cilium/releases
   - name: flux
     lane: hand

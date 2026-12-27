@@ -54,6 +54,7 @@ if listfile:
             image, digest = f[0].split("@")
             name, tag = image.rsplit(":", 1)
             boot[(name, digest)] = tag
+            copies.add(f[0])
         else:
             copies.add(f[0])
 else:

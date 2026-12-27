@@ -175,6 +175,15 @@ endpoints:
   - url: https://git.aisoftwarefactory.world/v2/upstream/factory.talos.dev
     overridePath: true
 ---
+# The job that updates the nodes (k8s/platform/node-update) calls the Talos API
+# from its pod. os:admin is the one role that may upgrade and roll back.
+apiVersion: v1alpha1
+kind: KubeTalosAPIAccessConfig
+allowedRoles:
+  - os:admin
+allowedKubernetesNamespaces:
+  - node-update
+---
 machine:
   sysctls:
     user.max_user_namespaces: "11255"

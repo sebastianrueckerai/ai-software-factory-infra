@@ -1,0 +1,48 @@
+# Only Flux writes a workload here, and only the CronJob and Job controllers
+# make its Jobs and pods: any other pod of this namespace could mount the
+# Talos credential, and an exec could read it. A human who must act impersonates Flux
+# (kubectl --as system:serviceaccount:flux-system:kustomize-controller).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: node-update}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: node-update}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, CONNECT]
+        resources: [pods, pods/exec, pods/attach, pods/portforward, pods/proxy, pods/ephemeralcontainers, replicationcontrollers]
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets, replicasets]
+      - apiGroups: [batch]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+      - apiGroups: [talos.dev]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [serviceaccounts]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:flux-system:kustomize-controller' ||
+        (request.kind.kind == 'Job' && request.userInfo.username in
+         ['system:serviceaccount:kube-system:cronjob-controller', 'system:serviceaccount:kube-system:job-controller']) ||
+        (request.kind.kind == 'Pod' && request.userInfo.username == 'system:serviceaccount:kube-system:job-controller')
+      message: in node-update only Flux writes workloads and only the Job and CronJob controllers run them; nobody executes in a pod
+    # versions.env, which names talosctl's image, changes without a human
+    - expression: >-
+        request.kind.kind != 'CronJob' ||
+        object.spec.jobTemplate.spec.template.spec.volumes.all(v, !has(v.image) || v.image.reference.startsWith('ghcr.io/siderolabs/talosctl:'))
+      message: the one image volume in node-update is ghcr.io/siderolabs/talosctl
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: node-update}
+spec:
+  policyName: node-update
+  validationActions: [Deny]

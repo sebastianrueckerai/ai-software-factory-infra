@@ -5,7 +5,7 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|save|restore|round|forget|recreate|down`
+- `base NAME up|check|upgrade|save|restore|round|node-update|forget|recreate|down`
   builds, checks, upgrades, saves, puts back, recreates the container of
   and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
@@ -23,7 +23,8 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   which `base` sets at its start: the host's own list is not used. On
   `local` and `trial` it also runs the build machines (below).
 - `talos-config.sh` writes the machine configs from `talos/patches.yaml`
-  and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
+  and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`, or
+  of the list that `UPSTREAM_IMAGES` names.
 - `shell` runs a command in the base's network, where the factory's names
   resolve to it: the runbook's commands that reach Forgejo run there.
 - `factory.sh` builds the factory's parts on the trial and runs its card
@@ -136,6 +137,52 @@ history thrown away would lead it past the restored primary. If the move
 fails, the instance stays stopped and `restore` says so. A restore does
 not rewind the push mirrors and the issues and comments on GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
 when the database's daily backup and Forgejo's dump run.
+
+## The job on a trial
+
+`k8s/platform/node-update` updates the nodes from inside the cluster
+(`talos/README.md`). `base trial|trial3 node-update TALOS K8S` runs it on a
+trial, each minute and towards these versions. It refuses `local`, where git
+switches the job on. On `trial` it suspends Flux's part `platform` first,
+which would suspend the job again; the part stays so until `down`, so `check`
+does not end there any more.
+
+Build the trial one step behind, by a list of older versions, so that the job
+has a way to go. The versions here are examples:
+
+    sed -E 's|(installer/[0-9a-f]+):v[^@]*|\1:v1.14.8|; s|(kube-apiserver):v[^@]*|\1:v1.37.4|' \
+      upstream-images.txt > /tmp/older-images.txt
+    UPSTREAM_IMAGES=/tmp/older-images.txt bases/local/base trial3 up
+    bases/local/base trial3 node-update v1.15.0 v1.38.0
+
+Until factoryd answers the canary, and always on `trial3`, a human does:
+
+    id=$(kubectl -n factory get configmap node-canary-request -o jsonpath='{.data.id}')
+    kubectl -n factory create configmap node-canary-result --from-literal=id="$id" \
+      --from-literal=result=proven --dry-run=client -o yaml | kubectl apply -f -
+
+Every proof reads the job's lines and `kubectl get nodes`. On `trial3`, with
+three nodes:
+
+- **The session wait:** before the start, a pod that sleeps in a namespace
+  `factory-agents-t-1` on the node that the job cordons. The job must name it
+  and not drain; it goes on once the pod is deleted.
+- **The order and the lock:** one node at a time, the job never drains the
+  node it runs on, and of two runs at once one says that the other is at work.
+- **The failed canary:** answer `result=failed`. The node must return to the
+  old Talos by `talosctl rollback`, and no other node starts.
+- **The way back that Talos takes by itself:** right after the line
+  "restarted", run `talosctl rollback` on that node by hand. The job must
+  report that Talos went back.
+- **The wall:** `nc -w 3 10.0.1.10 50000` from a pod in `default` must fail,
+  and the same pod must still resolve and reach other addresses. A pod created
+  in `node-update` by the admin must be refused.
+- **Kubernetes:** after the last node, the etcd snapshot, the new version and
+  the canary.
+
+On `trial`, the lone node with the factory on it: the run that restarts the
+node dies and the next one goes on; delete the running pod during the wait
+and during the drain, the job must go on the same way; then `card`.
 
 ## The trial's factory
 
