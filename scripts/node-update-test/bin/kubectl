@@ -143,6 +143,18 @@ def get(what, ns):
                 }
             ]
         )
+    elif what == "pods" and ns is None and "phase=Failed" in after("--field-selector"):
+        items(
+            {
+                "metadata": {
+                    "namespace": "kube-system",
+                    "name": p["name"],
+                    "uid": p["name"],
+                    "ownerReferences": [{"kind": p["owner"]}],
+                }
+            }
+            for p in c["dead"]
+        )
     elif what == "pods" and ns is None:
         node = after("--field-selector").split("=")[1]
         items(
@@ -238,6 +250,11 @@ def kubectl():
             c["litellm"] = 1
     elif args[0] == "drain":
         drain()
+    elif args[0] == "delete":
+        uid = json.load(sys.stdin)["preconditions"]["uid"]
+        c["dead"] = [p for p in c["dead"] if p["name"] != uid]
+        # the DaemonSet's next pod: the node is well once Cilium runs
+        c["sick"] = c["sick"] and uid != "cilium"
     elif args[0] == "label":
         node = next(n for n in c["nodes"] if n["name"] == args[2])
         node["labelled"] = not args[-1].endswith("-")

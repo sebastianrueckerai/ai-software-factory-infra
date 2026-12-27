@@ -21,7 +21,7 @@ cluster() { # <nodes> [<jq change>]
   jq -n --argjson count "$1" --arg hex "$hex" '{
     now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
     upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
-    rollback: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [],
+    rollback: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [],
     pods: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
     nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.]}]}' >"$STATE/cluster.json"
@@ -54,7 +54,7 @@ run "kubernetes waits for the nodes" kubernetes 0 "Kubernetes waits"
 run "waits for the session" nodes 0 "waits for its agent pods" '.log == []'
 turn '.pods["sf-2"] = ["factory-agents-gate-factory"]'
 NODE_NAME=sf-2 run "not from the node itself" nodes 0 "this run is on sf-2" '.log == []'
-run "upgrades past the gate" nodes 0 "sf-2 restarted" '.log == ["drain sf-2 evicts", "upgrade sf-2"]'
+run "upgrades past the gate" nodes 0 "sf-2 restarts" '.log == ["drain sf-2 evicts", "upgrade sf-2"]'
 run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2] | (.cordoned or .labelled) | not'
 turn '.litellm = 0'
 run "waits for the workloads" nodes 0 "Deployment platform/litellm"
@@ -64,11 +64,11 @@ run "waits for the canary" nodes 0 "has no answer yet"
 answer proven
 run "proven" nodes 0 "the canary proved" '.configmaps.state.done_talos == ""'
 run "then the other one" nodes 0 "sf-1 is cordoned"
-run "upgrade" nodes 0 "sf-1 restarted"
+run "upgrade" nodes 0 "sf-1 restarts"
 run "check" nodes 0 "uncordoned"
 run "one canary per version" nodes 0 "sf-1 is done"
 run "the primary's node last" nodes 0 "sf-0 is cordoned"
-run "upgrade" nodes 0 "sf-0 restarted"
+run "upgrade" nodes 0 "sf-0 restarts"
 run "check" nodes 0 "uncordoned"
 run "settle" nodes 0 "sf-0 is done" '.configmaps.state.done_talos == ""'
 run "all done" nodes 0 "nothing to do" '.configmaps.state.done_talos == "v1.15.0"'
@@ -114,7 +114,7 @@ run "not before a day" nodes 0 "the last try gave up"
 # Talos went back by itself
 cluster 3 '.upgrade = "goes-back"'
 run "cordon" nodes 0 "sf-2 is cordoned"
-run "upgrade" nodes 0 "sf-2 restarted"
+run "upgrade" nodes 0 "sf-2 restarts"
 run "went back" nodes 1 "went back by itself" '.nodes[2].cordoned == false and .configmaps.state.failed_talos == "v1.15.0"'
 run "no second try" nodes 0 "marked as failed"
 
@@ -151,19 +151,19 @@ evil" \
 done
 cluster 3
 run "cordon" nodes 0 "sf-2 is cordoned"
-run "Talos gets the digest" nodes 0 "sf-2 restarted" '.image | endswith("@sha256:'$hex'")'
+run "Talos gets the digest" nodes 0 "sf-2 restarts" '.image | endswith("@sha256:'$hex'")'
 
 # the drain takes Forgejo down, which is tied to the node
 cluster 3 '.tied = "sf-2" | .drain = "fails" | .drain_takes = 900'
 run "cordon" nodes 0 "sf-2 is cordoned"
 run "the drain times out" nodes 0 "did not end in 15 minutes" '.litellm == 0'
 turn '.drain = "works"'
-run "drains again past what it took down" nodes 0 "sf-2 restarted"
+run "drains again past what it took down" nodes 0 "sf-2 restarts"
 run "check" nodes 0 "uncordoned" '.litellm == 1'
 cluster 3 '.tied = "sf-2" | .drain = "killed"'
 run "cordon" nodes 0 "sf-2 is cordoned"
 run "killed in the drain" nodes 137 ""
-run "goes on" nodes 0 "sf-2 restarted"
+run "goes on" nodes 0 "sf-2 restarts"
 cluster 3 '.tied = "sf-2" | .drain = "fails" | .drain_takes = 900'
 run "cordon" nodes 0 "sf-2 is cordoned"
 run "drain 1" nodes 0 "did not end in 15 minutes"
@@ -177,11 +177,11 @@ run "cordon" nodes 0 "sf-2 is cordoned"
 run "killed before the upgrade" nodes 137 "" '.log == ["drain sf-2 evicts"]'
 run "not yet" nodes 0 "not healthy yet"
 run "once more" nodes 0 "tries it once more"
-run "past what the drain took down" nodes 0 "sf-2 restarted"
+run "past what the drain took down" nodes 0 "sf-2 restarts"
 run "check" nodes 0 "uncordoned"
 cluster 3 '.dies_at = {phase: "waiting"}'
 run "killed before the cordon" nodes 137 "" '.nodes[2].cordoned == false'
-run "cordons and goes on" nodes 0 "sf-2 restarted" '.nodes[2].cordoned'
+run "cordons and goes on" nodes 0 "sf-2 restarts" '.nodes[2].cordoned'
 turn '.dies_at = {drained: ""}'
 run "killed after the uncordon" nodes 137 "" '.nodes[2].cordoned == false'
 run "checks again" nodes 0 "uncordoned" '.configmaps.state.phase == "settling"'
@@ -203,7 +203,7 @@ NODE_NAME=elsewhere
 # new version, sick, with a session on it: it stays cordoned, the rollback waits
 cluster 3 '.tied = "sf-2"'
 run "cordon" nodes 0 "sf-2 is cordoned"
-run "upgrade" nodes 0 "sf-2 restarted"
+run "upgrade" nodes 0 "sf-2 restarts"
 turn '.sick = true | .etcd = "sf-2" | .pods["sf-2"] = ["factory-agents-t-1"]'
 run "sick" nodes 0 "not healthy yet" '.nodes[2].cordoned and .uncordoned == []'
 run "will roll back" nodes 1 "roll sf-2 back to v1.14.8" '.nodes[2].cordoned and (any(.log[]; startswith("rollback")) | not)'
@@ -216,13 +216,20 @@ turn '.sick = false | .etcd = ""'
 run "is back, one rollback was enough" nodes 0 "back on Talos v1.14.8" '.nodes[2].cordoned == false and ([.log[] | select(startswith("rollback"))] | length) == 2'
 cluster 3
 run "cordon" nodes 0 "sf-2 is cordoned"
-run "upgrade" nodes 0 "sf-2 restarted"
+run "upgrade" nodes 0 "sf-2 restarts"
 turn '.sick = true'
 run "sick" nodes 0 "not healthy yet"
 run "will roll back" nodes 1 "roll sf-2 back"
 turn '.dies_at = {phase: "booting"}'
 run "killed before the rollback" nodes 137 ""
 run "sends it" nodes 0 "sent again" '.nodes[2].talos == "v1.14.8"'
+
+# Cilium's pod was turned away while the node went down
+cluster 3
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "upgrade" nodes 0 "sf-2 restarts"
+turn '.sick = true | .dead = [{name: "cilium", owner: "DaemonSet"}, {name: "backup", owner: "Job"}]'
+run "the dead pod goes, a Job's stays" nodes 0 "deleted the dead pod kube-system/pods/cilium" '[.dead[].name] == ["backup"] and .sick == false'
 
 # the node stays away
 cluster 3 '.upgrade = "dies"'
@@ -238,7 +245,7 @@ for count in 3 1; do
   cluster $count
   NODE_NAME=sf-0
   run "cordon" nodes 0 "is cordoned" "any(.nodes[]; .labelled) == ($count == 3)"
-  run "upgrade" nodes 0 "restarted" ".log[0] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
+  run "upgrade" nodes 0 "restarts" ".log[0] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
   run "check" nodes 0 "uncordoned"
   run "ask" nodes 0 "canary v1.15.0-"
   if [ $count = 3 ]; then answer failed; else turn '.now += 14400'; fi

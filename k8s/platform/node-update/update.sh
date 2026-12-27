@@ -349,15 +349,34 @@ restart_node() {
     exit 0
   fi
   say "$node goes from Talos $from to $target"
-  # this run ends here when it is on the node itself
-  t "$node" upgrade --image "$TALOS" --drain=false --progress plain ||
+  # without a wait: talosctl would wait 30 minutes for a node that comes back
+  # sick, and the next run looks at it anyway
+  if t "$node" upgrade --image "$TALOS" --drain=false --wait=false --progress plain; then
+    say "$node restarts: the next run checks it"
+  else
     say "talosctl upgrade ended with an error: the next run reads the node"
-  put "since=$(date +%s)"
-  say "$node restarted: the next run checks it"
+  fi
+}
+
+# While a node goes down, its kubelet turns every new pod away, and a DaemonSet
+# waits longer before each new try, up to 15 minutes. Without Cilium's the node
+# does not get Ready. Once the dead pod is gone the next one comes at once. A
+# Job's pods stay: they hold its log. By UID, since an operator makes a pod
+# again under the same name.
+clear_dead() { # <node>
+  dead=$(kubectl get pods -A --field-selector "spec.nodeName=$1,status.phase=Failed" -o json | jq -r '.items[]
+    | select(all(.metadata.ownerReferences[]?; .kind != "Job"))
+    | "/api/v1/namespaces/\(.metadata.namespace)/pods/\(.metadata.name) \(.metadata.uid)"')
+  printf '%s\n' "$dead" | while read -r path uid; do
+    [ -n "$path" ] || continue
+    printf '{"preconditions": {"uid": "%s"}}' "$uid" | kubectl delete --raw "$path" -f - >/dev/null 2>&1 || continue
+    say "deleted the dead pod ${path#/api/v1/namespaces/}"
+  done
 }
 
 check_node() {
   tools
+  clear_dead "$node"
   runs=$(talos_of "$node")
   restarted=false
   [ "$(node "$node" .status.nodeInfo.bootID)" = "$(get boot)" ] || restarted=true
