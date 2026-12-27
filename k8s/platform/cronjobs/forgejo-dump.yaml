@@ -53,6 +53,9 @@ spec:
                   [ -n "$POD" ] || { echo "no forgejo pod matched"; exit 1; }
                   kubectl -n forgejo exec $POD -- forgejo dump --type zip --skip-package-data --skip-lfs-data --skip-attachment-data --file /tmp/forgejo-dump.zip
                   kubectl -n forgejo cp $POD:/tmp/forgejo-dump.zip /dump/forgejo-dump.zip
+                  # a copy can end short with exit 0
+                  there=$(kubectl -n forgejo exec $POD -- sha256sum /tmp/forgejo-dump.zip) here=$(sha256sum /dump/forgejo-dump.zip)
+                  [ "${there%% *}" = "${here%% *}" ] || { echo "the dump arrived damaged"; exit 1; }
               volumeMounts: [{name: dump, mountPath: /dump}]
           containers:
             - name: upload
