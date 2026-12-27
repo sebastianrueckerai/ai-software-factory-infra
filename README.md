@@ -148,9 +148,11 @@ editing surface, the console shows it read-only.
   block) and `standing`. `messengers: false` (roadmap 145) keeps the
   project's notifications off Telegram and Discord. A seed project names the seeded secrets
   factoryd reaches it with in `tokens` (`read`; `actions`, with which the
-  chain poller reads its push runs, and for agents coder its CI; `merge`
-  for agents coder; values `forgejo-ci-registrar`, `forgejo-merge`,
-  `forgejo-config`, never `forgejo-projects`; `gate`, only
+  chain poller reads its push runs and runs a red one again, and for agents
+  coder its CI; `merge` for agents coder; values `forgejo-ci-registrar`,
+  `forgejo-merge`, `forgejo-config`, never `forgejo-projects`; `actions`
+  takes `forgejo-chat` too and never `forgejo-config`, which only reads,
+  since Forgejo runs a job again for a writer alone; `gate`, only
   `forgejo-gate`, the merge gate's approval; `chat`, only `forgejo-chat`,
   the project agent's own identity in a turn no human started); a
   factory project's are registration's. The code repository's file lists the namespace
