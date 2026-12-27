@@ -101,9 +101,11 @@ apiVersion: v1alpha1
 kind: KubeletConfig
 config:
   # EPHEMERAL holds the images too, so imagefs.available<15% is the
-  # DiskPressure line; unused images go 10 points before it, not at it
-  imageGCHighThresholdPercent: 75
-  imageGCLowThresholdPercent: 65
+  # DiskPressure line. The share counts all of EPHEMERAL, the runner's volume
+  # and the caches too: a limit near what those hold alone would have the
+  # nodes delete and pull images without end
+  imageGCHighThresholdPercent: 60
+  imageGCLowThresholdPercent: 50
   # and an image no container used for a week goes whatever the disk holds
   imageMaximumGCAge: 168h
   # ephemeral-storage: keeps out of allocatable what lives on EPHEMERAL

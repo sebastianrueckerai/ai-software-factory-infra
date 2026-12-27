@@ -1,0 +1,51 @@
+# Gives the blocks that deleted files leave back to the disk below, once at
+# each start and then each week: on the local base a node's disk is a sparse
+# file, which only grows until its guest trims it. FITRIM takes any directory
+# of a filesystem: the emptyDir lies on EPHEMERAL, and .statfs is the empty
+# directory that the otel-agent reads the volume's fill from. The call needs
+# root with SYS_ADMIN and no write access.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: trim
+  namespace: local-path-storage
+spec:
+  selector:
+    matchLabels: {app: trim}
+  template:
+    metadata:
+      labels: {app: trim}
+    spec:
+      priorityClassName: factory-platform
+      automountServiceAccountToken: false
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: trim
+          # pin docker.io/library/busybox
+          image: docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4
+          command: [sh, -c]
+          args:
+            - |
+              while :; do
+                for v in ephemeral local-path; do
+                  fstrim -v "/trim/$v" || echo "$v: not trimmed, its deleted blocks stay on the disk; the next try is in a week"
+                done
+                sleep 604800
+              done
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL], add: [SYS_ADMIN]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 1m, memory: 8Mi}
+            limits: {memory: 32Mi}
+          volumeMounts:
+            - {name: ephemeral, mountPath: /trim/ephemeral, readOnly: true}
+            - {name: local-path, mountPath: /trim/local-path, readOnly: true}
+      volumes:
+        - name: ephemeral
+          emptyDir: {}
+        - name: local-path
+          hostPath: {path: /var/mnt/local-path-provisioner/.statfs, type: DirectoryOrCreate}
