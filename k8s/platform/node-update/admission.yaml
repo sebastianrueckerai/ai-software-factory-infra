@@ -59,7 +59,7 @@ spec:
          variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && object.spec == oldObject.spec) ||
         (request.kind.kind == 'ConfigMap' && object.metadata.name == 'state' && variables.user == 'system:serviceaccount:node-update:node-update')
       message: in node-update only Flux's part node-update writes workloads and the script, only the Job and CronJob controllers run them, only the job writes its state, and nobody executes in a pod
-    # versions.env, which names talosctl's image, changes without a human
+    # versions-talos.env, which names talosctl's image, changes without a human
     - expression: >-
         request.kind.kind != 'CronJob' ||
         object.spec.jobTemplate.spec.template.spec.volumes.all(v, !has(v.image) ||

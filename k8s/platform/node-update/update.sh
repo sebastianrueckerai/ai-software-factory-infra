@@ -1,7 +1,7 @@
 #!/bin/sh
-# Moves the nodes to TALOS and then the cluster to KUBERNETES (versions.env),
-# one step per run; a run that dies is taken up by the next. talos/README.md
-# tells the steps and how to clear a failed version.
+# Moves the nodes to TALOS and then the cluster to KUBERNETES (the two
+# versions-*.env), one step per run; a run that dies is taken up by the next.
+# talos/README.md tells the steps and how to clear a failed version.
 #   update.sh nodes       Talos, node by node
 #   update.sh kubernetes  Kubernetes, once every node runs TALOS
 #
@@ -10,8 +10,11 @@
 # target, from, boot (the node's boot id before its restart), since (when the
 # phase began), drained (when its first drain began), coredns (its hash before Kubernetes moved), canary (the id
 # asked), tries (0 until an upgrade ended without a restart), proven_talos (the
-# target whose canary passed), failed_talos, failed_kubernetes, retry_after,
-# stopped (the last stop reported).
+# target whose canary passed on the first node), retry_after, stopped (the last
+# stop reported). factoryd reads four more: done_talos and done_kubernetes, the
+# version that the whole part runs with its canary passed, and failed_talos and
+# failed_kubernetes, the one that did not get there, kept until the next target
+# starts.
 set -eu
 mode=${1:?nodes or kubernetes}
 now=$(date +%s)
@@ -36,18 +39,18 @@ halt() { # <key> <what happened and what the job does next>
   exit 1
 }
 
-# versions.env changes without a human, so it can name a release and its
+# The versions files change without a human, so they can name a release and its
 # digest and nothing else: neither another host nor another image.
 names_makers() {
   release='v[0-9]+[.][0-9]+[.][0-9]+' digest='@sha256:[0-9a-f]{64}'
-  matches() { # <name> <value> <pattern> <what it must be>
+  matches() { # <name> <value> <pattern> <what it must be> <file>
     # no line that differs: grep alone would pass a second line
     ! printf '%s\n' "$2" | grep -vqxE "$3" ||
-      halt "refused:$1:$2" "versions.env sets $1 to '$2', which is not $4: nothing was started and nothing goes on until it is"
+      halt "refused:$1:$2" "$5 sets $1 to '$2', which is not $4: nothing was started and nothing goes on until it is"
   }
-  matches TALOS "$TALOS" "factory[.]talos[.]dev/installer/[0-9a-f]{64}:$release$digest" "an installer of factory.talos.dev with its version and digest"
-  matches TALOSCTL "$TALOSCTL" "ghcr[.]io/siderolabs/talosctl:$release$digest" "ghcr.io/siderolabs/talosctl with its version and digest"
-  matches KUBERNETES "$KUBERNETES" "$release" "a release like v1.2.3"
+  matches TALOS "$TALOS" "factory[.]talos[.]dev/installer/[0-9a-f]{64}:$release$digest" "an installer of factory.talos.dev with its version and digest" versions-talos.env
+  matches TALOSCTL "$TALOSCTL" "ghcr[.]io/siderolabs/talosctl:$release$digest" "ghcr.io/siderolabs/talosctl with its version and digest" versions-talos.env
+  matches KUBERNETES "$KUBERNETES" "$release" "a release like v1.2.3" versions-kubernetes.env
 }
 
 # next: b is newer than a by at most one minor
@@ -61,13 +64,33 @@ compare() {
     else if (y[1] != x[1] || y[2] > x[2] + 1) print "jump"
     else print (a == b ? "same" : "next") }'
 }
+# A version that the job will never reach is a failed one: factoryd puts the
+# old pin back on it.
 refuse() { # <talos or kubernetes> <running> <wanted>
   case $(compare "$2" "$3") in
-    next | same) ;;
-    downgrade) halt "refused:$1:$3" "versions.env wants $1 $3, older than the running $2: the job never goes back. Put a newer version there" ;;
-    jump) halt "refused:$1:$3" "versions.env wants $1 $3, more than one minor after the running $2: put the next minor there first" ;;
-    *) halt "refused:$1:$3" "cannot compare the running $1 '$2' with the wanted '$3': versions.env needs a release like v1.2.3" ;;
+    next | same) return 0 ;;
+    downgrade) why="older than the running $2: the job never goes back. Put a newer version there" ;;
+    jump) why="more than one minor after the running $2: put the next minor there first" ;;
+    *) why="which cannot be compared with the running '$2': it needs a release like v1.2.3" ;;
   esac
+  put "failed_$1=$3"
+  halt "refused:$1:$3" "versions-$1.env wants $1 $3, $why"
+}
+# Ends the run when nothing may start: the wanted version failed before, or it
+# is the old one again after a newer one failed, and what is left of that one
+# stays. Else done_<part> says that everything runs it.
+settled() { # <talos or kubernetes> <wanted> <the versions that differ from it, a line each>
+  failed=$(get "failed_$1")
+  [ "$failed" != "$2" ] || {
+    say "$1 $2 is marked as failed: nothing to do until versions-$1.env names another version (talos/README.md tells how to clear it)"; exit 0
+  }
+  if [ -z "$3" ]; then
+    [ "$(get "done_$1")" = "$2" ] || put "done_$1=$2"
+    say "everything runs $1 $2: nothing to do"; exit 0
+  fi
+  [ "$(printf '%s\n' "$3" | sort -u)" != "$failed" ] || [ "$(compare "$failed" "$2")" != downgrade ] || {
+    say "versions-$1.env wants $1 $2 again after $failed failed, and what runs $failed stays there: nothing to do until a newer version"; exit 0
+  }
 }
 
 facts() { nodes=$(kubectl get nodes -o json); }
@@ -80,12 +103,12 @@ versions() { printf '%s' "$nodes" | jq -r '.items[] | .metadata.name + " " + ((.
 # An image volume is mounted without execution, so the program is copied.
 tools() {
   [ -s /talosctl/talosctl ] ||
-    halt "no-talosctl" "the image of TALOSCTL in versions.env holds no /talosctl: nothing was started"
+    halt "no-talosctl" "the image of TALOSCTL in versions-talos.env holds no /talosctl: nothing was started"
   cp /talosctl/talosctl /tmp/talosctl
   chmod 755 /tmp/talosctl
   client=$(/tmp/talosctl version --client --short | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -1)
   [ "$client" = "$wanted" ] ||
-    halt "talosctl:$client:$wanted" "TALOSCTL in versions.env is $client and TALOS is $wanted: they must be the same version, nothing was started"
+    halt "talosctl:$client:$wanted" "TALOSCTL in versions-talos.env is $client and TALOS is $wanted: they must be the same version, nothing was started"
 }
 t() { # <node> <talosctl arguments>
   a=$(ip "$1"); shift
@@ -224,21 +247,16 @@ choose() {
 
 start_node() {
   behind=$(versions | awk -v v="$wanted" '$2 != v')
-  [ -n "$behind" ] || {
-    say "every node runs Talos $wanted: nothing to do"; exit 0
-  }
-  [ "$(get failed_talos)" != "$wanted" ] || {
-    say "Talos $wanted failed on a node before: nothing to do until versions.env names another version (talos/README.md tells how to clear it)"; exit 0
-  }
+  settled talos "$wanted" "$(echo "$behind" | awk '{print $2}')"
   for v in $(echo "$behind" | awk '{print $2}' | sort -u); do refuse talos "$v" "$wanted"; done
   ready_to_start
   for n in $(names); do
     runs=$(schematic_of "$n")
     [ "$runs" = "$schematic" ] ||
-      halt "schematic:$n:$schematic" "$n runs schematic '$runs' and versions.env names $schematic: an update in place must keep the extensions, nothing was started"
+      halt "schematic:$n:$schematic" "$n runs schematic '$runs' and versions-talos.env names $schematic: an update in place must keep the extensions, nothing was started"
   done
   choose
-  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" tries=0 drained= retry_after=0 stopped=
+  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" tries=0 drained= retry_after=0 stopped= failed_talos= done_talos=
   hold "$next"
   say "$next is cordoned for Talos $wanted (now $(get from)): the next run waits for its agent pods"
 }
@@ -259,7 +277,7 @@ restart_node() {
   if [ "$goal" = upgrade ] && [ "$target" != "$wanted" ]; then
     release "$node"
     put phase=idle
-    say "versions.env now wants Talos $wanted, not $target: $node is uncordoned, the next run starts again"; exit 0
+    say "versions-talos.env now wants Talos $wanted, not $target: $node is uncordoned, the next run starts again"; exit 0
   fi
   hold "$node"
   # Before the drain the node serves and may wait a day for its sessions. A
@@ -441,16 +459,11 @@ coredns() {
 }
 
 start_kubernetes() {
+  have=$(server_version)
+  settled kubernetes "$KUBERNETES" "$(echo "$have $(kubelets)" | tr ' ' '\n' | grep -vxF "$KUBERNETES" || true)"
   behind=$(versions | awk -v v="$wanted" '$2 != v {print $1}' | paste -sd' ' -)
   [ -z "$behind" ] || {
     say "not every node runs Talos $wanted yet ($behind): Kubernetes waits"; exit 0
-  }
-  have=$(server_version)
-  [ "$have $(kubelets)" != "$KUBERNETES $KUBERNETES" ] || {
-    say "the cluster runs Kubernetes $KUBERNETES: nothing to do"; exit 0
-  }
-  [ "$(get failed_kubernetes)" != "$KUBERNETES" ] || {
-    say "Kubernetes $KUBERNETES failed before: nothing to do until versions.env names another version (talos/README.md tells how to clear it)"; exit 0
   }
   for v in $have $(kubelets); do refuse kubernetes "$v" "$KUBERNETES"; done
   ready_to_start
@@ -464,7 +477,7 @@ start_kubernetes() {
   # shellcheck disable=SC2012 # the names are this script's own
   ls -1t /snapshots/etcd-*.db | tail -n +4 | xargs -r rm -f
   say "etcd snapshot $snapshot, $(wc -c <"$snapshot") bytes"
-  put phase=k8s-upgrading "node=$first" "target=$KUBERNETES" "from=$have" "since=$now" "coredns=$(coredns)" stopped=
+  put phase=k8s-upgrading "node=$first" "target=$KUBERNETES" "from=$have" "since=$now" "coredns=$(coredns)" stopped= failed_kubernetes= done_kubernetes=
   move_kubernetes
 }
 
@@ -507,7 +520,7 @@ judge_kubernetes() {
   canary_verdict
   case $verdict in
     proven)
-      put phase=idle
+      put phase=idle "done_kubernetes=$target"
       say "the canary proved Kubernetes $target: the update is done"
       ;;
     failed)

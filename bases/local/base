@@ -683,14 +683,15 @@ EOF
     [ "$name" != local ] || {
       echo "node-update refuses the live base: there git switches the job on" >&2; exit 1
     }
-    # versions.env takes a release by its digest only
+    # versions-talos.env takes a release by its digest only
     crane=$(go env GOPATH)/bin/crane
     installer=$("$crane" digest --platform linux/amd64 "factory.talos.dev/installer/$schematic:$talos")
     client=$("$crane" digest --platform linux/amd64 "ghcr.io/siderolabs/talosctl:$talos")
     # Flux would put the suspended job of the trial's repository back
     ! kubectl -n flux-system get kustomization node-update >/dev/null 2>&1 ||
       kubectl -n flux-system patch kustomization node-update --type merge -p '{"spec":{"suspend":true}}' >/dev/null
-    kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" >/dev/null
+    kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" \
+      -f "$repo/k8s/platform/shared-maps.yaml" >/dev/null
     kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
     # as Flux and with the mark of its part, which the admission policy asks for
     kubectl kustomize "$repo/k8s/platform/node-update" |

@@ -12,8 +12,8 @@ configMapGenerator:
     files: [update.sh]
   - name: node-update-versions
     namespace: node-update
-    envs: [versions.env]
-# versions.env is the one file that a new version changes, so talosctl's
+    envs: [versions-talos.env, versions-kubernetes.env]
+# a new Talos changes versions-talos.env alone, so talosctl's
 # image comes from it too
 replacements:
   - source: {kind: ConfigMap, name: node-update-versions, fieldPath: data.TALOSCTL}

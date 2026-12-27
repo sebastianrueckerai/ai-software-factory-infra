@@ -141,7 +141,8 @@ a port of this machine: `-e 127.0.0.1:50000 -n 10.0.1.10` for sf-0, 50001 and
 ## The job that updates the nodes
 
 `k8s/platform/node-update` moves the nodes to the Talos of its
-`versions.env`, one after the other, and then the cluster to its Kubernetes.
+`versions-talos.env`, one after the other, and then the cluster to the
+Kubernetes of `versions-kubernetes.env`.
 No model takes part. It is two CronJobs with one script, `update.sh`: every
 run does one step, writes one line that says what happened and what comes
 next, and ends. A run that dies is taken up by the next one. Both are
@@ -186,6 +187,13 @@ restarts the node dies with it and counts as failed too.
     kubectl -n node-update logs -l app.kubernetes.io/name=node-update --prefix --tail=5
     kubectl -n node-update get configmap state -o json | jq .data
 
+factoryd reads four keys of that state: `done_talos` and `done_kubernetes` hold
+the version that everything runs with its canary passed, `failed_talos` and
+`failed_kubernetes` the one that failed or that the job refused. A failed mark
+stays until the next target starts. When the pin goes back to the version that
+runs, there is nothing to do, and a node that already runs the failed newer
+version stays on it.
+
 After the cause of a failed version is gone, clear its mark and the job tries
 it again (`failed_kubernetes` for Kubernetes):
 
@@ -207,8 +215,8 @@ Whoever holds it holds every node, so:
   from a checkout, and on `main`. No runner serves a pull request of this
   repository, so there it finds the fault only after the merge.
 - A human approves every change of the paths that decide this
-  (`factory/policy.yaml`, class `policy`). `versions.env` is the exception,
-  and the script refuses every value in it that is not a release under the
+  (`factory/policy.yaml`, class `policy`). The two versions files are the
+  exception, and the script refuses every value in them that is not a release under the
   maker's name with a digest.
 - Every pod outside the namespace is cut off from port 50000 (`policy.yaml`).
 
@@ -228,7 +236,7 @@ file and patch each node as above, first with `--dry-run`, then
 `kubectl get crd serviceaccounts.talos.dev` must answer.
 
 Switching the job on, after the proofs: take the digest of the line
-`ghcr.io/siderolabs/talosctl` of `upstream-images.txt` into `versions.env` in
+`ghcr.io/siderolabs/talosctl` of `upstream-images.txt` into `versions-talos.env` in
 place of the zeros, with its marker `# pin ghcr.io/siderolabs/talosctl`, and
 set `suspend: false` in `cronjob.yaml`, both CronJobs. The next runs must say
 "nothing to do". Switching it off is `suspend: true`; a node that is cordoned

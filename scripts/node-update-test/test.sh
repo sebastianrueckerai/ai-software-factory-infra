@@ -44,8 +44,8 @@ run() {
 }
 
 cluster 3 '.nodes[].talos = "v1.15.0"'
-run "nothing behind" nodes 0 "nothing to do" '.log == []'
-run "nothing behind" kubernetes 0 "nothing to do" '.log == []'
+run "nothing behind" nodes 0 "nothing to do" '.log == [] and .configmaps.state.done_talos == "v1.15.0"'
+run "nothing behind" kubernetes 0 "nothing to do" '.log == [] and .configmaps.state.done_kubernetes == "v1.38.0"'
 
 # three nodes: the canary after the first, the order, the wait for a session
 cluster 3 '.pods["sf-2"] = ["factory-agents-gate-factory", "factory-agents-t-1"] | .kubernetes = "v1.37.4"'
@@ -62,7 +62,7 @@ turn '.litellm = 1'
 run "asks the canary" nodes 0 "canary v1.15.0-" '.configmaps["node-canary-request"].node == "sf-2"'
 run "waits for the canary" nodes 0 "has no answer yet"
 answer proven
-run "proven" nodes 0 "the canary proved"
+run "proven" nodes 0 "the canary proved" '.configmaps.state.done_talos == ""'
 run "then the other one" nodes 0 "sf-1 is cordoned"
 run "upgrade" nodes 0 "sf-1 restarted"
 run "check" nodes 0 "uncordoned"
@@ -70,22 +70,22 @@ run "one canary per version" nodes 0 "sf-1 is done"
 run "the primary's node last" nodes 0 "sf-0 is cordoned"
 run "upgrade" nodes 0 "sf-0 restarted"
 run "check" nodes 0 "uncordoned"
-run "settle" nodes 0 "sf-0 is done"
-run "all done" nodes 0 "nothing to do"
+run "settle" nodes 0 "sf-0 is done" '.configmaps.state.done_talos == ""'
+run "all done" nodes 0 "nothing to do" '.configmaps.state.done_talos == "v1.15.0"'
 run "kubernetes" kubernetes 0 "Kubernetes v1.38.0 is in place" '.log[-2:] == ["snapshot", "upgrade-k8s"]'
 turn '.coredns = "theirs"'
 run "coredns must come back" kubernetes 0 "coredns"
 turn '.coredns = "ours"'
 run "nodes wait for kubernetes" nodes 0 "the nodes wait"
-run "kubernetes canary" kubernetes 0 "canary v1.38.0-"
+run "kubernetes canary" kubernetes 0 "canary v1.38.0-" '.configmaps.state.done_kubernetes == ""'
 answer proven
-run "kubernetes done" kubernetes 0 "the update is done"
+run "kubernetes done" kubernetes 0 "the update is done" '.configmaps.state | .done_kubernetes == "v1.38.0" and .failed_kubernetes == ""'
 run "kubernetes stays" kubernetes 0 "nothing to do"
 
 # refusals
 cluster 3 '.nodes[1].talos = "v1.15.1"'
 run "downgrade" nodes 1 "older than the running v1.15.1" '.log == []'
-run "the same stop fails one run" nodes 0 "older than the running"
+run "the same stop fails one run" nodes 0 "marked as failed" '.configmaps.state.failed_talos == "v1.15.0"'
 cluster 3 '.nodes[1].talos = "v1.13.9"'
 run "jump" nodes 1 "more than one minor"
 cluster 3 '.now = 1798335600' # 01:40 with run's 10 minutes
@@ -116,7 +116,7 @@ cluster 3 '.upgrade = "goes-back"'
 run "cordon" nodes 0 "sf-2 is cordoned"
 run "upgrade" nodes 0 "sf-2 restarted"
 run "went back" nodes 1 "went back by itself" '.nodes[2].cordoned == false and .configmaps.state.failed_talos == "v1.15.0"'
-run "no second try" nodes 0 "failed on a node before"
+run "no second try" nodes 0 "marked as failed"
 
 # the run was killed before the restart, then the upgrade fails
 cluster 3 '.upgrade = "nothing"'
@@ -128,7 +128,7 @@ run "upgrade" nodes 0 "sf-2"
 run "not yet" nodes 0 "not healthy yet"
 run "no restart" nodes 1 "after two tries" '.nodes[2].cordoned == false'
 
-# versions.env names nothing but the makers' releases
+# the versions files name nothing but the makers' releases
 for bad in \
   "TALOS=evil.example/installer/$hex:v1.15.0@sha256:$hex" \
   "TALOS=factory.talos.dev.evil.example/installer/$hex:v1.15.0@sha256:$hex" \
@@ -145,7 +145,7 @@ evil" \
   for m in nodes kubernetes; do
     cluster 3
     export "${bad?}"
-    run "refuses $bad" $m 1 "versions.env sets ${bad%%=*}" '.log == []'
+    run "refuses $bad" $m 1 "sets ${bad%%=*} to" '.log == []'
     pins
   done
 done
@@ -245,18 +245,36 @@ for count in 3 1; do
   run "canary fails" nodes 1 "the canary failed"
   run "rolls back" nodes 0 "goes back to Talos v1.14.8" '.log[-1] | startswith("rollback")'
   run "is back" nodes 0 "back on Talos v1.14.8" '[.nodes[].cordoned] | any | not'
-  run "stays there" nodes 0 "failed on a node before"
+  run "stays there" nodes 0 "marked as failed"
 done
 
 # Kubernetes fails: a stop, no way back
 cluster 3 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4" | .upgrade = "breaks"'
 run "kubernetes fails" kubernetes 1 "there is no automatic way back"
-run "kubernetes stays" kubernetes 0 "failed before"
+run "kubernetes stays" kubernetes 0 "marked as failed" '.configmaps.state.failed_kubernetes == "v1.38.0"'
 cluster 3 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4"'
 run "kubernetes" kubernetes 0 "is in place"
 run "ask" kubernetes 0 "canary v1.38.0-"
 answer failed
 run "kubernetes canary fails" kubernetes 1 "no automatic way back"
+run "it runs and is not done" kubernetes 0 "marked as failed" '.configmaps.state | .failed_kubernetes == "v1.38.0" and .done_kubernetes == ""'
+KUBERNETES=v1.37.4
+run "the old pin again" kubernetes 0 "nothing to do" '.log == ["snapshot", "upgrade-k8s"] and .configmaps.state.failed_kubernetes == "v1.38.0"'
+KUBERNETES=v1.38.1
+run "a newer one starts" kubernetes 0 "is in place" '.configmaps.state.failed_kubernetes == "" and .kubernetes == "v1.38.1"'
+pins
+
+# the pin goes back after a failure: the nodes that moved stay, and the next
+# version takes all of them
+cluster 3 '.old = "v1.14.8" | .configmaps.state = {failed_talos: "v1.15.0"} | .nodes[2].talos = "v1.15.0" | .talosctl = "v1.14.8"'
+TALOS=factory.talos.dev/installer/$hex:v1.14.8@sha256:$hex
+run "the old pin again" nodes 0 "nothing to do until a newer version" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0"}'
+turn '.nodes[2].talos = "v1.14.8"'
+run "every node on the old one" nodes 0 "nothing to do" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0", done_talos: "v1.14.8"}'
+TALOS=factory.talos.dev/installer/$hex:v1.15.1@sha256:$hex
+turn '.talosctl = "v1.15.1" | .nodes[2].talos = "v1.15.0"'
+run "a newer version starts" nodes 0 "is cordoned for Talos v1.15.1" '.configmaps.state.failed_talos == ""'
+pins
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

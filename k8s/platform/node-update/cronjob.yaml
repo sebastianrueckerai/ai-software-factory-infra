@@ -1,4 +1,4 @@
-# Moves the nodes to the versions of versions.env, one step per run
+# Moves the nodes to the versions of the two versions files, one step per run
 # (update.sh). The image is named at its upstream: Forgejo, which holds the
 # factory's copy, is down while its own node restarts. talosctl comes as an
 # image volume, and the job tolerates a cordoned node because a lone node
@@ -63,7 +63,7 @@ spec:
           volumes:
             - name: script
               configMap: {name: node-update-script}
-            # from versions.env, by the replacement in kustomization.yaml
+            # from versions-talos.env, by the replacement in kustomization.yaml
             - name: talosctl
               image: {reference: ghcr.io/siderolabs/talosctl}
             - name: talosconfig
@@ -136,7 +136,7 @@ spec:
           volumes:
             - name: script
               configMap: {name: node-update-script}
-            # from versions.env, by the replacement in kustomization.yaml
+            # from versions-talos.env, by the replacement in kustomization.yaml
             - name: talosctl
               image: {reference: ghcr.io/siderolabs/talosctl}
             - name: talosconfig

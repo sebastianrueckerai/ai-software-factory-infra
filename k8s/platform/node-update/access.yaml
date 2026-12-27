@@ -84,7 +84,7 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: node-update}
 subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
 ---
 # The canary: the job asks in node-canary-request, factoryd runs one card's
-# sandbox on that node and answers in node-canary-result.
+# sandbox on that node and answers in node-canary-result (k8s/platform/shared-maps.yaml).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: node-update, namespace: factory}
@@ -104,15 +104,24 @@ metadata: {name: node-update, namespace: factory}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: node-update}
 subjects: [{kind: ServiceAccount, name: node-update, namespace: node-update}]
 ---
-# Flux makes the three objects below once and then leaves their content to
-# the job.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: node-canary-request
-  namespace: factory
-  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+# factoryd reads the job's state, to judge a move of Talos or Kubernetes
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: factoryd-state, namespace: node-update}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [state]
+    verbs: [get]
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: factoryd-state, namespace: node-update}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: factoryd-state}
+subjects: [{kind: ServiceAccount, name: factoryd, namespace: factory}]
+---
+# Flux makes the two objects below once and then leaves their content to the
+# job.
 apiVersion: v1
 kind: ConfigMap
 metadata:
