@@ -523,25 +523,20 @@ that hold them.
 
 A bump: the code repository's lists first (the bump's copy fills the
 store before its checks run). The factory then copies both lists to the
-root of this repository, and the routine `follow-bump` of this project
-moves the references here, one part for each run. The parts and their
-lanes are `parts:` in `factory/projects/ai-software-factory-infra.yaml`:
+root of this repository, and the routine `update` of this project moves the
+references here each night, a card for each part. The parts are `parts:` in
+`factory/projects/ai-software-factory-infra.yaml`:
 
-- `alone`: the factory opens the pull request and merges it.
-- `human`: the factory opens the pull request and files a card. A human
-  merges it there.
-- `hand`: a human moves the part by the runbook and moves its line of the
-  list in the same change. The list holds such a line with the word
-  `hold`, and the weekly bump's text names the newer version.
-
-Before a pull request opens, the factory checks that the store holds each
-reference it wrote. After the merge it judges the move: the statuses
-`flux/flux-system` and `flux/platform` are success on the merge commit or
-a later one, the probes of the factory's dependencies answer, one model
-call on the small class answers, and no alert of the platform fires for
-10 minutes. A failed move is reverted by the factory, and one card tells a
-human what failed. A failed version gets no second try by itself. The next
-version of the part does.
+- A part without further words: the factory moves it, judges the move on the
+  running cluster and takes a failed one back.
+- `data: minor` or `data: major`: the smallest version step that can change
+  what the part stores. The factory makes such a move only with
+  `restore: proven`, after a restore of the part was proven on a trial.
+- `by_hand: true`: a human moves the part by the runbook and moves its line of
+  the list in the same change. The list holds such a line with the word
+  `hold`, and the update's text names the newer version.
+- `node_job: true`: the job `node-update` carries the move to the nodes, and
+  the factory waits for its `done_<part>` or `failed_<part>`.
 
 `factoryd follow .` prints what is behind, and `factoryd follow check .`
 is the check of the markers that `config-check` runs.
