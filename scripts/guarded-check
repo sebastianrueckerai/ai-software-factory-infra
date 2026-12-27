@@ -7,8 +7,11 @@
 # clusters/sf and refuses an object that belongs to one of these namespaces and
 # stands in no file of its directory, one that was changed from outside it, and
 # a Flux part outside clusters/, which could apply any path.
-#   scripts/guarded-check [root]
+# Flux applies the code repository's k8s/ with the same rights, so its checks
+# name that directory too, and no object of it may touch these namespaces.
+#   scripts/guarded-check [root [the code repository's k8s]]
 import os
+import re
 import subprocess
 import sys
 
@@ -20,6 +23,7 @@ GUARDED = {
     "part-guard": "k8s/platform/part-guard",
 }
 
+foreign = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else None
 os.chdir(
     sys.argv[1]
     if len(sys.argv) > 1
@@ -48,13 +52,24 @@ def namespaces(d):
     if d["kind"] == "Namespace":
         found.add(d["metadata"]["name"])
     if d["kind"] in ("RoleBinding", "ClusterRoleBinding"):
-        found |= {s.get("namespace") for s in d.get("subjects") or []}
+        for s in d.get("subjects") or []:
+            found.add(s.get("namespace"))
+            # an account by its user name, or all accounts of a namespace
+            m = re.match("system:serviceaccounts?:([^:]+)", s["name"])
+            if s["kind"] in ("User", "Group") and m:
+                found.add(m.group(1))
+            # these groups hold every account of the cluster
+            if s["kind"] == "Group" and s["name"] in (
+                "system:serviceaccounts",
+                "system:authenticated",
+            ):
+                found |= GUARDED.keys()
     return found
 
 
 own = {path: render(path) for path in sorted(set(GUARDED.values()))}
 bad = []
-for tree in ("k8s/platform", "clusters/sf"):
+for tree in ["k8s/platform", "clusters/sf"] + ([foreign] if foreign else []):
     for key, d in render(tree).items():
         name = "%s: %s %s" % (tree, d["kind"], "/".join(filter(None, key[2:])))
         home = next((p for p, objects in own.items() if key in objects), None)
@@ -66,7 +81,7 @@ for tree in ("k8s/platform", "clusters/sf"):
                 % (name, ns, GUARDED[ns])
                 for ns in sorted(namespaces(d) & GUARDED.keys(), key=str)
             ]
-        if tree == "k8s/platform" and key[0] == "kustomize.toolkit.fluxcd.io":
+        if tree != "clusters/sf" and key[0] == "kustomize.toolkit.fluxcd.io":
             bad.append("%s: a Flux part belongs under clusters/" % name)
 for b in bad:
     print("guarded-check:", b, file=sys.stderr)
