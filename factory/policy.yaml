@@ -545,6 +545,7 @@ risk:
     # cards: the script and the admission policy refuse every value that is
     # not a release under the makers' names with a digest
     - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env"]}
+    - {class: high, paths: ["k8s/platform/part-guard/versions.env"]}
     - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every

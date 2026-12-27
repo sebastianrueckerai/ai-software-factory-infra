@@ -62,6 +62,10 @@ spec:
          variables.user == 'system:serviceaccount:kube-system:generic-garbage-collector' && object.spec == oldObject.spec) ||
         (request.kind.kind == 'ConfigMap' && object.metadata.name == 'state' && variables.user == 'system:serviceaccount:part-guard:part-guard') || (request.kind.kind == 'Lease' && request.operation == 'UPDATE' && variables.user == 'system:serviceaccount:part-guard:part-guard') || (request.kind.kind == 'PersistentVolumeClaim' && request.operation == 'DELETE' && variables.user == 'system:serviceaccount:kube-system:namespace-controller')
       message: in part-guard only Flux's part part-guard writes workloads, rights, claims and the script, only the Job and CronJob controllers run them, only the job writes its state, and nobody executes in a pod
+    # versions.env, which names the image, changes without a human
+    - expression: >-
+        request.kind.kind != 'CronJob' || (!has(object.spec.jobTemplate.spec.template.spec.initContainers) && object.spec.jobTemplate.spec.template.spec.containers.all(c, c.image.matches('^docker[.]io/alpine/k8s:[0-9]+[.][0-9]+[.][0-9]+@sha256:[0-9a-f]{64}$')))
+      message: the one image in part-guard is docker.io/alpine/k8s with its version and digest
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

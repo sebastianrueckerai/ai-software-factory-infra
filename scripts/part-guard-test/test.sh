@@ -606,6 +606,26 @@ report "aside.sh after a death between two moves" $? "$line"
 ! line=$(aside "") && ! line=$(DATA=$STATE/nowhere sh "$dir/aside.sh" m1 2>&1)
 report "aside.sh without an id or a volume does nothing" $? "$line"
 
+# the image: versions.env reaches the CronJob, and the admission policy takes
+# the maker's image by version and digest alone
+if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
+  line=$(cd "$dir" && PATH=${PATH#"$here/bin:"} kubectl kustomize . | /usr/bin/python3 -c '
+import re, sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+spec = next(d for d in docs if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+image = spec["containers"][0]["image"]
+rules = " ".join(v["expression"] for d in docs if d["kind"] == "ValidatingAdmissionPolicy" for v in d["spec"]["validations"])
+pattern = re.search(r"c\.image\.matches\(.(\^docker.*?\$).\)", rules).group(1)
+pin = re.search(r"^TOOLS=(.*)$", open("versions.env").read(), re.M).group(1)
+name, digest = pin.split("@")
+bad = [name, "alpine/k8s@" + digest, "docker.io/evil/k8s:1.36.7@" + digest, "evil.example/docker.io/alpine/k8s:1.36.7@" + digest,
+       "docker.io.evil.example/alpine/k8s:1.36.7@" + digest, "docker.io/alpine/k8s:latest@" + digest, pin + "0", pin[:-1], pin + "\nx", ""]
+taken = [b for b in bad if re.fullmatch(pattern[1:-1], b)]
+print(image, taken)
+sys.exit(image != pin or not re.fullmatch(pattern[1:-1], image) or bool(taken) or len(spec["containers"]) != 1)' 2>&1)
+  report "the pinned image is the one that runs, and no other passes" $? "$line"
+fi
+
 # guarded-check
 guarded=$here/../guarded-check
 if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then

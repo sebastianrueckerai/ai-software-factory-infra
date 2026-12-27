@@ -150,7 +150,8 @@ wide:
 - **Jobs in both namespaces.** A Job can mount every Secret and volume there.
 
 Whoever controls this job controls the platform. So a human approves every
-change of this directory (`factory/policy.yaml`), no file outside it changes
+change of this directory (`factory/policy.yaml`) but the image in
+`versions.env`, which the admission policy holds to its maker, no file outside it changes
 the namespace (`scripts/guarded-check`), the admission policy lets Flux's part
 `part-guard` alone write workloads, rights and claims here, the job reaches only the DNS and the Kubernetes
 API, and nothing reaches the job. In OpenBao its role may only read a

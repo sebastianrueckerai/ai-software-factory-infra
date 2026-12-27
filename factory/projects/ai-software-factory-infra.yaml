@@ -39,7 +39,7 @@ parts:
       - k8s/platform/cronjobs/package-cleanup.yaml
       - k8s/platform/cronjobs/sessions-bucket.yaml
       - k8s/platform/node-update/cronjob.yaml
-      - k8s/platform/part-guard/cronjob.yaml
+      - k8s/platform/part-guard/versions.env
       - k8s/platform/forgejo/push-mirrors.yaml
       - k8s/platform/forgejo/console-oauth.yaml
       - k8s/platform/signoz/objects.yaml
