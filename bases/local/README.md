@@ -12,7 +12,7 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   three nodes of 12, 21 and 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
   node of 12 GB and 6 cores beside it (container `factory-trial` capped at
   17 GB, its node and a build VM, state in `~/factory-trial`, each port
-  10000 higher), or `trial3`,
+  11000 higher), or `trial3`,
   three nodes of 4 GB with the node layer only, to rehearse what only
   several nodes do (each port 15000 higher). Every port is bound on
   127.0.0.1 only.
