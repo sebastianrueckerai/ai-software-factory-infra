@@ -59,6 +59,12 @@ sync path `clusters/sf`:
   (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
   other file out of its namespace. Its Talos ServiceAccount needs the nodes'
   KubeTalosAPIAccessConfig document first.
+- `k8s/platform/part-guard/` — the job that makes a backup before a part of
+  the cluster moves to a version that can change its data, and restores it
+  when the move fails ([its README](k8s/platform/part-guard/README.md); tested
+  by `scripts/part-guard-test/test.sh`). It is a Flux part of its own
+  (`clusters/sf/part-guard.yaml`), guarded like `node-update`: its account
+  reads every Secret of `platform` and `forgejo`.
 - Seeded secrets (`app-secret`, `pg-*`,
   `cnpg-s3-creds`, `athens-s3-creds` (Athens's own S3 key pair, `ATHENS_S3_ACCESS_KEY_ID` and `ATHENS_S3_SECRET_ACCESS_KEY`, of a second Hetzner project without a bucket), `forgejo-admin-secret` (keys `username` `factory-admin`, `password` `FORGEJO_FACTORY_ADMIN_PASSWORD`: the chart's site admin, see Accounts), `forgejo-db-creds`,
   `hetzner-s3-creds`, `runner-init`, `litellm-master-key`,
@@ -637,7 +643,8 @@ both answer 403). The root token
 never enters the cluster:
 [scripts/openbao-config-bootstrap.sh](scripts/openbao-config-bootstrap.sh)
 runs config.sh in `openbao-0` with the root token and then writes role
-and policy `openbao-config`, the token passed over stdin and never
+and policy `openbao-config`, and role and policy `part-guard`, which may only
+read a raft snapshot (`k8s/platform/part-guard`), the token passed over stdin and never
 printed:
 
     set -a; . ~/repos/ai-software-factory/.env.seed; set +a
@@ -645,7 +652,7 @@ printed:
 
 Run it once on a new OpenBao (Rebuild step 7 has the fresh init); after
 that the raft snapshot carries the role; run it again when its pinned
-values change (the role `factoryd` of 2026-09-30 is one). The CronJob's policy only reads `sys/mounts`, `sys/auth` and
+values change (the role `factoryd` of 2026-09-30 is one) or it gets a new role (`part-guard`). The CronJob's policy only reads `sys/mounts`, `sys/auth` and
 `ssh-client-signer/config/ca`, so enabling an engine or the auth method,
 and generating the CA, is the bootstrap's job.
 

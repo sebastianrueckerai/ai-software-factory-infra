@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+# A cluster in $STATE/cluster.json, as kubectl, helm, date and sleep answer for
+# it (the names link here). Every write lands in the file. The test turns its
+# keys: fail makes the commands that hold a text fail so many times, kill ends
+# the run right after its n-th write.
+import hashlib
+import io
+import json
+import os
+import signal
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ["STATE"])
+FILE = STATE / "cluster.json"
+c = json.loads(FILE.read_text())
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+line = " ".join([name, *args])
+objects, dbs, bao = c["objects"], c["dbs"], c["bao"]
+
+
+def save():
+    FILE.write_text(json.dumps(c))
+
+
+def wrote(what):
+    c["log"].append(what)
+    if c["kill"]:
+        c["kill"] -= 1
+        if not c["kill"]:
+            save()
+            os.kill(int(os.environ["RUN"]), signal.SIGKILL)
+            sys.exit(1)
+
+
+def out(value):
+    print(value if isinstance(value, str) else json.dumps(value))
+
+
+def after(flag):
+    return args[args.index(flag) + 1]
+
+
+def merge(old, new):
+    for k, v in new.items():
+        if isinstance(v, dict):
+            merge(old.setdefault(k, {}), v)
+        else:
+            old[k] = v
+
+
+def found(ns, kind, only=None):
+    prefix = f"{ns}/{kind}/"
+    return [
+        k for k in objects if k.startswith(prefix) and only in (None, k[len(prefix) :])
+    ]
+
+
+def selected(ns, kinds):
+    part = after("-l").split("=")[1]
+    return [
+        k
+        for kind in kinds.split(",")
+        for k in found(ns, kind)
+        if objects[k]["metadata"].get("part") == part
+    ]
+
+
+# the pods of a part follow its replicas
+def scale(key, replicas):
+    o = objects[key]
+    ns, _, workload = key.split("/")
+    part = o["metadata"]["part"]
+    o["spec"]["replicas"] = replicas
+    ready = replicas if c["starts"] else 0
+    o["status"] = {
+        "readyReplicas": ready,
+        "updatedReplicas": replicas,
+        "observedGeneration": 1,
+    }
+    pod = f"{ns}/pods/{'openbao-0' if part == 'openbao' else workload + '-pod'}"
+    if not replicas:
+        if not c["lingers"]:
+            objects.pop(pod, None)
+        return
+    objects[pod] = {
+        "metadata": {"name": pod.split("/")[2], "part": part},
+        "status": {"phase": "Running"},
+    }
+    # the old version must never meet the data of the new one
+    for db, content in dbs.items():
+        if (
+            db in (part, part + "_visibility")
+            and content != c["helm"][part][-1]["manifest"]
+        ):
+            c["met"].append(f"{part} started on {db}={content}")
+    if (
+        part == "openbao"
+        and "platform/persistentvolumeclaim/data-openbao-0" not in objects
+    ):
+        objects["platform/persistentvolumeclaim/data-openbao-0"] = {}
+        bao.update(initialized=False, sealed=True, data="", key="")
+
+
+def pod_file(path):
+    return STATE / "pod" / path.replace("/", "_")
+
+
+def snapshot(data):
+    import tarfile  # slow, and few calls need it
+
+    files = {"meta.json": b"{}", "state.bin": data.encode()}
+    files["SHA256SUMS"] = "".join(
+        f"{hashlib.sha256(b).hexdigest()}  {n}\n" for n, b in files.items()
+    ).encode()
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as t:
+        for n, b in files.items():
+            info = tarfile.TarInfo(n)
+            info.size = len(b)
+            t.addfile(info, io.BytesIO(b))
+    return raw.getvalue()
+
+
+def sql(text, db):
+    if text.startswith("SELECT (sum(pg_database_size"):
+        out(str(c["size"]))
+    elif "FROM pg_class" in text:
+        out(str(c["tables"] if db in dbs else 0))
+    elif text.startswith("DROP DATABASE"):
+        dbs.pop(text.split('"')[1], None)
+        wrote("drop " + text.split('"')[1])
+    elif text.startswith("CREATE DATABASE"):
+        dbs[text.split('"')[1]] = ""
+        wrote("create " + text.split('"')[1])
+    elif "RENAME TO" in text:
+        for rename in text.split(";")[:-1]:
+            _, old, _, new, _ = rename.split('"')
+            if new in dbs or old not in dbs:
+                sys.exit("rename refused")
+            dbs[new] = dbs.pop(old)
+        wrote("swap")
+    elif "pg_terminate_backend" in text or "pg_switch_wal" in text:
+        out("1")
+    elif "pg_create_restore_point" in text:
+        out("0000000100000000000000AA")
+    elif "last_archived_wal" in text:
+        out("t" if c["archives"] else "f")
+    else:
+        sys.exit("sql stub: " + text)
+
+
+def execute(command):
+    program = command[0]
+    if program == "sha256sum":
+        f = pod_file(command[1])
+        out(hashlib.sha256(f.read_bytes()).hexdigest() + "  " + command[1])
+    elif program == "rm":
+        pod_file(command[-1]).unlink(missing_ok=True)
+    elif program == "pg_dump":
+        pod_file(after("-f")).write_text(dbs[command[-1]])
+    elif program == "pg_restore" and "-l" in command:
+        out("1; 2 3 TABLE DATA public t owner\n" * c["tables"])
+    elif program == "pg_restore":
+        dbs[after("-d")] = pod_file(command[-1]).read_text()
+        wrote("load " + after("-d"))
+    elif program == "psql":
+        sql(command[-1], after("-d") if "-d" in command else "")
+    elif program == "forgejo":
+        wrote("doctor")
+    elif program == "sh" and "gitea-repositories.moved" in command[2]:
+        wrote("clean repositories")
+    elif program == "sh":
+        in_bao(command[2])
+    else:
+        sys.exit(f"exec stub: {command}")
+
+
+def in_bao(script):
+    given = sys.stdin.readline().strip() if "read -r" in script else ""
+    if "platform/pods/openbao-0" not in objects:
+        sys.exit("no pod")
+    if script.startswith("bao status"):
+        out({"initialized": bao["initialized"], "sealed": bao["sealed"]})
+        sys.exit(2 if bao["sealed"] else 0)
+    elif "role=part-guard" in script:
+        if bao["sealed"] or given != "jwt" or not bao["data"]:
+            sys.exit("permission denied")
+        if "snapshot save" in script:
+            pod_file("/tmp/part-guard.snap").write_bytes(snapshot(bao["data"]))
+    elif "operator init" in script:
+        if bao["initialized"]:
+            sys.exit("already initialised")
+        bao.update(initialized=True, key="throwaway")
+        out({"unseal_keys_b64": ["throwaway"], "root_token": "root"})
+        wrote("init")
+    elif "sys/unseal" in script:
+        bao["sealed"] = given != bao["key"]
+        wrote("unseal")
+    elif "snapshot restore" in script:
+        if bao["sealed"] or given != "root":
+            sys.exit("sealed")
+        import tarfile
+
+        with tarfile.open(pod_file("/tmp/part-guard.snap")) as t:
+            member = t.extractfile("state.bin")
+            assert member
+            bao.update(data=member.read().decode(), key="parts")
+        wrote("snapshot restore")
+    elif script.startswith("rm -f"):
+        pod_file("/tmp/part-guard.snap").unlink()
+    else:
+        sys.exit("bao stub: " + script)
+
+
+def create():
+    if after("-f") != "-":
+        sys.exit("create stub")
+    raw = sys.stdin.read()
+    if raw.startswith("apiVersion"):  # the Backup's YAML
+        key = (
+            "platform/backups.postgresql.cnpg.io/"
+            + raw.split("name: ")[1].split(",")[0]
+        )
+        objects[key] = {"status": {"phase": c["base"]}}
+        return wrote("base backup")
+    o = json.loads(raw)
+    meta = o["metadata"]
+    key = f"{meta['namespace']}/job/{meta['name']}"
+    pod = o["spec"]["template"]["spec"]
+    env = {
+        e["name"]: e.get("value")
+        for e in (pod.get("initContainers", []) + pod["containers"])[
+            0 if "repos" in key else -1
+        ]["env"]
+    }
+    ok = c["jobs"] == "works"
+    if ok and "part-guard-dump-" in key:
+        c["bucket"][env["DUMP"]] = c["repos"]
+    elif ok:
+        if objects["forgejo/deployments/forgejo"]["spec"]["replicas"]:
+            sys.exit("Forgejo runs on its volume")
+        c["repos"] = c["bucket"][env["DUMP"]]
+    o["status"] = {
+        "conditions": [{"type": "Complete" if ok else "Failed", "status": "True"}]
+    }
+    if c["jobs"] == "hangs":
+        o["status"] = {}
+    objects[key] = o
+    wrote("job " + key)
+
+
+def kubectl():
+    global args
+    ns = after("-n") if args[0] == "-n" else ""
+    args = args[2:] if ns else args
+    verb, what = args[0], args[1] if len(args) > 1 else ""
+    if verb == "get" and "-l" in args:
+        out({"items": [objects[k] for k in selected(ns, what)]})
+    elif verb == "get" and what == "pods":
+        out(
+            {
+                "items": [
+                    {
+                        "metadata": {"name": "run-" + u, "uid": u},
+                        "status": {"phase": "Running"},
+                    }
+                    for u in c["runs"]
+                ]
+            }
+        )
+    elif verb == "get":
+        key = f"{ns}/{what}{'s' * (what == 'deployment')}/{args[2]}"
+        if key in objects:
+            out(objects[key])
+        elif "--ignore-not-found" not in args:
+            sys.exit(f"{key} not found")
+    elif verb == "patch":
+        key = f"{ns}/{what}/{args[2]}"
+        merge(objects[key], json.loads(after("-p")))
+        if what == "configmap":
+            out(objects[key])
+        flux(key)
+        wrote(f"patch {what}")
+    elif verb == "replace":
+        lease = json.load(sys.stdin)
+        objects["part-guard/lease/part-guard"] = lease
+    elif verb == "create":
+        create()
+    elif verb == "scale":
+        kind, workload = what.split("/")
+        scale(f"{ns}/{kind}s/{workload}", int(args[2].split("=")[1]))
+        wrote(f"scale {workload} {args[2].split('=')[1]}")
+    elif verb == "delete" and what in ("pods", "jobs"):
+        for k in selected(ns, what):
+            if not c["lingers"]:
+                del objects[k]
+    elif verb == "delete" and what == "persistentvolumeclaim":
+        del objects[f"{ns}/{what}/{args[2]}"]
+        wrote("delete claim")
+    elif verb == "delete" and what == "pod":
+        bao["sealed"] = bao["key"] != "parts"
+        wrote("delete pod")
+    elif verb == "exec":
+        execute(args[args.index("--") + 1 :])
+    elif verb == "cp":
+        src, dst = args[-2:]
+        here, there = (src, dst) if ":" in dst else (dst, src)
+        there = pod_file(there.split(":")[1])
+        source, target = (here, there) if ":" in dst else (there, here)
+        content = Path(source).read_bytes()
+        c["cuts"] -= (cut := bool(c["cuts"]))
+        Path(target).write_bytes(b"" if cut else content)
+    else:
+        sys.exit(f"kubectl stub: {args}")
+
+
+# Flux reads main when it is asked, and applies it once it is not suspended
+def flux(key):
+    git = objects["flux-system/gitrepository/flux-system"]
+    at = git["metadata"].get("annotations", {}).get("reconcile.fluxcd.io/requestedAt")
+    if at and c["flux"] == "works":
+        git["status"] = {
+            "lastHandledReconcileAt": at,
+            "artifact": {"revision": c["main"]},
+            "conditions": [{"type": "Ready", "status": "True"}],
+        }
+    platform = objects["flux-system/kustomization/platform"]
+    if (
+        key.endswith("kustomization/platform")
+        and not platform["spec"]["suspend"]
+        and c["flux"] == "works"
+    ):
+        c["applied"] = c["main"]
+        message = (
+            f"Running health checks for revision {c['main']} with a timeout of 20m0s"
+        )
+        platform["status"] = {
+            "lastAppliedRevision": "before",
+            "conditions": [{"type": "Reconciling", "message": message}],
+        }
+    if (
+        "helmrelease" in key
+        and not objects[key]["spec"]["suspend"]
+        and c["applied"] != c["main"]
+    ):
+        c["met"].append("the HelmRelease went on before main was applied")
+
+
+def helm():
+    release = args[3] if args[2] != "get" else args[4]
+    history = c["helm"][release]
+    if args[2] == "history":
+        out([{"revision": r["revision"], "status": r["status"]} for r in history])
+    elif args[2] == "status":
+        out({"info": {"status": history[-1]["status"]}})
+    elif args[2] == "get":
+        out(
+            next(r for r in history if str(r["revision"]) == after("--revision"))[
+                "manifest"
+            ]
+        )
+    elif args[2] == "rollback":
+        to = next(r for r in history if str(r["revision"]) == args[4])
+        for r in history:
+            r["status"] = "superseded"
+        history.append(
+            {
+                "revision": history[-1]["revision"] + 1,
+                "status": "deployed",
+                "manifest": to["manifest"],
+            }
+        )
+        wrote("rollback " + release)
+        # Forgejo's chart names its replica count, the others do not
+        if release == "forgejo":
+            scale("forgejo/deployments/forgejo", 1)
+
+
+for text in list(c["fail"]):
+    if text in line:
+        c["fail"][text] -= 1
+        if not c["fail"][text]:
+            del c["fail"][text]
+        save()
+        sys.exit("made to fail")
+if name == "date":
+    given = args if "-d" in args else [*args, "-d", f"@{c['now']}"]
+    os.execv("/bin/date", ["date", *given])
+if name == "sleep":
+    c["now"] += int(args[0])
+elif name == "helm":
+    helm()
+else:
+    kubectl()
+save()

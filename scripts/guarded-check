@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# The namespaces that hold the nodes' Talos credential and the parts of
-# OpenBao's unseal key take their objects from their own directory alone. A
+# The namespaces that hold the nodes' Talos credential, the parts of OpenBao's
+# unseal key and the backups of the cluster's parts, with the account that
+# restores them, take their objects from their own directory alone. A
 # human approves a change by its path (factory/policy.yaml), so an object or a
 # patch from any other file would pass without that. Renders k8s/platform and
 # clusters/sf and refuses an object that belongs to one of these namespaces and
@@ -16,7 +17,7 @@ import yaml
 GUARDED = {
     "node-update": "k8s/platform/node-update",
     "openbao-unseal": "k8s/platform/openbao",
-    "part-guard": "k8s/platform/openbao",
+    "part-guard": "k8s/platform/part-guard",
 }
 
 os.chdir(
