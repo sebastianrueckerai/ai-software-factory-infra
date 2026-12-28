@@ -628,13 +628,27 @@ move() {
   commit_version "$@"
   t0=$(date +%s)
   until runs "$1" && released "${2:-}"; do
-    # OpenBao's pod keeps its old image until it is deleted
-    [ "$part" != openbao ] || [ "$(kubectl -n platform get statefulset openbao -o json | jq -r '.status.currentRevision == .status.updateRevision')" = true ] ||
-      kubectl -n platform delete pod openbao-0 >/dev/null
     [ $(($(date +%s) - t0)) -lt 1800 ] || die "$part does not run $1 after 30 minutes, but $(running)"
     sleep 20
   done
   say "$part runs $1"
+}
+# the part's own CronJobs, one run of each: a new version can refuse what they
+# write, and neither Flux nor the part's health shows that
+cronjobs() {
+  case $part in
+    forgejo) echo forgejo console-oauth ;;
+    openbao) echo platform openbao-config ;;
+  esac | while read -r ns cron; do
+    job=$cron-proof-$(date +%s)
+    kubectl -n "$ns" create job "$job" --from="cronjob/$cron" >/dev/null
+    until end=$(kubectl -n "$ns" get job "$job" -o json | jq -er '[.status.conditions[]? | select(.status == "True") | .type] | if index("Failed") then "failed" elif index("Complete") then "complete" else empty end'); do
+      sleep 3
+    done
+    kubectl -n "$ns" logs "job/$job" --tail=20
+    [ "$end" = complete ] || die "a run of the CronJob $ns/$cron failed"
+    echo "a run of the CronJob $ns/$cron completed"
+  done
 }
 flux_held() { # <true or false>
   held=$(kubectl -n flux-system get kustomization platform -o json | jq '.spec.suspend // false')/$(kubectl get helmrelease -A -o json | jq --arg p "$part" '.items[] | select(.metadata.name == $p) | .spec.suspend // false')
@@ -680,6 +694,7 @@ case $1 in
       move "$new" "$chart"
       echo "schema of $part: before the move '$schema_before', after it '$(schema)'"
     fi
+    cronjobs
     say "the data of $part, broken"
     mark after
     tables | while read -r db table; do psql -d "$db" -v ON_ERROR_STOP=1 -c "DROP TABLE $table CASCADE" </dev/null; done

@@ -294,6 +294,7 @@ case $cmd in
     [ "$avail" -ge $((MEM / 1024 + 9)) ] ||
       {
         rm -rf "$STATE"
+        [ "$name" = local ] || systemctl --user revert "$slice" 2>/dev/null || true
         echo "$avail GiB available, $name needs $((MEM / 1024 + 9)): wait until memory is free" >&2; exit 1
       }
     docker build -q -t factory-local-nodes:1 "$here" >/dev/null

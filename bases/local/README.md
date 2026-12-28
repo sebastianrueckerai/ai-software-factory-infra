@@ -184,6 +184,8 @@ the part's chart, when the move takes a newer one along:
     bases/local/base trial part-guard temporal 1.32.4 1.33.0 1.10.0
 
 The command prints the version of the part's schema before and after the move.
+Then it runs the part's own CronJobs once, which must complete: OpenBao 2.7.4
+came up healthy and refused what `openbao-config` writes.
 After the restore it wants the older version and the older schema, puts main
 back (Forgejo's restore does that by itself) and wants the older version again
 once Flux goes on.
