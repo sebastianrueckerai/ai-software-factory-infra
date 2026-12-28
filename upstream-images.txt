@@ -57,9 +57,9 @@ docker.io/library/docker:29.5.2-dind@sha256:392437eb2d6e54f9ae2be9c0aac2cbca95e3
 docker.io/library/registry:3@sha256:95c869e56b878d8b286aaac5ae39772c9ce0bb4fbfff740ab105ed4e3495f78e
 # kubectl and the k8s tools stay in the cluster's minor
 docker.io/alpine/kubectl:1.36.4@sha256:8c43e5a81f279abdcb795516afd0c4f6012fdf41e92568b04fa2b08b14be00e5 patch
-docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc patch
-docker.io/amazon/aws-cli:2.43.5@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45 major
-quay.io/openbao/openbao:2.7.3@sha256:b9418c63e2185157d8ee8689a8a93265d5aadad677d6320156172bd42ad3b10b
+docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 patch
+docker.io/amazon/aws-cli:2.44.8@sha256:ea66c04a3b2a582a8d78774e32b3f8a6771ca9dee68ada94d2ce17ba29c7295d major
+quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
 # the factory's Go module proxy (k8s/platform/athens): sandboxes and the
 # CI runner fetch every Go module from its store copy
 docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d061ec8f84e93cb2f963f6ba
@@ -67,10 +67,10 @@ docker.io/gomods/athens:v0.20.0@sha256:c5f8bf703716a603d65c71ec03c426a1466c91c4d
 # which rolling the image back does not undo: the bump moves them within
 # their minor, the update round to a newer one. The follow routine moves
 # the cluster to the line, LiteLLM's chart with it
-ghcr.io/berriai/litellm:1.108.27@sha256:e8cb6177d494bb0d48c49894a0e024d1fa3c3cab36a5111d871f04fcbb57cb79 round group litellm
-docker.io/temporalio/server:1.32.3@sha256:820fe10e7ccac2e4dd556b85bb715f5a4892bfd2876e252357f4f83de50b67d3 round group temporal
-docker.io/temporalio/admin-tools:1.32.3@sha256:9f0d4a578e440332e57c4425dc69d29c99462436a7188c20641be62d896dbd42 round group temporal
-docker.io/temporalio/ui:2.59.0@sha256:6b9778435173f6ccfb231478bef81fdeb8c1f0f64b312c74fbac59dbc2821133
+ghcr.io/berriai/litellm:1.108.35@sha256:25b9ed51db0293486ee789939505cd96ff77eb1159b922914931917645a92813 round group litellm
+docker.io/temporalio/server:1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f round group temporal
+docker.io/temporalio/admin-tools:1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c round group temporal
+docker.io/temporalio/ui:2.61.0@sha256:0ad2586f10ae26e993d6d05d43ccc8bdfb3b247303c1a704e9774d77149a70a1
 docker.io/signoz/signoz:v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4
 docker.io/signoz/signoz-otel-collector:v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9
 # the SigNoz and k8s-infra charts pin these: they hold, and move with
@@ -86,16 +86,16 @@ docker.io/otel/opentelemetry-collector-contrib:0.139.0@sha256:87b591b18a0a330b62
 # the platform's charts: an OCI chart is copied as the images are, an HTTP
 # chart repository's archive uploaded to the store's Helm repository
 quay.io/jetstack/charts/cert-manager:v1.21.3@sha256:e482675aec32862d323a9218293ff7de81192337998615e4378c56498473f240 group cert-manager
-ghcr.io/openbao/charts/openbao:0.30.8@sha256:91ec229677b4b6bf14cbb45ddbb6a04dd15afd504459fca33f44646287269c66
-ghcr.io/berriai/litellm-helm:1.108.27@sha256:ae1db9e8ab31258ea2c3f8ae96b4865d775a276d3a6e2e6a16cc7d3e00d8c5c6 round group litellm
-code.forgejo.org/forgejo-helm/forgejo:17.3.3@sha256:420f4ece79befff4c7b58afff86eda5632eede333a583571f274ddad409c6eb8 round
+ghcr.io/openbao/charts/openbao:0.30.9@sha256:f8a78f055decfc97b53b7a1fa791ba7126b32024bc6b6ad252f5cb0ac72ba63e
+ghcr.io/berriai/litellm-helm:1.108.35@sha256:8ae84a8fafb77c738e0a09f55e7f98e1c303e094084f1b514b69455742927de3 round group litellm
+code.forgejo.org/forgejo-helm/forgejo:17.3.5@sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b round
 https://github.com/temporalio/helm-charts/releases/download/temporal-1.9.0/temporal-1.9.0.tgz@sha256:040c3128f023ec1c9c81aa18cceed00a6ca039a74c0b7112a451b041905d0f0d helm round
 https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz@sha256:c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004 helm
 https://github.com/SigNoz/charts/releases/download/k8s-infra-0.18.0/k8s-infra-0.18.0.tgz@sha256:41beb5c191636c6de06514c7019436a31398b932bf28f5dd9457ff8872249b23 helm
 
 # a project's own manifests name these at their upstreams: demo-app's load
 # generator by its digest; the nodes' registry mirror serves them
-docker.io/curlimages/curl:8.23.0@sha256:3b8fde20978e330b401837f24b871ebe2c8d14ff7f07b87990bcd832588a1a75 bootstrap major
+docker.io/curlimages/curl:8.24.0@sha256:dfbd2ed6ce77105eeb4d1311db1b852c8263bc77d14f69bc1324002f1bbfee3a bootstrap major
 
 # the nodes' own: Talos's Kubernetes, the installer of its node image, and
 # Cilium, installed by its CLI; the nodes pull them through their registry
@@ -125,7 +125,7 @@ docker.io/library/debian:trixie-slim@sha256:ab3b3c8c5159eebfca4376430132d53c4d42
 
 # Forgejo's path, referenced at the upstream; Forgejo keeps its minor as
 # LiteLLM does
-code.forgejo.org/forgejo/forgejo:17.0.2-rootless@sha256:020d7e5ed6228f147c9681a9c4a3bff485a07c59108e4731a2e94672f0f2202a bootstrap round
+code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421 bootstrap round
 ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@sha256:7172ea6acc90b0af204e513ee7b5f05fb04a44dcf96a8666655de88511758d7f bootstrap group cnpg
 ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:87410acf3cfd84910d3e878715a366648502adb72789aa404ecc556c26c4e990 bootstrap
 ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000 bootstrap group barman-cloud
