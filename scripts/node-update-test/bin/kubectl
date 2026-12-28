@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# A cluster in $STATE/cluster.json, as kubectl, talosctl and date answer for it
-# (the three names link here). Every write lands in the file; the test turns
+# A cluster in $STATE/cluster.json, as kubectl, talosctl, date and sleep answer
+# for it (the four names link here). Every write lands in the file; the test turns
 # its keys to make a node come back old, sick or not at all.
 import json
 import os
@@ -46,6 +46,8 @@ def restart(node, version):
 def talosctl():
     if args[:2] == ["version", "--client"]:
         return out("Client:\nTalos " + c["talosctl"])
+    if args[:2] == ["image", "k8s-bundle"]:
+        return out("registry.k8s.io/etcd:v3.7.5\nregistry.k8s.io/pause:3.10.2")
     ip, rest = args[1], args[4:]
     node = next(n for n in c["nodes"] if n["ip"] == ip)
     if not node["up"]:
@@ -58,6 +60,10 @@ def talosctl():
             sys.exit("sick")
     elif rest[:2] == ["get", "extensions"]:
         out(f"NODE\n{ip} runtime ExtensionStatus 1 1 schematic {c['schematic']}")
+    elif rest[:2] == ["get", "etcdspec"]:
+        out("registry.k8s.io/etcd:v3.6.1")
+    elif rest[0] == "image":
+        image(node["images"].setdefault(after("--namespace"), {}), rest[1], rest[-1])
     elif rest[0] == "upgrade":
         log(f"upgrade {node['name']}")
         c["image"] = after("--image")
@@ -89,6 +95,22 @@ def talosctl():
             sys.exit("no leader")
     else:
         sys.exit(f"talosctl stub: {args}")
+
+
+# As containerd: a tag that is there is not asked for again
+def image(held, verb, ref):
+    if verb == "list":
+        out("NODE IMAGE DIGEST")
+        for name_, digest in held.items():
+            out(f"10.0.1.1 {name_} {digest}")
+    elif verb == "remove":
+        log(f"remove {ref}")
+        del held[ref]
+    elif c["store"] == "fails":
+        sys.exit("no answer")
+    elif ref not in held:
+        log(f"pull {ref}")
+        held[ref] = c["store"]
 
 
 def get(what, ns):
@@ -157,17 +179,26 @@ def get(what, ns):
         )
     elif what == "pods" and ns is None and "--field-selector" not in args:
         items(
-            {
-                "spec": {
-                    "nodeName": n["name"],
-                    "containers": [
-                        {"resources": {"requests": {"memory": m}}} for m in n["asks"]
-                    ]
-                    + [{}],
-                },
-                "status": {"phase": "Running"},
-            }
-            for n in c["nodes"]
+            [
+                {
+                    "metadata": {
+                        "namespace": "a",
+                        "name": "b",
+                        "creationTimestamp": "",
+                    },
+                    "spec": {
+                        "nodeName": n["name"],
+                        "containers": [
+                            {"resources": {"requests": {"memory": m}}}
+                            for m in n["asks"]
+                        ]
+                        + [{}],
+                    },
+                    "status": {"phase": "Running"},
+                }
+                for n in c["nodes"]
+            ]
+            + [moved(p) for p in c["moved"]]
         )
     elif what == "pods" and ns is None and "phase=Failed" in after("--field-selector"):
         items(
@@ -220,6 +251,24 @@ def get(what, ns):
         out({"data": c["configmaps"][args[2]]})
 
 
+def moved(p):
+    ready = c["now"] >= p["ready_at"]
+    conditions = [
+        {"type": "PodScheduled", "status": str(not p.get("tied", False))},
+        {"type": "Ready", "status": str(ready)},
+    ]
+    return {
+        "metadata": {
+            "namespace": "platform",
+            "name": p["name"],
+            "creationTimestamp": p["created"],
+            "ownerReferences": [{"kind": p.get("owner", "ReplicaSet")}],
+        },
+        "spec": {"containers": [{}]},
+        "status": {"phase": "Pending", "conditions": conditions},
+    }
+
+
 def patch_configmap():
     if args[2] == "coredns":
         written = json.loads(Path(after("--patch-file")).read_text())
@@ -242,9 +291,10 @@ def kill_run():
 
 
 def drain():
-    log(
-        f"drain {args[1]}" + (" deletes" if "--disable-eviction" in args else " evicts")
-    )
+    how = "deletes" if "--disable-eviction" in args else "evicts"
+    spares_store = "forgejo" in after("--pod-selector")
+    last = how == "evicts" and not spares_store
+    log(f"drain {args[1]} {how}" + (" the store" if last else ""))
     # Forgejo is tied to its node by its volume: away until the uncordon
     if c["tied"] == args[1]:
         c["litellm"] = 0
@@ -292,6 +342,11 @@ def kubectl():
         sys.exit(f"kubectl stub: {args}")
 
 
+if name == "sleep":
+    c["now"] += int(args[0])
+    log("wait")
+    FILE.write_text(json.dumps(c))
+    sys.exit()
 if name == "date":
     stamp = ["-d", f"@{c['now']}"]
     given = args if "-d" in args else [*args, *stamp]

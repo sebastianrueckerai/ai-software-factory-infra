@@ -8,11 +8,12 @@ mkdir "$STATE/tmp" "$STATE/snapshots"
 cp "$here/bin/talosctl" "$STATE/image"
 sed "s|/tmp/|$STATE/tmp/|g; s|/snapshots/|$STATE/snapshots/|g; s|/talosctl/talosctl|$STATE/image|g" \
   "$here/../../k8s/platform/node-update/update.sh" >"$STATE/update.sh"
-export STATE PATH="$here/bin:$PATH" KUBERNETES_SERVICE_HOST=10.96.0.1 NODE_NAME=elsewhere POD_UID=me
+export STATE PATH="$here/bin:$PATH" KUBERNETES_SERVICE_HOST=10.96.0.1 NODE_NAME=elsewhere POD_UID=me STORE=forgejo
 hex=d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5
 pins() {
   export TALOS=factory.talos.dev/installer/$hex:v1.15.0@sha256:$hex KUBERNETES=v1.38.0
   export TALOSCTL=ghcr.io/siderolabs/talosctl:v1.15.0@sha256:$hex
+  export ETCD=registry.k8s.io/etcd:v3.7.5@sha256:$hex PAUSE=registry.k8s.io/pause:3.10.2@sha256:$hex
 }
 pins
 pass=0 fail=0
@@ -22,10 +23,10 @@ cluster() { # <nodes> [<jq change>]
   jq -n --argjson count "$1" --arg hex "$hex" '{
     now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
     upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
-    rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [],
+    rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [], moved: [], store: "sha256:\($hex)",
     pods: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
-    nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.], memory: "9000000Ki", asks: []}]}' >"$STATE/cluster.json"
+    nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.], memory: "9000000Ki", asks: [], images: {}}]}' >"$STATE/cluster.json"
   [ -z "${2:-}" ] || turn "$2"
 }
 turn() { jq "$1" "$STATE/cluster.json" >"$STATE/new" && mv "$STATE/new" "$STATE/cluster.json"; }
@@ -55,7 +56,7 @@ run "kubernetes waits for the nodes" kubernetes 0 "Kubernetes waits"
 run "waits for the session" nodes 0 "waits for its agent pods" '.log == []'
 turn '.pods["sf-2"] = ["factory-agents-gate-factory"]'
 NODE_NAME=sf-2 run "not from the node itself" nodes 0 "this run is on sf-2" '.log == []'
-run "upgrades past the gate" nodes 0 "sf-2 restarts" '.log == ["drain sf-2 evicts", "upgrade sf-2"]'
+run "upgrades past the gate" nodes 0 "sf-2 restarts" '[.log[] | select(startswith("pull") | not)] == ["drain sf-2 evicts", "wait", "drain sf-2 evicts the store", "upgrade sf-2"]'
 run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2] | (.cordoned or .labelled) | not'
 turn '.litellm = 0'
 run "waits for the workloads" nodes 0 "Deployment platform/litellm"
@@ -142,6 +143,9 @@ for bad in \
   "TALOS=" \
   "TALOSCTL=ghcr.io/evil/talosctl:v1.15.0@sha256:$hex" \
   "TALOSCTL=ghcr.io/siderolabs/talosctl:v1.15.0" \
+  "ETCD=registry.k8s.io/etcd:v3.7.5" \
+  "ETCD=evil.example/etcd:v3.7.5@sha256:$hex" \
+  "PAUSE=registry.k8s.io/etcd:3.10.2@sha256:$hex" \
   "KUBERNETES=v1.38.0 --kubelet-image=evil.example/kubelet" \
   "KUBERNETES=v1.38.0
 evil" \
@@ -175,10 +179,39 @@ run "drain 2" nodes 0 "did not end in 15 minutes"
 run "drain 3" nodes 0 "did not end in 15 minutes"
 run "an hour is the most" nodes 1 "for an hour: sf-2 is uncordoned" '.nodes[2].cordoned == false and .litellm == 1'
 
+# the node gets what its new Talos starts with before anything leaves it
+etcd=registry.k8s.io/etcd:v3.7.5
+cluster 3 '.nodes[2].images = {system: {"'$etcd'": "sha256:maker"}, cri: {"registry.k8s.io/pause:3.10.2": "sha256:'$hex'"}} | .store = "fails"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "no store, no drain" nodes 0 "did not get the images" '.log == []'
+turn '.store = "sha256:maker"'
+run "the maker's answer is not the store's" nodes 0 "not the store's" 'any(.log[]; startswith("drain")) | not'
+turn '.store = "sha256:'$hex'" | .log = []'
+run "the store's takes its place" nodes 0 "sf-2 restarts" '.log[:3] == ["remove '$etcd'", "pull '$etcd'", "drain sf-2 evicts"] and .nodes[2].images.system["'$etcd'"] == "sha256:'$hex'"'
+cluster 3 '.store = "fails"'
+run "cordon" nodes 0 "sf-2 is cordoned"
+turn '.now += 86400'
+run "a day without the store" nodes 1 "did not come from the store: sf-2 is uncordoned" '.nodes[2].cordoned == false'
+cluster 3
+ETCD=registry.k8s.io/etcd:v3.7.4@sha256:$hex
+run "another etcd than Talos starts" nodes 1 "does not start with registry.k8s.io/etcd:v3.7.4" '.log == [] and (any(.nodes[]; .cordoned) | not)'
+run "said once" nodes 0 "does not start with"
+pins
+run "goes on" nodes 0 "sf-2 is cordoned" '.configmaps.state.stopped == ""'
+
+# the store goes once the others are ready elsewhere: 12:20 plus 30 seconds
+cluster 3 '.moved = [{name: "history", created: "2026-12-27T12:20:01Z", ready_at: 1798374030}, {name: "old", created: "2026-12-27T12:19:59Z", ready_at: 1800000000},
+  {name: "tied", created: "2026-12-27T12:20:01Z", ready_at: 1800000000, tied: true}, {name: "backup", created: "2026-12-27T12:20:01Z", ready_at: 1800000000, owner: "Job"}]'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "waits for those that have a place" nodes 0 "sf-2 restarts" '[.log[] | select(startswith("pull") | not)] == ["drain sf-2 evicts", "wait", "wait", "wait", "wait", "wait", "wait", "drain sf-2 evicts the store", "upgrade sf-2"]'
+cluster 3 '.moved = [{name: "history", created: "2026-12-27T12:20:01Z", ready_at: 1800000000}]'
+run "cordon" nodes 0 "sf-2 is cordoned"
+run "10 minutes at most" nodes 0 "not ready elsewhere after 10 minutes, sf-2 restarts all the same: platform/history" '([.log[] | select(. == "wait")] | length) == 120 and .log[-1] == "upgrade sf-2"'
+
 # killed between two writes: after the mark, before the command
 cluster 3 '.tied = "sf-2" | .dies_at = {phase: "booting"}'
 run "cordon" nodes 0 "sf-2 is cordoned"
-run "killed before the upgrade" nodes 137 "" '.log == ["drain sf-2 evicts"]'
+run "killed before the upgrade" nodes 137 "" '.log[-1] == "drain sf-2 evicts the store"'
 run "not yet" nodes 0 "not healthy yet"
 run "once more" nodes 0 "tries it once more"
 run "past what the drain took down" nodes 0 "sf-2 restarts"
@@ -249,12 +282,12 @@ for count in 3 1; do
   cluster $count
   NODE_NAME=sf-0
   run "cordon" nodes 0 "is cordoned" "any(.nodes[]; .labelled) == ($count == 3)"
-  run "upgrade" nodes 0 "restarts" ".log[0] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
+  run "upgrade" nodes 0 "restarts" ".log[3] | endswith(if $count == 1 then \"deletes\" else \"evicts\" end)"
   run "check" nodes 0 "uncordoned"
   run "ask" nodes 0 "canary v1.15.0-"
   if [ $count = 3 ]; then answer failed; else turn '.now += 14400'; fi
   run "canary fails" nodes 1 "the canary failed"
-  run "rolls back" nodes 0 "goes back to Talos v1.14.8" '.log[-1] | startswith("rollback")'
+  run "rolls back with the etcd from before" nodes 0 "goes back to Talos v1.14.8" '(.log[-1] | startswith("rollback")) and any(.log[]; . == "pull registry.k8s.io/etcd:v3.6.1")'
   run "is back" nodes 0 "back on Talos v1.14.8" '[.nodes[].cordoned] | any | not'
   run "stays there" nodes 0 "marked as failed"
 done

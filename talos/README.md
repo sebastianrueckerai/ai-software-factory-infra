@@ -138,6 +138,25 @@ local base the node addresses are 10.0.1.10 to 10.0.1.12 and each Talos API is
 a port of this machine: `-e 127.0.0.1:50000 -n 10.0.1.10` for sf-0, 50001 and
 50002 for the others, with `~/factory-local/talos/talosconfig`.
 
+## What a node pulls, and from where
+
+Talos pulls etcd, the kubelet and the installer by the same mirrors as the
+pods' images: the store first, the maker where the store does not answer. It asks
+nobody for a tag that is on the node already. `talosctl image pull` does the same
+and then prints the digest that the node has, so its answer proves nothing about
+the mirrors. Neither does a tag that came from the maker once: it stays.
+
+    talosctl -n NODE image list --namespace system | grep -E 'etcd|kubelet'
+    talosctl -n NODE image list --namespace cri | grep pause
+
+The digests must be those of `upstream-images.txt`. Where one is not, remove the
+tag and pull it again, `system` for etcd and the kubelet, `cri` for pause. What
+runs goes on running. The pull must show in Forgejo's log with
+`ns=registry.k8s.io`:
+
+    talosctl -n NODE image remove --namespace cri registry.k8s.io/pause:3.10.2
+    talosctl -n NODE image pull --namespace cri registry.k8s.io/pause:3.10.2
+
 ## The job that updates the nodes
 
 `k8s/platform/node-update` moves the nodes to the Talos of its
@@ -159,21 +178,28 @@ the one with the database's primary:
 2. It cordons the node and waits until its agent pods (`factory-agents-*`
    without `factory-agents-gate-*`) have ended, 24 hours at most. Then it
    uncordons the node, reports, and tries again a day later.
-3. It drains the node without OpenBao, and runs `talosctl upgrade` with the
-   installer of the schematic the node runs, by its digest. From the drain on,
-   what is tied to the node is down (Forgejo is), so a drain that does not end
-   is tried for one hour at most.
-4. It checks the version, the extensions, Ready, the pods of kube-system on
+3. It brings the images that the new Talos starts with onto the node: the
+   installer by its digest, and etcd and pause by their tags, since a node looks
+   for them by tag after the restart and pulls what it does not find. Their
+   digests must be those of `versions-job.env`, or nothing is drained.
+4. It drains the node without OpenBao. The pods of the store (`STORE` in
+   `cronjob.yaml`) stay until every other pod that has a place elsewhere is
+   ready there, 10 minutes at most, since those pods pull from the store. Then
+   the store's pods go, and `talosctl upgrade` runs. A pod that is tied to the
+   node by its volume or finds no room elsewhere is down until the node is back
+   (Forgejo is), so a drain that does not end is tried for one hour at most.
+5. It checks the version, the extensions, Ready, the pods of kube-system on
    the node and etcd. Only then it uncordons the node, and waits until
    `talosctl health` is right and the workloads are ready.
-5. After the first node it asks for the canary: factoryd runs one card on that
+6. After the first node it asks for the canary: factoryd runs one card on that
    node and answers.
 
 The way back: a node whose new Talos does not boot returns to the old one by
 itself, and the job sees it by the version after the restart. A node that is
 not healthy after 15 minutes, or whose canary failed, gets `talosctl
-rollback`, once its agent pods have ended. Either way the version is marked as failed and no other node gets
-it. The nodes done before stay on the new version.
+rollback`, once its agent pods have ended. The etcd of the old Talos comes onto
+the node first, since Talos deletes an image that it did not use for an hour.
+Either way the version is marked as failed and no other node gets it. The nodes done before stay on the new version.
 
 Kubernetes moves one minor at a time, once every node runs the wanted Talos and
 that version is not marked as failed:
@@ -239,7 +265,8 @@ Whoever holds it holds every node, so:
   (`factory/policy.yaml`, class `policy`). The versions files are the
   exception: the script and the admission policy refuse every value in them
   that is not a release under the maker's name, an image also with its digest.
-  `versions-job.env` holds the image that the job itself runs in.
+  `versions-job.env` holds the image that the job itself runs in, and the etcd
+  and the pause that the wanted Talos starts with.
 - Every pod outside the namespace is cut off from port 50000 (`policy.yaml`).
 
 What stays open: the credential is a Secret, and CNPG's operator, its barman

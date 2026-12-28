@@ -42,6 +42,9 @@ spec:
               envFrom: [{configMapRef: {name: node-update-versions}}]
               env:
                 - {name: HOME, value: /tmp}
+                # the app.kubernetes.io/name of the pods of the store that the
+                # nodes pull from, which leave a node last
+                - {name: STORE, value: forgejo}
                 - name: NODE_NAME
                   valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
                 - name: POD_UID

@@ -316,7 +316,7 @@ project agent, which the fake provider cannot play, so `good` merges it by the
 account `sebastian`.
 
 Measured on 28 December 2026: `up factory` 21.5 minutes, `stop` 21, `bad` 30,
-`good` 99, of which Talos 48 and Kubernetes 10 on the nodes. The job starts
+`good` 88, of which Talos 32 and Kubernetes 7 on the nodes. The job starts
 nothing between 01:30 and 03:30 UTC, so begin four hours before.
 
 The three nodes have 5.5 GB each. For that a session requests 1 GiB instead of 4

@@ -9,7 +9,7 @@
 # k8s-upgrading, k8s-settling, k8s-canary), goal (upgrade or rollback), node,
 # target, from, boot (the node's boot id before its restart), since (when the
 # phase began), drained (when its first drain began), coredns (its hash before
-# Kubernetes moved), canary (the id asked), tries (0 until an upgrade ended
+# Kubernetes moved), etcd (the image that the node ran before), canary (the id asked), tries (0 until an upgrade ended
 # without a restart), proven_talos (the target whose canary passed on the first
 # node), retry_after, stopped_by (the mode that wrote stopped). factoryd reads
 # phase and seven more: seen_talos and seen_kubernetes, the wanted version that
@@ -24,7 +24,7 @@ now=$(date +%s)
 image=${TALOS%@*} # the name and tag; Talos gets the whole reference
 wanted=${image##*:}
 schematic=${image%:*} schematic=${schematic##*/}
-DAY=86400 HEALTHY=900 SETTLED=1800 CANARY=14400 DRAIN=3600
+DAY=86400 HEALTHY=900 SETTLED=1800 CANARY=14400 DRAIN=3600 LANDED=600
 
 say() { echo "$*"; }
 get() { printf '%s' "$state" | jq -r --arg k "$1" '.data[$k] // ""'; }
@@ -69,6 +69,8 @@ names_makers() {
   }
   matches TALOS "$TALOS" "factory[.]talos[.]dev/installer/[0-9a-f]{64}:$release$digest" "an installer of factory.talos.dev with its version and digest" versions-talos.env
   matches TALOSCTL "$TALOSCTL" "ghcr[.]io/siderolabs/talosctl:$release$digest" "ghcr.io/siderolabs/talosctl with its version and digest" versions-talos.env
+  matches ETCD "$ETCD" "registry[.]k8s[.]io/etcd:$release$digest" "registry.k8s.io/etcd with its version and digest" versions-job.env
+  matches PAUSE "$PAUSE" "registry[.]k8s[.]io/pause:[0-9]+[.][0-9]+([.][0-9]+)?$digest" "registry.k8s.io/pause with its version and digest" versions-job.env
   matches KUBERNETES "$KUBERNETES" "$release" "a release like v1.2.3" versions-kubernetes.env
 }
 
@@ -120,7 +122,7 @@ settled() { # <talos or kubernetes> <wanted> <the versions that differ from it, 
 # here too, or factoryd would take it for this move's; its failed mark stays.
 fresh() { # <wanted>
   case $(get stopped) in
-    cordoned:* | schematic:* | "gaveup:"*":$1:"* | "snapshot:$1") mine || put stopped= ;;
+    cordoned:* | schematic:* | "images:$1:"* | "gaveup:"*":$1:"* | "snapshot:$1") mine || put stopped= ;;
     *) past '?*' ;;
   esac
 }
@@ -207,6 +209,14 @@ look() {
     | join(", ")')
 }
 
+# other: the first image that the wanted Talos does not start with
+fits() {
+  starts=$(/tmp/talosctl image k8s-bundle)
+  for other in "$ETCD" "$PAUSE"; do
+    printf '%s\n' "$starts" | grep -qxF "${other%@*}" || return 1
+  done
+}
+
 # No start while the database's backup and Forgejo's dump run (02:00 to 03:00 UTC).
 in_window() {
   clock=$(date -u +%H%M)
@@ -222,6 +232,10 @@ ready_to_start() {
     schematic:*)
       tools
       [ "$stop" = "schematic:$n:$schematic" ] && [ "$(schematic_of "$n")" != "$schematic" ] || past 'schematic:*'
+      ;;
+    images:*)
+      tools
+      ! fits || past 'images:*'
       ;;
   esac
   if [ "$now" -lt "$(get retry_after | grep . || echo 0)" ]; then
@@ -299,13 +313,15 @@ start_node() {
   for v in $(echo "$behind" | awk '{print $2}' | sort -u); do refuse talos "$v" "$wanted"; done
   fresh "$wanted"
   ready_to_start
+  fits ||
+    halt "images:$wanted:$other" "Talos $wanted does not start with ${other%@*}, which versions-job.env names: it must name the etcd and the pause of 'talosctl image k8s-bundle', nothing was started"
   for n in $(names); do
     runs=$(schematic_of "$n")
     [ "$runs" = "$schematic" ] ||
       halt "schematic:$n:$schematic" "$n runs schematic '$runs' and versions-talos.env names $schematic: an update in place must keep the extensions, nothing was started"
   done
   choose
-  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" tries=0 drained= retry_after=0 stopped= failed_talos= done_talos=
+  put phase=waiting goal=upgrade "node=$next" "target=$wanted" "from=$(versions | awk -v n="$next" '$1 == n {print $2}')" "since=$now" "etcd=$(t "$next" get etcdspec etcd -o jsonpath='{.spec.image}')" tries=0 drained= retry_after=0 stopped= failed_talos= done_talos=
   hold "$next"
   say "$next is cordoned for Talos $wanted (now $(get from)): the next run waits for its agent pods"
 }
@@ -320,6 +336,47 @@ give_up() { # <why>
   fi
   put phase=idle "retry_after=$((now + DAY))"
   halt "gaveup:$node:$target:$now" "$1: $node is uncordoned and still on Talos $from. The job tries again in 24 hours"
+}
+
+# What the new Talos starts with comes onto the node while the store serves.
+# After the restart Talos asks for no image whose tag is there, and pulls one
+# that is missing by its tag, from the maker where the store does not answer.
+# The digest is looked at here, since that pull has none.
+bring() { # <containerd's namespace> <name:tag@digest>
+  has=$(digest_on_node "$1" "${2%@*}")
+  [ "$has" != "${2#*@}" ] || return 0
+  [ -z "$has" ] || t "$node" image remove --namespace "$1" "${2%@*}" || return 1
+  t "$node" image pull --namespace "$1" "${2%@*}" || return 1
+  has=$(digest_on_node "$1" "${2%@*}")
+  [ "$has" = "${2#*@}" ] || {
+    say "${2%@*} came with the digest '$has': it is not the store's"; return 1
+  }
+}
+digest_on_node() { t "$node" image list --namespace "$1" | awk -v i="$2" '$2 == i {print $3}'; }
+
+drain() { # <names of the pods that stay>
+  # shellcheck disable=SC2086 # empty or one flag
+  kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
+    --pod-selector "app.kubernetes.io/name notin ($1)"
+}
+# The pods that the drain sent away pull their images from the store, and it or
+# its gateway may go with this node: those with a place elsewhere get ready
+# there first, for 10 minutes at most. One that is tied to the node has none.
+landed() {
+  end=$(($(date +%s) + LANDED)) begun=$(date -u -d "@$drained" +%FT%TZ) coming="the API server did not answer"
+  while sleep 5; do
+    all=$(kubectl get pods -A -o json) || all=""
+    [ -z "$all" ] || coming=$(printf '%s' "$all" | jq -r --arg begun "$begun" --arg node "$node" '[.items[]
+      | select(.metadata.creationTimestamp >= $begun and .metadata.deletionTimestamp == null and .spec.nodeName != $node)
+      | select(any(.metadata.ownerReferences[]?; .kind | IN("ReplicaSet", "StatefulSet", "Cluster")))
+      | select(.status.phase == "Pending" or .status.phase == "Running")
+      | select(any(.status.conditions[]?; .type == "PodScheduled" and .status == "False" or .type == "Ready" and .status == "True") | not)
+      | "\(.metadata.namespace)/\(.metadata.name)"] | join(", ")')
+    [ -n "$coming" ] || return 0
+    [ "$(date +%s)" -lt "$end" ] || {
+      say "not ready elsewhere after 10 minutes, $node restarts all the same: $coming"; return 0
+    }
+  done
 }
 
 restart_node() {
@@ -376,15 +433,25 @@ restart_node() {
     say "etcd on $away does not answer: $(tail -1 /tmp/etcd): $node is not restarted, the next run looks again"; exit 0
   }
   past 'etcd:*'
-  [ -n "$drained" ] || put "drained=$now"
+  if [ "$goal" = rollback ]; then
+    t "$node" image pull --namespace system "$(get etcd)" || say "the etcd of Talos $from did not come: the node pulls it itself"
+  elif [ -z "$drained" ]; then
+    { t "$node" image pull --namespace system "$TALOS" && bring system "$ETCD" && bring cri "$PAUSE"; } || {
+      ! $over || give_up "the images for Talos $target did not come from the store"
+      say "$node did not get the images for Talos $target (the lines above say why): the next run tries again"; exit 0
+    }
+  fi
+  [ -n "$drained" ] || { drained=$now; put "drained=$now"; }
   # OpenBao's budget never lets its one server go and its volume ties it to
   # its node: it stops with the restart. A lone node has nowhere to move a
-  # pod to, so there the drain deletes.
-  evict=""
-  [ "$count" != 1 ] || evict=--disable-eviction
-  # shellcheck disable=SC2086 # empty or one flag
-  kubectl drain "$node" --ignore-daemonsets --delete-emptydir-data --force $evict --timeout 15m \
-    --pod-selector 'app.kubernetes.io/name notin (openbao, node-update)' || {
+  # pod to, so there the drain deletes. With several, the store goes last.
+  stay="openbao, node-update" evict=""
+  if [ "$count" = 1 ]; then
+    evict=--disable-eviction
+    drain "$stay"
+  else
+    drain "$stay, $STORE" && landed && drain "$stay"
+  fi || {
     if [ "$goal" = upgrade ]; then
       ! $over || give_up "the drain of $node did not end for an hour"
       say "the drain of $node did not end in 15 minutes (the lines above name the pods): the next run tries again"; exit 0
@@ -661,7 +728,7 @@ case $mode in nodes) part=talos pin=$wanted ;; *) part=kubernetes pin=$KUBERNETE
 [ "$(get "seen_$part")" = "$pin" ] || put "seen_$part=$pin"
 facts
 names_makers
-for n in TALOS TALOSCTL KUBERNETES; do past "refused:$n:*"; done
+for n in TALOS TALOSCTL ETCD PAUSE KUBERNETES; do past "refused:$n:*"; done
 # what tools stopped at, looked at in every phase
 case $(get stopped) in no-talosctl | talosctl:*) tools ;; esac
 phase=$(get phase) goal=$(get goal) node=$(get node) target=$(get target) from=$(get from)
