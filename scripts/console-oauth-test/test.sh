@@ -1,7 +1,7 @@
 #!/bin/sh
 # Offline test of k8s/platform/forgejo/console-oauth.sh against stub curl and kubectl, in the CronJob image:
 # pin docker.io/alpine/k8s
-#   docker run --rm --user 1000:1000 -v "$PWD/scripts/console-oauth-test:/t:ro" -v "$PWD/k8s/platform/forgejo:/s:ro" --entrypoint sh alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc /t/test.sh
+#   docker run --rm --user 1000:1000 -v "$PWD/scripts/console-oauth-test:/t:ro" -v "$PWD/k8s/platform/forgejo:/s:ro" --entrypoint sh alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 /t/test.sh
 export PATH="/t/bin:$PATH" FORGEJO_USER=u FORGEJO_PASSWORD=p
 pass=0
 fail=0
