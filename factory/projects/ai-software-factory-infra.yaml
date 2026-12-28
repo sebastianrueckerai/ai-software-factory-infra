@@ -79,6 +79,7 @@ parts:
     notes: https://github.com/temporalio/temporal/releases
   - name: openbao
     data: minor
+    restore: proven
     paths: [k8s/platform/openbao, scripts/cosign-keygen-test]
     notes: https://github.com/openbao/openbao/releases
   - name: forgejo
