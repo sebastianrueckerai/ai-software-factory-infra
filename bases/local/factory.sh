@@ -878,6 +878,7 @@ case $1 in
     seed
     dummies
     say "Postgres"
+    pick "$R/platform.yaml" ServiceAccount sf-cluster | kubectl apply -f - >/dev/null
     pick "$R/platform.yaml" 'Cluster|Database' '.*' | kubectl apply -f - >/dev/null
     until kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null 2>&1; do sleep 10; done
     # the read-only role factory_reader before factoryd boots: its grant migration
