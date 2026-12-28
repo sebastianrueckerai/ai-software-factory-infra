@@ -554,12 +554,16 @@ commit_version() {
   push "$repo" sf/ai-software-factory-infra "$(git -C "$repo" commit-tree "$tree" -p "$parent" -m "trial: $part $tag")"
   kubectl -n flux-system annotate gitrepository flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
 }
+# Flux has brought the part's release to what the HelmRelease wants
+released() {
+  kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
+    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null
+}
 # <tag>: until the part runs it on its own migrated data
 move() {
   commit_version "$1"
   t0=$(date +%s)
-  until runs "$1" && kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
-    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null; do
+  until runs "$1" && released; do
     # OpenBao's pod keeps its old image until it is deleted
     [ "$part" != openbao ] || [ "$(kubectl -n platform get statefulset openbao -o json | jq -r '.status.currentRevision == .status.updateRevision')" = true ] ||
       kubectl -n platform delete pod openbao-0 >/dev/null
@@ -635,8 +639,8 @@ case $1 in
     fi
     ask reverted 0
     t0=$(date +%s)
-    until flux_held false; do
-      [ $(($(date +%s) - t0)) -lt 2400 ] || die "Flux is still held after 40 minutes (platform/$part: $held)"
+    until flux_held false && released; do
+      [ $(($(date +%s) - t0)) -lt 2400 ] || die "Flux did not go on in 40 minutes (held, platform/$part: $held)"
       sleep 5
     done
     kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
