@@ -34,7 +34,7 @@ spec:
           containers:
             - name: config
               # pin quay.io/openbao/openbao
-              image: git.aisoftwarefactory.world/upstream/quay.io/openbao/openbao:2.6.3@sha256:99c8dd178200d9a5f1a0420d6b1923514280e31e9271bdd92c69f765738c42aa
+              image: git.aisoftwarefactory.world/upstream/quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
               command: [sh, /scripts/config.sh]
               env:
                 - {name: BAO_ADDR, value: 'http://openbao.platform.svc.cluster.local:8200'}
