@@ -16,7 +16,7 @@ spec:
     spec:
       chart: temporal
       # pin chart temporal
-      version: 1.7.0
+      version: 1.9.0
       sourceRef: {kind: HelmRepository, name: upstream, namespace: flux-system}
   values:
     # Every image from the factory's store by its digest (the code
@@ -27,7 +27,7 @@ spec:
       image:
         repository: git.aisoftwarefactory.world/upstream/docker.io/temporalio/server
         # pin docker.io/temporalio/server
-        tag: "1.32.0@sha256:ca47d4de249b9cc28137628dba77ae5e75e8b313ebb5c801c64615c1c99cbb09"
+        tag: "1.32.4@sha256:80ee512d7fb2980c57dfdc010bf7fdb5eec26785150a654fc654171c93c82f9f"
       config:
         persistence:
           defaultStore: default
@@ -94,4 +94,4 @@ spec:
       image:
         repository: git.aisoftwarefactory.world/upstream/docker.io/temporalio/admin-tools
         # pin docker.io/temporalio/admin-tools
-        tag: "1.32.0@sha256:8bb84e24db4336de48031a66dbda25a7477d300736fe825893e467042135da1f"
+        tag: "1.32.4@sha256:1a72917c6f0f53c56d3911c0f278bba3e48f44bd28a8d68feb0bd5218579b84c"
