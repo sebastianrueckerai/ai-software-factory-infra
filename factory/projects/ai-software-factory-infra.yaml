@@ -93,6 +93,7 @@ parts:
     notes: https://codeberg.org/forgejo/forgejo/releases
   - name: cnpg-operator
     data: minor
+    restore: proven
     paths: [k8s/platform/cnpg/operator]
     notes: https://github.com/cloudnative-pg/cloudnative-pg/releases
   - name: postgres
@@ -102,6 +103,7 @@ parts:
     notes: https://www.postgresql.org/docs/release/
   - name: barman-plugin
     data: minor
+    restore: proven
     needs: cnpg-operator
     paths: [k8s/platform/cnpg/barman]
     notes: https://github.com/cloudnative-pg/plugin-barman-cloud/releases
