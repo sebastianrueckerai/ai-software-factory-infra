@@ -586,6 +586,19 @@ move_kubernetes() {
   say "Kubernetes $target is in place: the next run checks the workloads"
 }
 
+# The node with the most memory that no pod requests: the canary's session is
+# pinned, and on a full node it would wait until the canary fails. The nodes'
+# own canary needs no such look, since its node was just drained.
+roomy() {
+  { printf '%s\n' "$nodes"; kubectl get pods -A -o json; } | jq -rs '
+    def bytes: capture("^(?<n>[0-9.]+)(?<unit>[A-Za-z]*)$")
+      | (.n | tonumber) * ({"Ki": 1024, "Mi": 1048576, "Gi": 1073741824, "k": 1000, "M": 1000000, "G": 1000000000}[.unit] // 1);
+    [.[1].items[] | select(.status.phase == "Pending" or .status.phase == "Running")
+      | {node: .spec.nodeName, asks: ([.spec.containers[]?.resources.requests.memory // "0" | bytes] | add // 0)}] as $pods
+    | .[0].items | max_by(. as $n | (.status.allocatable.memory | bytes) - ([$pods[] | select(.node == $n.metadata.name) | .asks] | add // 0))
+    | .metadata.name'
+}
+
 settle_kubernetes() {
   look
   server=$(server_version) lets=$(kubelets) why=""
@@ -605,6 +618,8 @@ settle_kubernetes() {
     say "Kubernetes $target, not settled yet: $why"; exit 0
   fi
   past 'k8s-unsettled:*'
+  node=$(roomy)
+  put "node=$node"
   ask_canary k8s-canary "$node" "$target"
 }
 

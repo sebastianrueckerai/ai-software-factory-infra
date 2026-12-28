@@ -98,6 +98,7 @@ def get(what, ns):
                 "metadata": {"name": n["name"]},
                 "spec": {"unschedulable": n["cordoned"]},
                 "status": {
+                    "allocatable": {"memory": n["memory"]},
                     "addresses": [{"type": "InternalIP", "address": n["ip"]}],
                     "conditions": [{"type": "Ready", "status": str(n["up"])}],
                     "nodeInfo": {
@@ -144,6 +145,20 @@ def get(what, ns):
                     },
                 }
             ]
+        )
+    elif what == "pods" and ns is None and "--field-selector" not in args:
+        items(
+            {
+                "spec": {
+                    "nodeName": n["name"],
+                    "containers": [
+                        {"resources": {"requests": {"memory": m}}} for m in n["asks"]
+                    ]
+                    + [{}],
+                },
+                "status": {"phase": "Running"},
+            }
+            for n in c["nodes"]
         )
     elif what == "pods" and ns is None and "phase=Failed" in after("--field-selector"):
         items(
