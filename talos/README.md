@@ -164,9 +164,12 @@ runs goes on running. The pull must show in Forgejo's log with
 Kubernetes of `versions-kubernetes.env`.
 No model takes part. It is two CronJobs with one script, `update.sh`: every
 run does one step, writes one line that says what happened and what comes
-next, and ends. A run that dies is taken up by the next one. Both are
-suspended until the proofs on the trials have passed
-(`bases/local/README.md`, "The job on a trial").
+next, and ends. A run that dies is taken up by the next one. The factory changes
+both files by a card, one for the part `talos` and one for `kubernetes`
+(`factory/projects/ai-software-factory-infra.yaml`): the card pauses every
+session and check, waits for the job, and puts the old version back into the
+file when the move fails. The proofs on the trials are in
+`bases/local/README.md`, "The job on a trial".
 
 For each node, first the one with the fewest volumes that have one copy, last
 the one with the database's primary:
@@ -285,12 +288,8 @@ part `node-update` fails while the kind is missing. Put the document alone in a
 file and patch each node as above, first with `--dry-run`, then
 `kubectl get crd serviceaccounts.talos.dev` must answer.
 
-Switching the job on, after the proofs: take the digest of the line
-`ghcr.io/siderolabs/talosctl` of `upstream-images.txt` into `versions-talos.env` in
-place of the zeros, with its marker `# pin ghcr.io/siderolabs/talosctl`, and
-set `suspend: false` in `cronjob.yaml`, both CronJobs. The next runs must say
-"nothing to do". Switching it off is `suspend: true`; a node that is cordoned
-at that moment stays so, `kubectl uncordon` frees it.
+Switching the job off is `suspend: true` in `cronjob.yaml`, both CronJobs. A node
+that is cordoned at that moment stays so, `kubectl uncordon` frees it.
 
 ## Node image
 
