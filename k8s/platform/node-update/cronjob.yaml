@@ -6,7 +6,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: {name: node-update, namespace: node-update}
 spec:
-  suspend: true
+  suspend: false
   # From the drain to the check after the restart, what is tied to a node, such
   # as Forgejo and OpenBao, is down: the next run must come soon
   schedule: "*/2 * * * *"
@@ -42,6 +42,9 @@ spec:
               envFrom: [{configMapRef: {name: node-update-versions}}]
               env:
                 - {name: HOME, value: /tmp}
+                # the app.kubernetes.io/name of the pods of the store that the
+                # nodes pull from, which leave a node last
+                - {name: STORE, value: forgejo}
                 - name: NODE_NAME
                   valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
                 - name: POD_UID
@@ -78,12 +81,12 @@ spec:
 # Kubernetes moves in a job of its own: the etcd snapshot lies on a volume, and
 # a local volume ties its pod to one node, which the job above must be free to
 # leave. The job above makes the claim: one that waits for its first pod
-# would keep Flux's part from Ready while this job is suspended.
+# would keep Flux's part from Ready.
 apiVersion: batch/v1
 kind: CronJob
 metadata: {name: kubernetes-update, namespace: node-update}
 spec:
-  suspend: true
+  suspend: false
   schedule: "1-59/2 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3

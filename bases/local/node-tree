@@ -51,7 +51,9 @@ p = yaml.safe_load(f.read_text())
 # the nodes alone move: every other part waits for them. "factory.sh nodes" adds
 # the routine that files the cards
 nodes = [part for part in p["parts"] if part.get("node_job")]
-others = [part for part in p["parts"] if not part.get("node_job")]
+# holds the etcd and the pause that the new Talos starts with
+images = [part for part in p["parts"] if part["name"] == "job-images"]
+others = [part for part in p["parts"] if part not in nodes + images]
 if [part["name"] for part in nodes] != ["talos", "kubernetes"]:
     sys.exit(
         "node-tree: the project file has no parts talos and kubernetes with node_job"
@@ -59,6 +61,6 @@ if [part["name"] for part in nodes] != ["talos", "kubernetes"]:
 for part in others:
     if not part.get("by_hand"):
         part["needs"] = "kubernetes"
-p["parts"] = nodes + others
+p["parts"] = images + nodes + others
 p["routines"] = [r for r in p["routines"] if r.get("pass") != "update"]
 f.write_text(schema + "\n" + yaml.safe_dump(p, sort_keys=False))

@@ -28,7 +28,8 @@ chain: {requires: [flux/flux-system, flux/platform, flux/node-update, flux/part-
 # proven on a trial. The database's operator and its Barman plugin store nothing
 # themselves: for these two the proof is the way back by the revert of the merge,
 # and nothing is restored. by_hand: a human moves the part by the runbook, and
-# the list holds its lines.
+# the list holds its lines. node_job: the job node-update carries the version to
+# the nodes.
 parts:
   - name: k8s-infra
     paths: [k8s/platform/k8s-infra]
@@ -107,11 +108,20 @@ parts:
     needs: cnpg-operator
     paths: [k8s/platform/cnpg/barman]
     notes: https://github.com/cloudnative-pg/plugin-barman-cloud/releases
-  # once the job node-update is live, this part becomes two with node_job: true, talos (versions-talos.env) and kubernetes (versions-kubernetes.env), and the by_hand part talos below takes another name
-  - name: node-update
-    paths: [k8s/platform/node-update/versions-talos.env, k8s/platform/node-update/versions-kubernetes.env]
-    notes: https://github.com/siderolabs/talos/releases
+  # job-images holds the etcd and the pause that the new Talos starts with
   - name: talos
+    node_job: true
+    needs: job-images
+    paths: [k8s/platform/node-update/versions-talos.env]
+    notes: https://github.com/siderolabs/talos/releases
+  # each Talos release names the newest Kubernetes that it runs
+  - name: kubernetes
+    node_job: true
+    needs: talos
+    paths: [k8s/platform/node-update/versions-kubernetes.env]
+    notes: https://github.com/kubernetes/kubernetes/releases
+  # the servers and the nodes' configuration, which no version line names
+  - name: node-config
     by_hand: true
     paths: [main.tf, talos]
     notes: https://github.com/siderolabs/talos/releases
