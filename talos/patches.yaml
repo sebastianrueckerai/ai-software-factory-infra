@@ -132,7 +132,7 @@ config:
 # store that is not up yet (a rebuild until Forgejo serves), falls back to
 # the upstream. The store's login is RegistryAuthConfig
 # git.aisoftwarefactory.world, applied after the seed by
-# talos/registry-auth.sh, never in this file.
+# talos/registry-mirrors.sh, never in this file.
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
 name: docker.io

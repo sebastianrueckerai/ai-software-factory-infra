@@ -373,15 +373,17 @@ for doc in yaml.safe_load_all(open(f'{sys.argv[1]}/platform.yaml')):
     if c and c['sourceRef'] == {'kind': 'HelmRepository', 'name': 'upstream', 'namespace': 'flux-system'}:
         print('chart', f"{c['chart']}-{c['version']}.tgz", '-')
 PY
-  # what the nodes are to move to: a card opens only for what the store holds
-  ! moves_nodes || sed -nE 's#^((factory.talos.dev/installer|ghcr.io/siderolabs/talosctl|registry.k8s.io/kube-apiserver)[^:]*):[^@]*@(sha256:[0-9a-f]+) .*#image upstream/\1 \3#p' \
+  # what the nodes are to move to: a card opens only for what the store holds, and
+  # the nodes pull by tag
+  ! moves_nodes || sed -nE 's#^((factory.talos.dev/installer|ghcr.io/siderolabs|registry.k8s.io)/?[^:]*):([^@]*)@(sha256:[0-9a-f]+) .*#image upstream/\1 \4 \3#p' \
     "$repo/upstream-images.txt" >>"$R/store.txt"
   store_login
-  while read -r kind path digest; do
+  while read -r kind path digest tag; do
     out=$STATE/store/$(echo "$path" | tr / _)
     case $kind in
       image)
         copy_image "$path" "$digest" || continue
+        [ -z "$tag" ] || "$crane" tag "git.aisoftwarefactory.world/$path@$digest" "$tag" 2>>"$R/crane.log"
         ;;
       chart)
         copy_chart "$path"
@@ -1035,6 +1037,11 @@ case $1 in
     logins
     say "the store, from the live store"
     store
+    if moves_nodes; then
+      say "the nodes pull through the store, with its login"
+      cp "$STATE/talos/talosconfig" "$repo/talos/talosconfig"
+      (cd "$repo" && sh talos/registry-mirrors.sh 10.0.1.10 10.0.1.11 10.0.1.12)
+    fi
     say "cert-manager, whose resources the platform holds"
     release cert-manager
     say "Flux on clusters/trial"
