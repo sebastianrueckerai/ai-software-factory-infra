@@ -2,6 +2,18 @@
 # scripts/cilium-install makes, for Flux to take over once the trial has shown
 # that nothing changes at the takeover (README.md, "Cilium stays outside
 # Flux").
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata: {name: cilium, namespace: flux-system}
+spec:
+  interval: 10m
+  url: oci://git.aisoftwarefactory.world/upstream/quay.io/cilium/charts/cilium
+  ref: {tag: "1.20.6", digest: "sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708"}
+  secretRef: {name: forgejo-registry}
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -21,11 +33,7 @@ spec:
   # leaves what runs in place.
   install: {strategy: {name: RetryOnFailure}}
   upgrade: {remediation: {retries: 3}}
-  chart:
-    spec:
-      chart: cilium
-      version: 1.20.6
-      sourceRef: {kind: HelmRepository, name: upstream, namespace: flux-system}
+  chartRef: {kind: OCIRepository, name: cilium, namespace: flux-system}
   valuesFrom: [{kind: ConfigMap, name: cilium-values}]
   values:
     # What the CLI finds by itself at an install. A wrong cluster name gives
@@ -39,4 +47,4 @@ spec:
     operator:
       replicas: 1
       image: {genericDigest: "sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652"}
-    envoy: {image: {tag: v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8, digest: "sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e"}}
+    envoy: {image: {tag: "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8", digest: "sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e"}}

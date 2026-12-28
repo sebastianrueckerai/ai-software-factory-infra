@@ -9,7 +9,7 @@
 # changes comes as arguments (--set ...). Run after the
 # Gateway API CRDs.
 set -eu
-list=$(dirname "$0")/../upstream-images.txt
+list=${UPSTREAM_IMAGES:-$(dirname "$0")/../upstream-images.txt}
 values=$(dirname "$0")/../k8s/platform/cilium/values.yaml
 ref() {
   r=$(sed -n "s|^quay.io/cilium/$1:\([^ ]*\) .*|\1|p" "$list")
