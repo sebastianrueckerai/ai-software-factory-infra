@@ -11,7 +11,7 @@ mkdir -p "$t/tmp" "$t/code/k8s"
 cp "$code/Dockerfile.runner" "$t/code/"
 export TMPDIR=$t/tmp PATH="$here/bin:$PATH" BAO_CONTAINER=cosign-keygen-test-$$
 # pin quay.io/openbao/openbao
-bao_image=quay.io/openbao/openbao:2.6.3@sha256:a60afafda36337abe833c4a63894bf1095098f29abea4091e7e555a33dd52889
+bao_image=quay.io/openbao/openbao:2.7.4@sha256:e4041d79e8d97bb94101afcaf3aee114717f4173ca2c68576ef6c815aaa5475f
 docker run -d --rm --name "$BAO_CONTAINER" -e BAO_DEV_ROOT_TOKEN_ID=root-test -e BAO_ADDR=http://127.0.0.1:8200 \
   $bao_image server -dev >/dev/null
 trap 'docker stop "$BAO_CONTAINER" >/dev/null; rm -r "$t"' EXIT
