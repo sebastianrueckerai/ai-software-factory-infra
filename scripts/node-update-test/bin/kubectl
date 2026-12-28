@@ -74,6 +74,8 @@ def talosctl():
         if c["rollback"] == "works":
             restart(node, c["old"])
     elif rest[:2] == ["etcd", "snapshot"]:
+        if c["snapshot"] == "fails":
+            sys.exit("no snapshot")
         log("snapshot")
         Path(rest[2]).write_text("etcd")
     elif rest[0] == "upgrade-k8s":

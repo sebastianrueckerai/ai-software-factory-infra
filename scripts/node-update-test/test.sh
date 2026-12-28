@@ -5,7 +5,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 STATE=$(mktemp -d)
 trap 'rm -rf "$STATE"' EXIT
 mkdir "$STATE/tmp" "$STATE/snapshots"
-sed "s|/tmp/|$STATE/tmp/|g; s|/snapshots/|$STATE/snapshots/|g; s|/talosctl/talosctl|$here/bin/talosctl|g" \
+cp "$here/bin/talosctl" "$STATE/image"
+sed "s|/tmp/|$STATE/tmp/|g; s|/snapshots/|$STATE/snapshots/|g; s|/talosctl/talosctl|$STATE/image|g" \
   "$here/../../k8s/platform/node-update/update.sh" >"$STATE/update.sh"
 export STATE PATH="$here/bin:$PATH" KUBERNETES_SERVICE_HOST=10.96.0.1 NODE_NAME=elsewhere POD_UID=me
 hex=d9ff89777e246792e7642abd3220a616afb4e49822382e4213a2e528ab826fe5
@@ -21,7 +22,7 @@ cluster() { # <nodes> [<jq change>]
   jq -n --argjson count "$1" --arg hex "$hex" '{
     now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
     upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
-    rollback: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [],
+    rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [],
     pods: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
     nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.]}]}' >"$STATE/cluster.json"
@@ -283,6 +284,205 @@ TALOS=factory.talos.dev/installer/$hex:v1.15.1@sha256:$hex
 turn '.talosctl = "v1.15.1" | .nodes[2].talos = "v1.15.0"'
 run "a newer version starts" nodes 0 "is cordoned for Talos v1.15.1" '.configmaps.state.failed_talos == ""'
 pins
+
+# Every stop stands in the state while its reason stands, and the first run
+# after that takes it away. A version marked as failed is such a reason.
+stops() { # <key> <mode> <text>: the run that stops, and the one after it
+  run "$1 stops" "$2" 1 "$3" ".configmaps.state.stopped | startswith(\"$1:\") or . == \"$1\""
+  run "$1 stands" "$2" 0 "" ".configmaps.state.stopped | startswith(\"$1:\") or . == \"$1\""
+}
+gone() { run "$1 is gone" "$2" 0 "$3" '.configmaps.state.stopped == ""'; } # <key> <mode> <text>
+failed() { run "$1 is gone, the failure stands" nodes 0 "$2" '.configmaps.state.stopped == "failed:talos:v1.15.0"'; } # <key> <text>
+installer() { TALOS=factory.talos.dev/installer/$hex:$1@sha256:$hex; }
+updating() { # <change of the cluster>: sf-2 is on its way
+  cluster 3 "$1"
+  run "cordon" nodes 0 "sf-2 is cordoned"
+  run "upgrade" nodes 0 "sf-2"
+}
+sick() { # a node that is to go back
+  updating .
+  turn '.sick = true'
+  run "sick" nodes 0 "not healthy yet"
+}
+kube='.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4"'
+
+for m in nodes kubernetes; do
+  for name in TALOS TALOSCTL KUBERNETES; do
+    cluster 3 "$kube"
+    export "$name=evil"
+    stops "refused:$name" $m "sets $name to"
+    pins
+    # the other job's run may be the first one
+    gone "refused:$name" nodes "nothing to do"
+  done
+done
+
+cluster 3 '.nodes[].talos = "v1.15.1"'
+stops refused:talos nodes "older than"
+run "the other job leaves it" kubernetes 0 "everything runs" '.configmaps.state.stopped == "refused:talos:v1.15.0"'
+installer v1.15.1
+gone refused:talos nodes "everything runs"
+pins
+cluster 3 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.36.0"'
+stops refused:kubernetes kubernetes "more than one minor"
+run "the other job leaves it" nodes 0 "everything runs" '.configmaps.state.stopped == "refused:kubernetes:v1.38.0"'
+KUBERNETES=v1.36.0
+gone refused:kubernetes kubernetes "everything runs"
+pins
+
+cluster 3
+: >"$STATE/image"
+stops no-talosctl nodes "holds no /talosctl"
+cp "$here/bin/talosctl" "$STATE/image"
+gone no-talosctl nodes "sf-2 is cordoned"
+cluster 3 '.talosctl = "v1.14.8"'
+stops talosctl nodes "must be the same version"
+turn '.talosctl = "v1.15.0" | .litellm = 0'
+gone talosctl nodes "nothing was started"
+updating .
+turn '.talosctl = "v1.14.8"'
+stops talosctl nodes "must be the same version"
+turn '.talosctl = "v1.15.0" | .etcd = "sf-1" | .now -= 1200'
+gone talosctl nodes "not healthy yet"
+sick
+run "will roll back" nodes 1 "roll sf-2 back"
+turn '.talosctl = "v1.14.8"'
+stops talosctl nodes "must be the same version"
+turn '.talosctl = "v1.15.0" | .etcd = "sf-1"'
+failed talosctl "sf-2 is not restarted"
+
+cluster 3 '.nodes[1].cordoned = true'
+stops cordoned nodes "not by this job"
+run "the other job leaves it" kubernetes 0 "everything runs" '.configmaps.state.stopped == "cordoned:sf-1"'
+turn '.nodes[1].cordoned = false | .now = 1798421400' # 01:30 UTC
+gone cordoned nodes "between 01:30 and 03:30"
+cluster 3 '.nodes[1].cordoned = true'
+stops cordoned nodes "not by this job"
+installer v1.14.8
+gone cordoned nodes "everything runs"
+pins
+cluster 3 "$kube | .nodes[1].cordoned = true"
+stops cordoned kubernetes "not by this job"
+turn '.nodes[0].talos = "v1.14.8"'
+gone cordoned kubernetes "Kubernetes waits"
+cluster 3 '.schematic = "other"'
+stops schematic nodes "schematic 'other'"
+turn ".schematic = \"$hex\" | .litellm = 0"
+gone schematic nodes "nothing was started"
+
+# no try of the same version for a day, and another version is not the one that gave up
+cluster 3 '.pods["sf-2"] = ["factory-agents-t-1"]'
+run "cordon" nodes 0 "sf-2 is cordoned"
+turn '.now += 86400'
+stops gaveup nodes ""
+turn '.now += 86400'
+gone gaveup nodes "sf-2 is cordoned"
+turn '.now += 86400'
+stops gaveup nodes ""
+installer v1.15.1
+gone gaveup nodes "the last try gave up"
+pins
+
+sick
+turn '.pods["sf-2"] = ["factory-agents-t-1"] | .drain = "fails"'
+stops unhealthy nodes ""
+turn '.now += 86400 | .configmaps.state.drained = "1"'
+stops held nodes "cannot go back"
+turn '.pods = {} | .etcd = "sf-1"'
+stops etcd nodes "cannot go back"
+turn '.etcd = "" | .rollback = "lost"'
+failed etcd "goes back to Talos v1.14.8"
+turn '.nodes[2].up = false | .now += 900'
+stops norollback nodes "is not back on v1.14.8"
+turn '.nodes[2] |= (.up = true | .talos = "v1.14.8" | .boot += 1) | .sick = false'
+failed norollback "is back on Talos v1.14.8"
+run "it stands" nodes 0 "marked as failed" '.configmaps.state.stopped == "failed:talos:v1.15.0"'
+installer v1.14.8
+gone failed nodes "everything runs"
+pins
+sick
+turn '.pods["sf-2"] = ["factory-agents-t-1"]'
+stops unhealthy nodes ""
+turn '.now += 86400 | .configmaps.state.drained = "1"'
+stops held nodes "cannot go back"
+turn '.pods = {} | .etcd = "sf-1" | .configmaps.state.since = "\(.now)"'
+failed held "is not restarted"
+
+# a rollback that gives up leaves the node on the failed version
+updating .
+run "check" nodes 0 "uncordoned"
+run "ask" nodes 0 "canary v1.15.0-"
+answer failed
+turn '.pods["sf-2"] = ["factory-agents-t-1"]'
+run "canary fails" nodes 1 "the canary failed"
+turn '.now += 86400'
+stops gaveup nodes ""
+installer v1.14.8
+run "the node is still on it" nodes 0 "stays there" '.configmaps.state.stopped == "gaveup:sf-2:v1.15.0"'
+installer v1.15.1
+turn '.talosctl = "v1.15.1" | .pods = {} | .litellm = 0 | .sick = false'
+gone gaveup nodes "nothing was started"
+pins
+cluster 1 '.nodes[].talos = "v1.15.0" | .kubernetes = "v1.37.4" | .configmaps.state = {failed_talos: "v1.15.0", stopped: "gaveup:sf-0:v1.15.0", stopped_by: "nodes"}'
+run "no Kubernetes on a failed Talos" kubernetes 0 "Kubernetes waits" '.log == [] and .configmaps.state.stopped == "gaveup:sf-0:v1.15.0"'
+
+for how in goes-back nothing; do
+  updating ".upgrade = \"$how\""
+  key=rolledback
+  if [ $how = nothing ]; then
+    key=norestart
+    run "not yet" nodes 0 "not healthy yet"
+    run "once more" nodes 0 "tries it once more"
+    run "upgrade" nodes 0 "sf-2"
+    run "not yet" nodes 0 "not healthy yet"
+  fi
+  stops $key nodes ""
+  # by hand, as talos/README.md tells for one more try
+  turn 'del(.configmaps.state.failed_talos) | .litellm = 0'
+  gone $key nodes "nothing was started"
+done
+
+updating '.upgrade = "dies"'
+run "away" nodes 0 "not healthy yet"
+stops gone nodes "a human must look"
+turn '.nodes[2] |= (.up = true | .talos = "v1.15.0" | .boot = 2)'
+gone gone nodes "uncordoned"
+turn '.litellm = 0 | .now += 1800'
+stops unsettled nodes "No other node starts"
+turn '.litellm = 1'
+gone unsettled nodes "canary v1.15.0-"
+answer failed
+run "canary stops" nodes 1 "the canary failed" '.configmaps.state.stopped == "canary:sf-2:v1.15.0"'
+run "canary stands on the way back" nodes 0 "goes back to" '.configmaps.state.stopped == "canary:sf-2:v1.15.0"'
+run "canary stands" nodes 0 "is back" '.configmaps.state.stopped == "canary:sf-2:v1.15.0"'
+installer v1.14.8
+gone canary nodes "everything runs"
+pins
+
+cluster 3 "$kube | .snapshot = \"fails\""
+stops snapshot kubernetes "the etcd snapshot failed"
+turn '.snapshot = "works"'
+gone snapshot kubernetes "is in place"
+turn '.litellm = 0 | .now += 1800'
+stops k8s-unsettled kubernetes "no automatic way back"
+turn '.litellm = 1'
+gone k8s-unsettled kubernetes "canary v1.38.0-"
+answer failed
+stops k8s-canary kubernetes ""
+run "the other job leaves it" nodes 0 "everything runs" '.configmaps.state.stopped == "k8s-canary:v1.38.0"'
+KUBERNETES=v1.38.1
+gone k8s-canary kubernetes "is in place"
+pins
+cluster 3 "$kube | .upgrade = \"breaks\""
+stops k8s kubernetes ""
+installer v1.15.1
+turn '.talosctl = "v1.15.1" | .litellm = 0'
+gone "k8s, when the nodes start," nodes "nothing was started"
+pins
+cluster 3 '.configmaps.state.phase = "odd"'
+stops phase nodes "unknown phase"
+turn '.configmaps.state.phase = "idle"'
+gone phase nodes "sf-2 is cordoned"
 
 # The images of the pods are the admission policy's to refuse, by the pattern in
 # admission.yaml; the script is inside one of them already.

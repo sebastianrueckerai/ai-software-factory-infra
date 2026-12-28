@@ -8,13 +8,14 @@
 # ConfigMap state: phase (idle, waiting, booting, settling, canary, and
 # k8s-upgrading, k8s-settling, k8s-canary), goal (upgrade or rollback), node,
 # target, from, boot (the node's boot id before its restart), since (when the
-# phase began), drained (when its first drain began), coredns (its hash before Kubernetes moved), canary (the id
-# asked), tries (0 until an upgrade ended without a restart), proven_talos (the
-# target whose canary passed on the first node), retry_after, stopped (the last
-# stop reported). factoryd reads four more: done_talos and done_kubernetes, the
-# version that the whole part runs with its canary passed, and failed_talos and
-# failed_kubernetes, the one that did not get there, kept until the next target
-# starts.
+# phase began), drained (when its first drain began), coredns (its hash before
+# Kubernetes moved), canary (the id asked), tries (0 until an upgrade ended
+# without a restart), proven_talos (the target whose canary passed on the first
+# node), retry_after, stopped_by (the mode that wrote stopped). factoryd reads
+# phase and five more: done_talos and done_kubernetes, the version that the
+# whole part runs with its canary passed; failed_talos and failed_kubernetes, the
+# one that did not get there, kept until the next target starts; and stopped,
+# why the job stopped by itself, set exactly while that reason stands.
 set -eu
 mode=${1:?nodes or kubernetes}
 now=$(date +%s)
@@ -31,13 +32,29 @@ put() { # key=value...
 }
 age() { echo $((now - $(get since))); }
 # A stop that a human must see: the run fails, which the alert "Job failed"
-# files as a card. The same stop fails one run, not every run after it.
+# or, inside a move, factoryd's reading of stopped brings to a card. The same stop
+# fails one run, not every run after it.
 halt() { # <key> <what happened and what the job does next>
   say "STOP: $2"
   [ "$(get stopped)" != "$1" ] || exit 0
-  put "stopped=$1"
+  put "stopped=$1" "stopped_by=$mode"
   exit 1
 }
+# The reason of the stop is gone. While a node goes back, its version's failure
+# stands all the same.
+past() { # <pattern of the stop>
+  # shellcheck disable=SC2254 # a pattern on purpose
+  case $(get stopped) in
+    $1)
+      left=""
+      case "$(get goal) $(get phase)" in "rollback waiting" | "rollback booting") left="failed:talos:$(get target)" ;; esac
+      put "stopped=$left"
+      ;;
+  esac
+}
+# The two jobs share the state, and only the one that stopped can tell that its
+# reason is gone when it has nothing to start.
+mine() { [ -n "$(get stopped)" ] && [ "$(get stopped_by)" = "$mode" ]; }
 
 # The versions files change without a human, so they can name a release and its
 # digest and nothing else: neither another host nor another image.
@@ -82,15 +99,28 @@ refuse() { # <talos or kubernetes> <running> <wanted>
 settled() { # <talos or kubernetes> <wanted> <the versions that differ from it, a line each>
   failed=$(get "failed_$1")
   [ "$failed" != "$2" ] || {
+    case $(get stopped) in *":$2" | *":$2:"*) ;; *) ! mine || put "stopped=failed:$1:$2" ;; esac
     say "$1 $2 is marked as failed: nothing to do until versions-$1.env names another version (talos/README.md tells how to clear it)"; exit 0
   }
   if [ -z "$3" ]; then
+    ! mine || put stopped=
     [ "$(get "done_$1")" = "$2" ] || put "done_$1=$2"
     say "everything runs $1 $2: nothing to do"; exit 0
   fi
   [ "$(printf '%s\n' "$3" | sort -u)" != "$failed" ] || [ "$(compare "$failed" "$2")" != downgrade ] || {
+    case $(get stopped) in *":$failed" | *":$failed:"*) ;; *) ! mine || put stopped= ;; esac
     say "versions-$1.env wants $1 $2 again after $failed failed, and what runs $failed stays there: nothing to do until a newer version"; exit 0
   }
+}
+
+# The wanted version may start: of the earlier stops only this job's own stand,
+# and only those that a start still has to get past. One of the other job ends
+# here too, or factoryd would take it for this move's; its failed mark stays.
+fresh() { # <wanted>
+  case $(get stopped) in
+    cordoned:* | schematic:* | "gaveup:"*":$1:"* | "snapshot:$1") mine || put stopped= ;;
+    *) past '?*' ;;
+  esac
 }
 
 facts() { nodes=$(kubectl get nodes -o json); }
@@ -109,6 +139,8 @@ tools() {
   client=$(/tmp/talosctl version --client --short | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[^ ]*' | head -1)
   [ "$client" = "$wanted" ] ||
     halt "talosctl:$client:$wanted" "TALOSCTL in versions-talos.env is $client and TALOS is $wanted: they must be the same version, nothing was started"
+  past no-talosctl
+  past 'talosctl:*'
 }
 t() { # <node> <talosctl arguments>
   a=$(ip "$1"); shift
@@ -178,6 +210,16 @@ in_window() {
 }
 # Every fact that must hold before a node or Kubernetes starts to move.
 ready_to_start() {
+  # looked at before the waits below, which can last for hours
+  stop=$(get stopped) n=${stop#*:}
+  n=${n%%:*}
+  case $stop in
+    cordoned:*) [ "$(node "$n" '.spec.unschedulable // false')" = true ] || past 'cordoned:*' ;;
+    schematic:*)
+      tools
+      [ "$stop" = "schematic:$n:$schematic" ] && [ "$(schematic_of "$n")" != "$schematic" ] || past 'schematic:*'
+      ;;
+  esac
   if [ "$now" -lt "$(get retry_after | grep . || echo 0)" ]; then
     say "the last try gave up: the next one starts after $(date -u -d "@$(get retry_after)" '+%F %H:%M') UTC"; exit 0
   fi
@@ -251,6 +293,7 @@ start_node() {
   behind=$(versions | awk -v v="$wanted" '$2 != v')
   settled talos "$wanted" "$(echo "$behind" | awk '{print $2}')"
   for v in $(echo "$behind" | awk '{print $2}' | sort -u); do refuse talos "$v" "$wanted"; done
+  fresh "$wanted"
   ready_to_start
   for n in $(names); do
     runs=$(schematic_of "$n")
@@ -278,7 +321,7 @@ give_up() { # <why>
 restart_node() {
   if [ "$goal" = upgrade ] && [ "$target" != "$wanted" ]; then
     release "$node"
-    put phase=idle
+    put phase=idle stopped=
     say "versions-talos.env now wants Talos $wanted, not $target: $node is uncordoned, the next run starts again"; exit 0
   fi
   hold "$node"
@@ -301,6 +344,7 @@ restart_node() {
     ! $over || give_up "agent pods held $node too long ($pods)"
     say "$node waits for its agent pods, $(($(age) / 60)) minutes so far: $pods"; exit 0
   fi
+  past 'held:*'
   if [ -z "$drained" ]; then
     ! in_window || {
       say "$node has no agent pod left, and no restart starts between 01:30 and 03:30 UTC: it waits, cordoned"; exit 0
@@ -327,6 +371,7 @@ restart_node() {
     fi
     say "etcd on $away does not answer: $(tail -1 /tmp/etcd): $node is not restarted, the next run looks again"; exit 0
   }
+  past 'etcd:*'
   [ -n "$drained" ] || put "drained=$now"
   # OpenBao's budget never lets its one server go and its volume ties it to
   # its node: it stops with the restart. A lone node has nowhere to move a
@@ -384,6 +429,7 @@ check_node() {
   if [ "$goal" = rollback ]; then
     if [ "$runs" = "$from" ] && $restarted && is_ready "$node"; then
       release "$node"
+      past 'norollback:*'
       put phase=idle
       say "$node is back on Talos $from, Ready and uncordoned: Talos $target stays marked as failed"; exit 0
     fi
@@ -409,7 +455,7 @@ check_node() {
       node_sound "$node"
       if [ -z "$why" ]; then
         release "$node"
-        put phase=settling "since=$now"
+        put phase=settling "since=$now" stopped=
         say "$node runs Talos $target with its extensions, Ready, etcd whole: uncordoned, the next run checks the workloads"; exit 0
       fi
     fi
@@ -426,7 +472,7 @@ check_node() {
     halt "unhealthy:$node:$target" "$node runs Talos $target and is not healthy after 15 minutes ($why): $target is marked as failed, no other node gets it, and the next runs roll $node back to $from once it has no agent pod"
   elif [ "$runs" = "$from" ] && is_ready "$node"; then
     if [ "$(get tries)" = 0 ]; then
-      put phase=waiting tries=1 "since=$now"
+      put phase=waiting tries=1 "since=$now" stopped=
       say "$node still runs Talos $from without a restart: the upgrade failed or its run was killed. The next run tries it once more"; exit 0
     fi
     release "$node"
@@ -451,6 +497,7 @@ settle_node() {
       halt "unsettled:$node:$target" "30 minutes after $node came back on Talos $target these are not ready: $bad. No other node starts; the job goes on by itself when they are"
     say "$node is back on Talos $target, not ready yet: $bad"; exit 0
   fi
+  past 'unsettled:*'
   if [ "$(get proven_talos)" = "$target" ]; then
     free_nodes
     say "$node is done, every workload is ready: the next run takes the next node"
@@ -491,9 +538,15 @@ start_kubernetes() {
   settled kubernetes "$KUBERNETES" "$(echo "$have $(kubelets)" | tr ' ' '\n' | grep -vxF "$KUBERNETES" || true)"
   behind=$(versions | awk -v v="$wanted" '$2 != v {print $1}' | paste -sd' ' -)
   [ -z "$behind" ] || {
+    ! mine || put stopped=
     say "not every node runs Talos $wanted yet ($behind): Kubernetes waits"; exit 0
   }
+  [ "$(get failed_talos)" != "$wanted" ] || {
+    ! mine || put stopped=
+    say "Talos $wanted is marked as failed: Kubernetes waits"; exit 0
+  }
   for v in $have $(kubelets); do refuse kubernetes "$v" "$KUBERNETES"; done
+  fresh "$KUBERNETES"
   ready_to_start
   first=$(names | head -1)
   snapshot=/snapshots/etcd-$have-$(date -u +%Y%m%dT%H%M%S).db
@@ -549,6 +602,7 @@ settle_kubernetes() {
       halt "k8s-unsettled:$target" "30 minutes after Kubernetes moved to $target: $why. There is no automatic way back; the job goes on by itself when this is right"
     say "Kubernetes $target, not settled yet: $why"; exit 0
   fi
+  past 'k8s-unsettled:*'
   ask_canary k8s-canary "$node" "$target"
 }
 
@@ -585,6 +639,9 @@ printf '%s' "$lease" | jq --arg u "$POD_UID" '.spec.holderIdentity = $u' | kubec
 state=$(kubectl -n node-update get configmap state -o json)
 facts
 names_makers
+for n in TALOS TALOSCTL KUBERNETES; do past "refused:$n:*"; done
+# what tools stopped at, looked at in every phase
+case $(get stopped) in no-talosctl | talosctl:*) tools ;; esac
 phase=$(get phase) goal=$(get goal) node=$(get node) target=$(get target) from=$(get from)
 
 case $mode in
@@ -599,6 +656,7 @@ spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 5Gi}}
 EOF
+    [ "$(get stopped)" = "phase:$phase" ] || past 'phase:*'
     case $phase in
       "" | idle) start_node ;;
       waiting) restart_node ;;
