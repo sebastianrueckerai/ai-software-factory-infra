@@ -202,12 +202,18 @@ too.
     kubectl -n node-update logs -l app.kubernetes.io/name=node-update --prefix --tail=5
     kubectl -n node-update get configmap state -o json | jq .data
 
-Beside `stopped` and `phase`, factoryd reads four keys of that state: `done_talos` and `done_kubernetes` hold
-the version that everything runs with its canary passed, `failed_talos` and
-`failed_kubernetes` the one that failed or that the job refused. A failed mark
-stays until the next target starts. When the pin goes back to the version that
-runs, there is nothing to do, and a node that already runs the failed newer
-version stays on it.
+Beside `stopped` and `phase`, factoryd reads six keys of that state.
+`seen_talos` and `seen_kubernetes` hold the version that the part's job read
+last from its versions file. Each run writes it before all else, also when it
+then does nothing, refuses the version or stops. Until it is the version of a
+move, `stopped` can be the stop of the version before. A file that names no
+proper release shows here as it is: for Talos what stands behind the last `:`
+once the digest is cut off, for Kubernetes the whole value. `done_talos` and
+`done_kubernetes` hold the version that everything runs with its canary passed,
+`failed_talos` and `failed_kubernetes` the one that failed or that the job
+refused. A failed mark stays until the next target starts. When the pin goes
+back to the version that runs, there is nothing to do, and a node that already
+runs the failed newer version stays on it.
 
 After the cause of a failed version is gone, clear its mark and the job tries
 it again (`failed_kubernetes` for Kubernetes):

@@ -277,9 +277,9 @@ pins
 # version takes all of them
 cluster 3 '.old = "v1.14.8" | .configmaps.state = {failed_talos: "v1.15.0"} | .nodes[2].talos = "v1.15.0" | .talosctl = "v1.14.8"'
 TALOS=factory.talos.dev/installer/$hex:v1.14.8@sha256:$hex
-run "the old pin again" nodes 0 "nothing to do until a newer version" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0"}'
+run "the old pin again" nodes 0 "nothing to do until a newer version" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0", seen_talos: "v1.14.8"}'
 turn '.nodes[2].talos = "v1.14.8"'
-run "every node on the old one" nodes 0 "nothing to do" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0", done_talos: "v1.14.8"}'
+run "every node on the old one" nodes 0 "nothing to do" '.log == [] and .configmaps.state == {failed_talos: "v1.15.0", done_talos: "v1.14.8", seen_talos: "v1.14.8"}'
 TALOS=factory.talos.dev/installer/$hex:v1.15.1@sha256:$hex
 turn '.talosctl = "v1.15.1" | .nodes[2].talos = "v1.15.0"'
 run "a newer version starts" nodes 0 "is cordoned for Talos v1.15.1" '.configmaps.state.failed_talos == ""'
@@ -483,6 +483,43 @@ cluster 3 '.configmaps.state.phase = "odd"'
 stops phase nodes "unknown phase"
 turn '.configmaps.state.phase = "idle"'
 gone phase nodes "sf-2 is cordoned"
+
+# the version that a job read, so factoryd knows which one a stop is about
+cluster 3 "$kube"
+run "seen, nothing to do" nodes 0 "everything runs" '.configmaps.state | .seen_talos == "v1.15.0" and .seen_talos == .done_talos and .seen_kubernetes == null'
+cluster 3 '.nodes[].talos = "v1.15.0"'
+run "seen, nothing to do" kubernetes 0 "everything runs" '.configmaps.state | .seen_kubernetes == "v1.38.0" and .seen_kubernetes == .done_kubernetes and .seen_talos == null'
+cluster 3 '.nodes[].talos = "v1.15.1" | .kubernetes = "v1.36.0"'
+run "seen, refused" nodes 1 "older than" '.configmaps.state | .seen_talos == "v1.15.0" and .seen_talos == .failed_talos'
+installer v1.15.1
+run "seen, refused" kubernetes 1 "more than one minor" '.configmaps.state | .seen_kubernetes == "v1.38.0" and .seen_kubernetes == .failed_kubernetes'
+pins
+cluster 3 '.nodes[1].cordoned = true'
+run "seen, a halt" nodes 1 "not by this job" '.configmaps.state.seen_talos == "v1.15.0"'
+run "seen, Kubernetes waits" kubernetes 0 "" '.configmaps.state.seen_kubernetes == "v1.38.0"'
+seen() { # <mode> <what the file holds> <seen>
+  cluster 3
+  export "${2?}"
+  run "seen of $2" "$1" 1 "sets ${2%%=*} to" ".configmaps.state | .seen_talos // .seen_kubernetes | . == \"$3\""
+  pins
+}
+seen nodes "TALOS=evil.example/installer/$hex:v1.15.0@sha256:$hex" v1.15.0
+seen nodes "TALOS=factory.talos.dev/installer/$hex:v1.15.0@sha256:short" v1.15.0
+seen nodes "TALOS=factory.talos.dev/installer/$hex:v1.15.0" v1.15.0
+seen nodes "TALOS=factory.talos.dev/installer/$hex:latest@sha256:$hex" latest
+seen nodes "TALOS=evil" evil
+seen kubernetes "KUBERNETES=1.38" 1.38
+seen kubernetes "KUBERNETES=v1.38.0
+failed_talos=v1.15.0" 'v1.38.0\nfailed_talos=v1.15.0'
+
+updating '.upgrade = "goes-back"'
+run "an old stop" nodes 1 "went back by itself" '.configmaps.state.seen_talos == "v1.15.0"'
+installer v1.15.1
+turn '.talosctl = "v1.15.1" | .dies_at = {seen_talos: "v1.15.1"}'
+run "the other job does not say it" kubernetes 0 "" '.configmaps.state | .seen_talos == "v1.15.0" and .stopped == "rolledback:sf-2:v1.15.0"'
+run "a run's first write" nodes 137 "" '.configmaps.state | .seen_talos == "v1.15.1" and .stopped == "rolledback:sf-2:v1.15.0"'
+run "the same run takes the old stop away" nodes 0 "sf-2 is cordoned" '.configmaps.state | .seen_talos == "v1.15.1" and .stopped == ""'
+pins
 
 # The images of the pods are the admission policy's to refuse, by the pattern in
 # admission.yaml; the script is inside one of them already.

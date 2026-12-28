@@ -12,10 +12,12 @@
 # Kubernetes moved), canary (the id asked), tries (0 until an upgrade ended
 # without a restart), proven_talos (the target whose canary passed on the first
 # node), retry_after, stopped_by (the mode that wrote stopped). factoryd reads
-# phase and five more: done_talos and done_kubernetes, the version that the
-# whole part runs with its canary passed; failed_talos and failed_kubernetes, the
-# one that did not get there, kept until the next target starts; and stopped,
-# why the job stopped by itself, set exactly while that reason stands.
+# phase and seven more: seen_talos and seen_kubernetes, the wanted version that
+# the part's job read last, the first thing its run writes; done_talos and
+# done_kubernetes, the version that the whole part runs with its canary passed;
+# failed_talos and failed_kubernetes, the one that did not get there, kept until
+# the next target starts; and stopped, why the job stopped by itself, set exactly
+# while that reason stands.
 set -eu
 mode=${1:?nodes or kubernetes}
 now=$(date +%s)
@@ -27,7 +29,7 @@ DAY=86400 HEALTHY=900 SETTLED=1800 CANARY=14400 DRAIN=3600
 say() { echo "$*"; }
 get() { printf '%s' "$state" | jq -r --arg k "$1" '.data[$k] // ""'; }
 put() { # key=value...
-  patch=$(printf '%s\n' "$@" | jq -Rn '{data: ([inputs | capture("^(?<key>[^=]+)=(?<value>.*)$")] | from_entries)}')
+  patch=$(jq -n '{data: ([$ARGS.positional[] | index("=") as $i | {key: .[:$i], value: .[$i + 1:]}] | from_entries)}' --args "$@")
   state=$(kubectl -n node-update patch configmap state --type merge -p "$patch" -o json)
 }
 age() { echo $((now - $(get since))); }
@@ -637,6 +639,9 @@ printf '%s' "$lease" | jq --arg u "$POD_UID" '.spec.holderIdentity = $u' | kubec
 }
 
 state=$(kubectl -n node-update get configmap state -o json)
+# before all else: until then factoryd takes stopped for the version before
+case $mode in nodes) part=talos pin=$wanted ;; *) part=kubernetes pin=$KUBERNETES ;; esac
+[ "$(get "seen_$part")" = "$pin" ] || put "seen_$part=$pin"
 facts
 names_makers
 for n in TALOS TALOSCTL KUBERNETES; do past "refused:$n:*"; done
