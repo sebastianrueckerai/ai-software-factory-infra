@@ -21,13 +21,19 @@
 #     the charts' kinds    helm rollback reads every object of a chart and
 #                          writes those that differ. Roles and bindings only
 #                          patch: Kubernetes refuses a patch that grants what
-#                          the guard does not hold
+#                          the guard does not hold. OpenBao's role names its
+#                          chart's version, so in platform the guard holds
+#                          what that role grants on pods
 #     helmreleases         suspends the one of the part
 #     backups, clusters    the base backup, and which instance is the primary
 #   openbao-unseal  reads key-generation, a hash that says which parts the
 #                   nodes hold (k8s/platform/openbao/unseal.yaml)
-#   the cluster  openbao-server-binding, the one object of the four charts
-#                outside a namespace, for the same rollback
+#   the cluster  OpenBao's binding to system:auth-delegator, the one object of
+#                the four charts outside a namespace, for the same rollback.
+#                Chart 0.30 gave it another name, so a rollback over that
+#                version creates the one and deletes the other. RBAC cannot
+#                bound a create by a name: the verb bind bounds it to this
+#                role, which only asks who a token is and what it may do
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: part-guard, namespace: part-guard}
@@ -143,6 +149,10 @@ rules:
     resources: [helmreleases]
     resourceNames: [litellm, openbao, temporal]
     verbs: [get, patch]
+  # the rest of openbao-discovery-role, beside part-guard-release
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [watch, update, patch]
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     resourceNames: [sf-cluster]
@@ -187,8 +197,15 @@ metadata: {name: part-guard-openbao}
 rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterrolebindings]
-    resourceNames: [openbao-server-binding]
-    verbs: [get, patch]
+    resourceNames: [openbao-server-binding, platform-openbao-server-binding]
+    verbs: [get, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterrolebindings]
+    verbs: [create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: ["system:auth-delegator"]
+    verbs: [bind]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
