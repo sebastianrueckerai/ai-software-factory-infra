@@ -31,3 +31,4 @@ resources:
   - priority-classes.yaml
   - factoryd-reader.yaml
   - shared-maps.yaml
+  - workloads-roll.yaml

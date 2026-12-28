@@ -1,0 +1,26 @@
+# A StatefulSet or DaemonSet with updateStrategy OnDelete keeps its old pods
+# after a change, and neither Helm nor Flux waits for them. A move of such a
+# part would count as applied, and pass its test, while the old version still
+# runs. So the cluster holds no such workload.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: workloads-roll}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [statefulsets, daemonsets]
+  validations:
+    - expression: >-
+        !has(object.spec.updateStrategy) || !has(object.spec.updateStrategy.type) || object.spec.updateStrategy.type != 'OnDelete'
+      message: updateStrategy OnDelete keeps the old pods after a change. Write RollingUpdate, so that the new version runs before its move counts as applied
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: workloads-roll}
+spec:
+  policyName: workloads-roll
+  validationActions: [Deny]
