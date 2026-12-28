@@ -65,6 +65,7 @@ parts:
     notes: https://github.com/rancher/local-path-provisioner/releases
   - name: litellm
     data: minor
+    restore: proven
     paths: [k8s/platform/litellm]
     notes: https://github.com/BerriAI/litellm/releases
   - name: signoz
@@ -75,6 +76,7 @@ parts:
     notes: https://github.com/cert-manager/cert-manager/releases
   - name: temporal
     data: minor
+    restore: proven
     paths: [k8s/platform/temporal]
     notes: https://github.com/temporalio/temporal/releases
   - name: openbao
@@ -84,6 +86,7 @@ parts:
     notes: https://github.com/openbao/openbao/releases
   - name: forgejo
     data: minor
+    restore: proven
     paths: [k8s/platform/forgejo/helmrelease.yaml]
     notes: https://codeberg.org/forgejo/forgejo/releases
   - name: cnpg-operator
