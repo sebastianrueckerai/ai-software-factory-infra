@@ -292,7 +292,8 @@ trial's network:
    name, pushes the live factory's code commit and this tree into org `sf`, with
    `demo/` added as the project `demo` and every project outside org `sf`
    left out (`trial-projects`: the trial holds no other org, and none of
-   their environments' images), and makes the
+   their environments' images) and without the infra project's `parts` and
+   its routine `update`, whose moves need the project `canary`, and makes the
    accounts and tokens a restore would bring;
 5. seeds the trial's store: every image the renderings name by digest
    and every chart, copied from the live store with its read login

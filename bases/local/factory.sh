@@ -224,6 +224,17 @@ repos() {
   for f in $(cd "$repo" && "$here/trial-projects"); do GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove "$f"; done
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
+  # the live factory moves the parts of its cluster by the routine update and
+  # tests each move by a card of the project canary; the trial has none of them
+  f=factory/projects/ai-software-factory-infra.yaml
+  GIT_INDEX_FILE=$idx git -C "$repo" show ":$f" | python3 -c '
+import sys, yaml
+schema = sys.stdin.readline()
+p = yaml.safe_load(sys.stdin)
+if p.pop("parts", None):
+    p["routines"] = [r for r in p.get("routines", []) if r.get("pass") != "update"]
+print(schema + yaml.safe_dump(p), end="")' >"$R/infra-project.yaml"
+  add "$R/infra-project.yaml" "$f" 100644
   (cd "$here/demo/template" && find . -type f | sed 's|^\./||') | while read -r f; do
     mode=100644
     [ ! -x "$here/demo/template/$f" ] || mode=100755
