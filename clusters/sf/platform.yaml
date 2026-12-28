@@ -3,6 +3,7 @@ kind: Kustomization
 metadata: {name: platform, namespace: flux-system}
 spec:
   serviceAccountName: kustomize-controller
+  dependsOn: [{name: flux-rolled}]
   interval: 10m
   # Ready, and the commit status flux/platform with it, only once every
   # applied object is healthy, the HelmReleases included. The timeout leaves

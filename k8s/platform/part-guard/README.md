@@ -178,7 +178,8 @@ So the guard takes its controllers back, by `kubectl rollout undo` to the
 ReplicaSets of the backup, and leaves the rest of the release to the revert:
 
 1. `hold`: suspend Flux's part `flux-system`. Main still names the new version,
-   and the old controllers would apply it again. `platform` goes on.
+   and the old controllers would apply it again. `platform` waits for it and
+   keeps what it has.
 2. `undo`: each controller that does not run its old ReplicaSet goes back to it.
 3. `back`: all four are ready on the old ReplicaSets. When one runs the new
    version again, `undo` is repeated.

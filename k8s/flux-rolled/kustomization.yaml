@@ -1,0 +1,9 @@
+# What Flux's part flux-rolled applies (clusters/sf/flux-rolled.yaml): a part needs
+# an object, and this one's work is its health checks
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: flux-rolled
+    namespace: flux-system
+    literals: [parts=wait for the controllers of the same commit]
+    options: {disableNameSuffixHash: true}

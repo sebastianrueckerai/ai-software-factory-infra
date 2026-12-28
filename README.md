@@ -16,6 +16,8 @@ sync path `clusters/sf`:
   `gotk-components.yaml` is `install.yaml` of the flux2 release, unedited, and
   its kustomization leaves out the controllers that the factory does not run.
   `flux bootstrap` writes that file in another form, so nothing runs it any more.
+  The part `flux-rolled` is Ready once the four controllers are rolled out, and
+  `platform` waits for it, so each push reaches `platform` up to a minute later.
 - `clusters/sf/platform.yaml` — the Kustomization that owns the platform
   tree; `clusters/sf/kustomization.yaml` is the sync build root. `platform`
   and `factory` set `wait: true`: each is Ready, and `platform` posts its

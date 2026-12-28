@@ -53,6 +53,13 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/resources/requests/memory
         value: 96Mi
+  # the old one ends once the new one is ready, 3 seconds after its start. By
+  # then it has not posted the status of the commit that brings the new one
+  - target: {kind: Deployment, name: kustomize-controller}
+    patch: |
+      - op: add
+        path: /spec/minReadySeconds
+        value: 30
   - target: {kind: Kustomization, name: flux-system}
     patch: |
       - op: add
