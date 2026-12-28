@@ -83,6 +83,20 @@ for tree in ["k8s/platform", "clusters/sf"] + ([foreign] if foreign else []):
             ]
         if tree != "clusters/sf" and key[0] == "kustomize.toolkit.fluxcd.io":
             bad.append("%s: a Flux part belongs under clusters/" % name)
+# Flux's release holds more controllers than the factory runs, and the kustomization
+# deletes them by name: a new one must not come in unseen. part-guard takes back
+# these four
+flux = {
+    key[3]
+    for key, d in render("clusters/sf/flux-system").items()
+    if d["kind"] in ("Deployment", "StatefulSet", "DaemonSet")
+}
+four = {n + "-controller" for n in ("source", "kustomize", "helm", "notification")}
+if flux != four:
+    bad.append(
+        "clusters/sf/flux-system runs %s, not Flux's four controllers: delete the rest in its kustomization.yaml"
+        % ", ".join(sorted(flux))
+    )
 for b in bad:
     print("guarded-check:", b, file=sys.stderr)
 if bad:

@@ -11,8 +11,9 @@ exclude:
   # ${{ }} expressions and a {{ }} path pattern
   - .forgejo/workflows/config-check.yml
   - k8s/platform/local-path/factory-cache.yaml
-  # written by flux bootstrap
+  # the maker's file
   - clusters/sf/flux-system/gotk-components.yaml
+  # written by flux bootstrap once
   - clusters/sf/flux-system/gotk-sync.yaml
   # the makers' files, copied unedited under the pin copy lines of their kustomizations
   - k8s/platform/gateway-api/crds.yaml

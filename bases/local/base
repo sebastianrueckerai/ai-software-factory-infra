@@ -367,7 +367,8 @@ case $cmd in
     "$repo/scripts/cilium-install" "$@"
     [ "$name$PARTS" != trial3yes ] || kubectl apply -f "$here/small-session.yaml" >/dev/null
     say "Flux controllers"
-    kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
+    # without the sync, which has no label
+    kubectl apply -k "$repo/clusters/sf/flux-system" -l app.kubernetes.io/part-of=flux >/dev/null
     kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
     [ -z "$PARTS" ] || factory factory
     check
