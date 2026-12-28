@@ -761,6 +761,12 @@ card_moves() {
       # by a writer of the project: the factory opens again what another closes
       [ -z "$n" ] || curl -fsS -o /dev/null -u "sebastian:$(var FORGEJO_ADMIN_PASSWORD)" -H 'Content-Type: application/json' \
         -X PATCH "$FJ/api/v1/repos/canary/canary/issues/$n" -d '{"state":"closed"}' || true
+    else
+      # the canary has no reproduction, so its merge asks. On the live base the
+      # project agent answers, which the fake provider cannot
+      n=$(ask_db "SELECT pr_number FROM tasks WHERE source = 'canary' AND created_at > '$from' AND status = 'in-review' AND gate = 'approval'")
+      [ -z "$n" ] || curl -fsS -o /dev/null -u "sebastian:$(var FORGEJO_ADMIN_PASSWORD)" -H 'Content-Type: application/json' \
+        -X POST "$FJ/api/v1/repos/canary/canary/pulls/$n/merge" -d '{"Do":"merge"}' || true
     fi
     # a card that failed reads closed right after, once its issue is closed
     end=$(ask_db "SELECT detail->>'state' FROM events WHERE task_id = '$card' AND kind = 'task_ended' ORDER BY id DESC LIMIT 1")
