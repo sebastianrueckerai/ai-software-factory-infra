@@ -184,32 +184,54 @@ The log of the last runs:
 
     kubectl -n part-guard logs -l app.kubernetes.io/name=part-guard --prefix --tail=20
 
+`factory/part-move` holds one ask, and a later card may have written its own
+into it. So an ask by hand sets all four fields, with the `id` and the `part`
+from the guard's state. Do it only while no card moves a part. These two
+helpers write it:
+
+    state() { kubectl -n part-guard get configmap state -o jsonpath="{.data.$1}"; }
+    ask() { # <phase> <id> <part> <seconds until the deadline>
+      kubectl -n factory patch configmap part-move --type merge -p "$(jq -nc \
+        --arg phase "$1" --arg id "$2" --arg part "$3" --arg deadline "$(date -u -d "+$4 seconds" +%FT%TZ)" \
+        '{data: {id: $id, part: $part, phase: $phase, deadline: $deadline}}')"
+    }
+
 **After a failed restore**, remove the cause that `why` names. Then ask again,
-by the button on the card or with a new deadline. The data of the new version
-stays through every try:
+by the button on the card or by hand. The data of the new version stays
+through every try:
 
-    kubectl -n factory patch configmap part-move --type merge \
-      -p "{\"data\": {\"phase\": \"restore\", \"deadline\": \"$(date -u -d '+1 hour' +%FT%TZ)\"}}"
+    ask restore "$(state work_id)" "$(state part)" 3600
 
-**When Flux is held and factoryd does not end the move**: after an answer
-`restored`, make sure that main names the old version, then say `reverted`.
-After an answer `failed`, say `ended` to keep the new version. The guard
-refuses the one that does not fit the data in place:
+**When Flux is held and factoryd does not end the move** (`held` is not
+empty): after an answer `restored`, make sure that main names the old version,
+then say `reverted`. After an answer `failed`, say `ended` to keep the new
+version. The guard refuses the one that does not fit the data in place:
 
-    kubectl -n factory patch configmap part-move --type merge \
-      -p "{\"data\": {\"phase\": \"reverted\", \"deadline\": \"$(date -u +%FT%TZ)\"}}"
+    ask reverted "$(state held)" "$(state held_part)" 0
 
-**OpenBao does not open after a failed restore, and the new version should run
-again**: its store lies in `part-guard-old` on the claim `data-openbao-0`.
-Scale the StatefulSet to 0. In a pod that mounts the claim, delete everything
-beside `part-guard-old`, move its content back and delete the directory. Then
-scale to 1. Main must name the new version.
-
-**An unknown step or a wrong state**: only the job may write its state, so act
-as its account:
+**When the state itself is wrong** (`stopped` is `state`, `step:...` or
+`held_part`): only the job may write its state, so act as its account. For
+`state` and `step:...`, clear the job. The next run then reads the ask:
 
     kubectl --as system:serviceaccount:part-guard:part-guard -n part-guard \
       patch configmap state --type merge -p '{"data": {"job": "", "step": ""}}'
+
+For `held_part`, set `held_part` the same way to the part of the move in
+`held`.
+
+**OpenBao does not open after a failed restore, and the new version should run
+again**: its store lies in `part-guard-old` on the claim `data-openbao-0`, and
+the StatefulSet is at 0. Main must name the new version.
+
+1. In a pod that mounts the claim, delete everything beside `part-guard-old`.
+2. Delete `part-guard-old/.whole`, move the rest of that directory back and
+   delete it.
+3. As the job's account, clear `swapping` and `swapped`, which say that the
+   backup took the place of the data. Without that the guard refuses the next
+   step.
+4. Say `ended`. The guard scales OpenBao up and lets Flux go on:
+
+       ask ended "$(state held)" "$(state held_part)" 0
 
 **The database cluster**: no program restores it, because that rolls back
 every database, factoryd's own with its record of the move among them. Follow

@@ -360,6 +360,16 @@ ask m1 openbao restore 36001
 until_answer "OpenBao: asked again" restored
 holds "$is_old"
 report "OpenBao: asked again, whole" $? ""
+# the way by hand of the README: a human put the store of the new version back
+restore_fails "OpenBao, the way by hand" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries"
+turn '.bao = .aside | .aside = null | .fail = {}'
+ask m1 openbao ended 0
+run "OpenBao by hand: refused while the state says otherwise" 1 "already took the place of the data of openbao" "$suspended"
+turn "$state.swapping = \"\" | $state.swapped = \"\""
+ask m1 openbao ended 1
+run "OpenBao by hand: the new version starts" 0 "keeps its new version" '.objects["platform/statefulsets/openbao"].spec.replicas == 1 and .bao.data == "new"'
+run "OpenBao by hand: Flux goes on" 0 "runs again" "$suspended == false and $state.held == \"\""
+
 # factoryd writes ended and then reads touched, while a restore begins. The
 # guard reads the ask once at the start of each run (hold, load, stop) and once
 # more in stop, after it wrote touched: that is the fourth time.
