@@ -22,7 +22,7 @@
 #                                               k8s/platform/node-update towards
 #                                               these versions
 #   bases/local/base trial card                 one card from issue to merge
-#   bases/local/base trial part-guard PART [OLD NEW]
+#   bases/local/base trial part-guard PART [OLD NEW [CHART]]
 #                                               the job k8s/platform/part-guard:
 #                                               a backup, the part's data broken,
 #                                               the restore; with two image tags

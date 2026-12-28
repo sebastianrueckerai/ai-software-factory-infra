@@ -9,10 +9,11 @@
 #            LiteLLM with the fake provider, the gateway, factoryd
 #   card     one issue in the demo project, followed to its merge
 #   check    every part healthy, and nothing of the live factory named
-#   part-guard PART [OLD NEW]
+#   part-guard PART [OLD NEW [CHART]]
 #            the job k8s/platform/part-guard on one part: a backup, the part's
 #            data broken, the restore. With two image tags the part first moves
-#            from OLD, which must run, to NEW, by a commit that Flux applies
+#            from OLD, which must run, to NEW, by a commit that Flux applies,
+#            and its chart to version CHART
 set -eu
 # the image's Python, which has PyYAML, before the home directory's
 export PATH="/usr/bin:$PATH"
@@ -224,6 +225,17 @@ repos() {
   for f in $(cd "$repo" && "$here/trial-projects"); do GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove "$f"; done
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
+  # the live factory moves the parts of its cluster by the routine update and
+  # tests each move by a card of the project canary; the trial has none of them
+  f=factory/projects/ai-software-factory-infra.yaml
+  GIT_INDEX_FILE=$idx git -C "$repo" show ":$f" | python3 -c '
+import sys, yaml
+schema = sys.stdin.readline()
+p = yaml.safe_load(sys.stdin)
+if p.pop("parts", None):
+    p["routines"] = [r for r in p.get("routines", []) if r.get("pass") != "update"]
+print(schema + yaml.safe_dump(p), end="")' >"$R/infra-project.yaml"
+  add "$R/infra-project.yaml" "$f" 100644
   (cd "$here/demo/template" && find . -type f | sed 's|^\./||') | while read -r f; do
     mode=100644
     [ ! -x "$here/demo/template/$f" ] || mode=100755
@@ -286,21 +298,38 @@ store_logout() {
   rm -rf "${STATE:?}/live" "${STATE:?}/store" "${STATE:?}/trial-docker"
   unset DOCKER_CONFIG
 }
-# <path> <digest>: from the live store into the trial's; fails when the live
-# store lacks it
+# <path> <digest>: from the live store into the trial's, or from the maker for
+# an outside image that the live store lacks; fails when neither has it
 copy_image() {
   ref=git.aisoftwarefactory.world/$1 out=$STATE/store/$(echo "$1" | tr / _)
   [ "$("$crane" digest "$ref@$2" 2>/dev/null)" != "$2" ] || return 0
-  if ! live crane manifest "$ref@$2" >/dev/null 2>&1; then
-    echo "not in the live store: $1@$2"
-    return 1
+  from=$ref@$2
+  if ! live crane manifest "$from" >/dev/null 2>&1; then
+    from=${1#upstream/}@$2
+    if [ "$from" = "$1@$2" ] || ! live crane manifest "$from" >/dev/null 2>&1; then
+      echo "not in the live store: $1@$2"
+      return 1
+    fi
   fi
   rm -rf "${out:?}"
-  live crane pull --format oci "$ref@$2" "$out" 2>>"$R/crane.log"
+  live crane pull --format oci "$from" "$out" 2>>"$R/crane.log"
   "$crane" push "$out" "$ref:trial-$(echo "${2#sha256:}" | cut -c1-12)" >/dev/null 2>>"$R/crane.log"
   rm -rf "${out:?}"
   [ "$("$crane" digest "$ref@$2")" = "$2" ] || die "$ref@$2: the copy's digest differs"
   echo "copied $1@$2"
+}
+
+# <file>: a chart archive, as copy_image copies an image
+copy_chart() {
+  [ "$(status "$FJ/api/packages/upstream/helm/$1")" != 200 ] || return 0
+  out=$STATE/store/$1
+  live curl -fsS -o "$out" "$FJ/api/packages/upstream/helm/$1" || case $1 in
+    temporal-*) live curl -fsSL -o "$out" "https://github.com/temporalio/helm-charts/releases/download/${1%.tgz}/$1" ;;
+    *) false ;;
+  esac || die "neither the live store nor the maker has the chart $1"
+  fj -o /dev/null -X POST --upload-file "$out" "$FJ/api/packages/upstream/helm/api/charts"
+  rm -f "$out"
+  echo "copied chart $1"
 }
 
 # The trial's store gets what its renderings name, copied by digest from the
@@ -344,11 +373,7 @@ PY
         copy_image "$path" "$digest" || continue
         ;;
       chart)
-        [ "$(status "$FJ/api/packages/upstream/helm/$path")" = 200 ] && continue
-        live curl -fsS -o "$out" "$FJ/api/packages/upstream/helm/$path"
-        fj -o /dev/null -X POST --upload-file "$out" "$FJ/api/packages/upstream/helm/api/charts"
-        rm -f "$out"
-        echo "copied chart $path"
+        copy_chart "$path"
         ;;
     esac
   done <"$R/store.txt"
@@ -516,54 +541,93 @@ running() {
       | split("@")[0] | split(":") | last] | unique | join(",")'
 }
 runs() { [ "$(running)" = "$1" ]; }
-# <tag>: the part's images at this tag in the file of the trial's main, with
-# the digests that the live store has for it, copied into the trial's store
-commit_version() {
-  tag=$1
-  file=k8s/platform/$part/helmrelease.yaml
-  work=$(mktemp -d) && [ -d "$work" ] || die "no directory for the change"
+# the chart of the part in the factory's store; Temporal's is an archive
+chart_image() {
+  case $part in
+    forgejo) echo code.forgejo.org/forgejo-helm/forgejo ;;
+    litellm) echo ghcr.io/berriai/litellm-helm ;;
+    openbao) echo ghcr.io/openbao/charts/openbao ;;
+  esac
+}
+# <image> <tag>: the image's line in $work/file at this tag, with the digest
+# that the live store has for it, or its maker, and copied into the trial's store
+pin() {
+  image=$1 tag=$2
+  digest=$(live crane digest --platform linux/amd64 "git.aisoftwarefactory.world/upstream/$image:$tag" 2>/dev/null) ||
+    digest=$(live crane digest --platform linux/amd64 "$image:$tag") ||
+    die "neither the live store nor the maker has $image:$tag"
+  copy_image "upstream/$image" "$digest" || die "$image:$tag was not copied"
+  # the lines after the image's own pin marker, up to the first that is none
+  awk -v pin="# pin $image" -v tag="$tag" -v digest="$digest" '
+    { line = $0; sub(/^ */, "", line) }
+    line == pin { hit = 1; print; next }
+    hit && line !~ /^#/ {
+      gsub(/sha256:[0-9a-f][0-9a-f]*/, digest)
+      if ($0 ~ /tag: "[^"@]*"/) { short = tag; sub(/-rootless$/, "", short); sub(/tag: "[^"]*"/, "tag: \"" short "\"") }
+      else if ($0 ~ /tag: "/) sub(/tag: "[^@]*@/, "tag: \"" tag "@")
+      else sub(/:[^:@]*@sha256/, ":" tag "@sha256")
+      hit = 0
+    }
+    { print }' "$work/file" >"$work/next"
+  grep -q "$digest" "$work/next" || die "$file names no $image after its pin marker"
+  mv "$work/next" "$work/file"
+}
+# <tree>: the next commit of the trial's main, which Flux reads at once
+commit_tree() {
+  push "$repo" sf/ai-software-factory-infra "$(git -C "$repo" commit-tree "$1" -p "$parent" -m "trial: $part")"
+  kubectl -n flux-system annotate gitrepository flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
+}
+# sets $parent to the trial's main
+fetch_main() {
   g factory-admin "$repo" fetch -q "$FJ/sf/ai-software-factory-infra.git" main
   parent=$(git -C "$repo" rev-parse FETCH_HEAD)
+}
+# <tag> [<chart version>]: the part's images, and its chart, in the file of the
+# trial's main
+commit_version() {
+  file=k8s/platform/$part/helmrelease.yaml
+  work=$(mktemp -d) && [ -d "$work" ] || die "no directory for the change"
+  fetch_main
   git -C "$repo" show "$parent:$file" >"$work/file"
   store_login
-  for image in $(images); do
-    digest=$(live crane digest --platform linux/amd64 "git.aisoftwarefactory.world/upstream/$image:$tag") ||
-      die "the live store has no $image:$tag. The code repository's upstream-images.txt names what it has"
-    copy_image "upstream/$image" "$digest" || die "$image:$tag was not copied"
-    # the lines after the image's own pin marker, up to the first that is none
-    awk -v pin="# pin $image" -v tag="$tag" -v digest="$digest" '
-      { line = $0; sub(/^ */, "", line) }
-      line == pin { hit = 1; print; next }
-      hit && line !~ /^#/ {
-        gsub(/sha256:[0-9a-f][0-9a-f]*/, digest)
-        if ($0 ~ /tag: "[^"@]*"/) { short = tag; sub(/-rootless$/, "", short); sub(/tag: "[^"]*"/, "tag: \"" short "\"") }
-        else if ($0 ~ /tag: "/) sub(/tag: "[^@]*@/, "tag: \"" tag "@")
-        else sub(/:[^:@]*@sha256/, ":" tag "@sha256")
-        hit = 0
-      }
-      { print }' "$work/file" >"$work/next"
-    grep -q "$digest" "$work/next" || die "$file names no $image after its pin marker"
-    mv "$work/next" "$work/file"
-  done
+  for i in $(images); do pin "$i" "$1"; done
+  if [ -n "${2:-}" ]; then
+    if [ "$part" = temporal ]; then
+      copy_chart "temporal-$2.tgz"
+      # Flux keeps the repository's index for its interval
+      kubectl -n flux-system annotate helmrepository upstream reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
+      sed -i "/# pin chart temporal/{n;s/version: .*/version: $2/}" "$work/file"
+    else
+      pin "$(chart_image)" "$2"
+    fi
+  fi
   store_logout
   blob=$(git -C "$repo" hash-object -w "$work/file")
   GIT_INDEX_FILE=$work/index git -C "$repo" read-tree "$parent"
   GIT_INDEX_FILE=$work/index git -C "$repo" update-index --cacheinfo "100644,$blob,$file"
   tree=$(GIT_INDEX_FILE=$work/index git -C "$repo" write-tree)
   rm -rf "${work:?}"
-  push "$repo" sf/ai-software-factory-infra "$(git -C "$repo" commit-tree "$tree" -p "$parent" -m "trial: $part $tag")"
-  kubectl -n flux-system annotate gitrepository flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
+  commit_tree "$tree"
+}
+# the version of the part's schema, which a migration moves
+schema() {
+  case $part in
+    forgejo) psql -d forgejo -c "SELECT 'forgejo ' || (SELECT max(version) FROM version) || ' ' || (SELECT max(version) FROM forgejo_version)" ;;
+    litellm) psql -d litellm -c "SELECT count(*) || ' migrations, the last ' || max(migration_name) FROM \"_prisma_migrations\" WHERE finished_at IS NOT NULL" ;;
+    temporal) for db in temporal temporal_visibility; do psql -d $db -c "SELECT '$db ' || curr_version FROM schema_version"; done | paste -sd ' ' ;;
+    openbao) echo none ;;
+  esac
 }
 # Flux has brought the part's release to what the HelmRelease wants
-released() {
-  kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
-    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null
+released() { # [<chart version>]
+  kubectl get helmrelease -A -o json | jq -e --arg p "$part" --arg c "${1:-}" '.items[] | select(.metadata.name == $p)
+    | .status.observedGeneration == .metadata.generation and ($c == "" or (.status.history[0].chartVersion | split("+")[0]) == $c) and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null
 }
-# <tag>: until the part runs it on its own migrated data
+# <tag> [<chart version>]: until the part runs it on its own migrated data
 move() {
-  commit_version "$1"
+  commit_version "$@"
   t0=$(date +%s)
-  until runs "$1" && released; do
+  until runs "$1" && released "${2:-}"; do
     # OpenBao's pod keeps its old image until it is deleted
     [ "$part" != openbao ] || [ "$(kubectl -n platform get statefulset openbao -o json | jq -r '.status.currentRevision == .status.updateRevision')" = true ] ||
       kubectl -n platform delete pod openbao-0 >/dev/null
@@ -579,8 +643,8 @@ flux_held() { # <true or false>
 
 case $1 in
   part-guard)
-    part=${2:-} old=${3:-} new=${4:-}
-    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW], or part-guard postgres|cnpg-operator|barman-plugin"
+    part=${2:-} old=${3:-} new=${4:-} chart=${5:-}
+    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin"
     case $part in
       forgejo | temporal | litellm | openbao) data=true ;;
       postgres | cnpg-operator | barman-plugin) data=false ;;
@@ -597,6 +661,7 @@ case $1 in
     id=proof-$(date +%s)
     mark before
     before=$(running)
+    ! $data || schema_before=$(schema)
     ask backup 3600
     answered backed-up
     if ! $data; then
@@ -612,7 +677,8 @@ case $1 in
     ask merge 10800
     if [ -n "$old" ]; then
       say "$part from $old to $new, by a commit on the trial's main"
-      move "$new"
+      move "$new" "$chart"
+      echo "schema of $part: before the move '$schema_before', after it '$(schema)'"
     fi
     say "the data of $part, broken"
     mark after
@@ -622,6 +688,8 @@ case $1 in
     answered restored
     flux_held true || die "Flux is not held after the restore: $held"
     [ "$(running)" = "$before" ] || die "$part runs $(running) after the restore, not $before"
+    [ "$(schema)" = "$schema_before" ] || die "the schema is '$(schema)' after the restore, not '$schema_before'"
+    echo "schema of $part after the restore: '$schema_before'"
     proven
     since=$(kubectl -n part-guard get configmap state -o jsonpath='{.data.held_since}')
     say "factoryd's own ask for it, which must not restore twice"
@@ -634,7 +702,8 @@ case $1 in
         [ "$(fj "$FJ/api/v1/repos/sf/ai-software-factory-infra/branches/main" | jq -r .commit.id)" = "$main" ] || die "main of the trial is not the one from before the move"
       else
         say "main names $old again"
-        commit_version "$old"
+        fetch_main
+        commit_tree "$main^{tree}"
       fi
     fi
     ask reverted 0

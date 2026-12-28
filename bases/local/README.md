@@ -178,24 +178,25 @@ proof that counts makes a real move:
 
 The two words are tags of the part's image. The part must run the older one:
 a downgrade on migrated data proves nothing. The command commits the newer
-one to the trial's main, and Flux applies it. After the restore it wants the
-older version to run, puts main back (Forgejo's restore does that by itself)
-and wants the older version again once Flux goes on. The chart stays the same.
+one to the trial's main, and Flux applies it. A third word is the version of
+the part's chart, when the move takes a newer one along:
+
+    bases/local/base trial part-guard temporal 1.32.4 1.33.0 1.10.0
+
+The command prints the version of the part's schema before and after the move.
+After the restore it wants the older version and the older schema, puts main
+back (Forgejo's restore does that by itself) and wants the older version again
+once Flux goes on.
 
 The trial's own store holds the older image alone, the one that this tree
-names. The command copies the newer one from the live store, which must be on
-and holds what the code repository's `upstream-images.txt` names. By the copy
-of that list here these moves exist:
+names. The command copies the newer one from the live store, which must be on,
+or from its maker when the live store lacks it. So a move to a minor that the
+code repository's `upstream-images.txt` does not name yet can be proven. A
+move within a minor brings no migration as a rule and proves less.
 
-| Part | Older | Newer |
-|---|---|---|
-| `openbao` | 2.6.3 | 2.7.3 |
-| `temporal` | 1.32.0 | 1.32.3 |
-| `forgejo` | 17.0.1-rootless | 17.0.2-rootless |
-| `litellm` | 1.108.27 | none yet |
-
-The moves of Temporal and Forgejo are patches, which can bring no migration.
-For a proof with one, the list needs their next minor.
+To start from another version than the one of this tree, set it in
+`k8s/platform/PART/helmrelease.yaml`, chart and digests included, before
+`trial up`.
 
 ## The job on a trial
 
@@ -292,7 +293,8 @@ trial's network:
    name, pushes the live factory's code commit and this tree into org `sf`, with
    `demo/` added as the project `demo` and every project outside org `sf`
    left out (`trial-projects`: the trial holds no other org, and none of
-   their environments' images), and makes the
+   their environments' images) and without the infra project's `parts` and
+   its routine `update`, whose moves need the project `canary`, and makes the
    accounts and tokens a restore would bring;
 5. seeds the trial's store: every image the renderings name by digest
    and every chart, copied from the live store with its read login
