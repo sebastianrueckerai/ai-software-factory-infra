@@ -128,9 +128,12 @@ parts:
   - name: cilium
     paths: [k8s/platform/cilium]
     notes: https://github.com/cilium/cilium/releases
+  # stores nothing, but it cannot apply its own revert: data sends every move
+  # through part-guard, which takes the controllers back
   - name: flux
-    by_hand: true
-    paths: [clusters/sf/flux-system]
+    data: patch
+    restore: proven
+    paths: [clusters/sf/flux-system, k8s/platform/flux-probe]
     notes: https://github.com/fluxcd/flux2/releases
   - name: runner
     by_hand: true

@@ -16,4 +16,5 @@ spec:
       chart: ./k8s/platform/flux-probe/chart
       sourceRef: {kind: GitRepository, name: flux-system, namespace: flux-system}
   values:
+    # pin file flux2
     flux2: v2.9.5
