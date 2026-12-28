@@ -179,7 +179,7 @@ Kubernetes moves one minor at a time, once every node runs the wanted Talos and
 that version is not marked as failed:
 an etcd snapshot into the claim `etcd-snapshots` (the newest three stay),
 `talosctl upgrade-k8s`, Flux's CoreDNS file put back, since `upgrade-k8s` writes
-Talos's own over it, a canary.
+Talos's own over it, a canary on the node with the most free memory.
 There is no automatic way back: a failure stops the job and it reports.
 From then on no node may go back to the old Talos minor either: on the trial of
 27 December 2026 a node with Kubernetes v1.38.0 in its configuration that was

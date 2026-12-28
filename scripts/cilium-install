@@ -5,7 +5,8 @@
 # which the store does not hold). An upgrade keeps the values the CLI found
 # at install and sets all of these again; without k8sServiceHost and
 # k8sServicePort it would swap the KubePrism loopback for the kubeconfig's
-# API address. The values are k8s/platform/cilium/values.yaml. Run after the
+# API address. The values are k8s/platform/cilium/values.yaml, and what a trial
+# changes comes as arguments (--set ...). Run after the
 # Gateway API CRDs.
 set -eu
 list=$(dirname "$0")/../upstream-images.txt
@@ -26,5 +27,5 @@ cilium "$verb" --version "${version#v}" \
   --set operator.image.genericDigest="${operator#*@}" \
   --set envoy.image.tag="${envoy%%@*}" \
   --set envoy.image.digest="${envoy#*@}" \
-  --values "$values"
+  --values "$values" "$@"
 cilium status --wait --wait-duration 10m

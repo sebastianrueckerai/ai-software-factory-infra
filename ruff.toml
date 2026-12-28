@@ -3,6 +3,6 @@
 # BLE001, the blind except, is not selected: the three places that catch every exception do so on purpose
 # (a retry loop, a stand-in API server that answers each fault in the real API's shape, and a measurement that records a failure).
 # The scripts without an extension run under python3 as well.
-extend-include = ["scripts/cluster-facts", "scripts/cronjob-check", "scripts/factory-off", "scripts/factory-on", "scripts/helmrelease-check"]
+extend-include = ["bases/local/node-tree", "scripts/cluster-facts", "scripts/cronjob-check", "scripts/factory-off", "scripts/factory-on", "scripts/helmrelease-check"]
 [lint]
 select = ["E4", "E7", "E9", "F", "B", "S104", "PLW1510", "SIM115"]

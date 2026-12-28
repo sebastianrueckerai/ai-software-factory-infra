@@ -183,7 +183,9 @@ etcd_whole() { # <node to leave out, or empty>
 
 # bad: every workload of the platform that is not whole. A customer project's
 # own workloads and the agents' namespaces do not count: a broken app of theirs
-# must not hold the nodes back.
+# must not hold the nodes back. A database whose primary is on its way to another
+# instance is not whole. The timelines in its status say nothing: the operator
+# reads them at a switchover and maybe not again for hours.
 look() {
   objects=$(kubectl get namespaces,deployments,statefulsets,daemonsets -A -o json)
   clusters='{"items": []}'
@@ -199,7 +201,7 @@ look() {
         | select(
             if .kind == "DaemonSet" then ($s.numberReady // 0) < ($s.desiredNumberScheduled // 0)
             elif .kind == "Cluster" then ($s.readyInstances // 0) < .spec.instances
-              or ([$s.instancesReportedState[]?.timeLineID] | unique | length) > 1
+              or $s.currentPrimary != $s.targetPrimary
             else ($s.readyReplicas // 0) < (.spec.replicas // 1) end)
         | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"]
     | join(", ")')
@@ -586,6 +588,19 @@ move_kubernetes() {
   say "Kubernetes $target is in place: the next run checks the workloads"
 }
 
+# The node with the most memory that no pod requests: the canary's session is
+# pinned, and on a full node it would wait until the canary fails. The nodes'
+# own canary needs no such look, since its node was just drained.
+roomy() {
+  { printf '%s\n' "$nodes"; kubectl get pods -A -o json; } | jq -rs '
+    def bytes: capture("^(?<n>[0-9.]+)(?<unit>[A-Za-z]*)$")
+      | (.n | tonumber) * ({"Ki": 1024, "Mi": 1048576, "Gi": 1073741824, "k": 1000, "M": 1000000, "G": 1000000000}[.unit] // 1);
+    [.[1].items[] | select(.status.phase == "Pending" or .status.phase == "Running")
+      | {node: .spec.nodeName, asks: ([.spec.containers[]?.resources.requests.memory // "0" | bytes] | add // 0)}] as $pods
+    | .[0].items | max_by(. as $n | (.status.allocatable.memory | bytes) - ([$pods[] | select(.node == $n.metadata.name) | .asks] | add // 0))
+    | .metadata.name'
+}
+
 settle_kubernetes() {
   look
   server=$(server_version) lets=$(kubelets) why=""
@@ -605,6 +620,8 @@ settle_kubernetes() {
     say "Kubernetes $target, not settled yet: $why"; exit 0
   fi
   past 'k8s-unsettled:*'
+  node=$(roomy)
+  put "node=$node"
   ask_canary k8s-canary "$node" "$target"
 }
 

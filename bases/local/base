@@ -1,10 +1,15 @@
 #!/bin/sh
 # Builds, checks, upgrades, saves and removes one instance of the local base:
 # the live base "local", the one-node "trial" beside it, or "trial3", three
-# small nodes with the node layer only. The instance named NAME runs in
-# container factory-NAME with its state in ~/factory-NAME.
+# small nodes with the node layer only, or with the factory too. The instance
+# named NAME runs in container factory-NAME with its state in ~/factory-NAME.
 #   bases/local/base NAME up                    the node layer from nothing;
 #                                               on the trial, the factory too
+#   UPSTREAM_IMAGES=LIST bases/local/base trial3 up factory
+#                                               three larger nodes at the older
+#                                               versions of LIST, and the factory
+#   bases/local/base trial3 nodes stop|bad|good moves the nodes to this tree's
+#                                               lists by the factory's cards
 #   bases/local/base NAME check                 nodes, Cilium, gVisor, versions,
 #                                               workloads, Flux's parts; on the
 #                                               trial, every part
@@ -34,14 +39,21 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, node-update, forget, recreate, card, part-guard, openbao or down}
+cmd=${2:?up, check, upgrade, save, restore, round, node-update, nodes, forget, recreate, card, part-guard, openbao or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
+PARTS="" # yes on an instance with the factory's parts that factory.sh builds
 case $name in
   local) SIZES="12288 21504 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
-  trial) SIZES="12288" CPUS=6 OFFSET=11000 VM=4096 RUN=--memory=17g ;;
-  trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=11000 VM=4096 RUN=--memory=17g PARTS=yes ;;
+  trial3)
+    SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g
+    # two of these nodes hold the factory while the third restarts
+    if [ "$cmd ${3:-}" = "up factory" ] || [ -e "$HOME/factory-trial3/tree" ]; then
+      SIZES="5632 5632 5632" CPUS=4 RUN=--memory=18g PARTS=yes
+    fi
+    ;;
   *)
     echo "no instance $name: local, trial or trial3" >&2; exit 1
     ;;
@@ -76,7 +88,11 @@ say() { echo "== $(date +%T) $name: $*"; }
 # the factory's steps run inside the instance's network
 # FACTORY_CONFIG names a commit whose factory/ the trial takes: the trial runs
 # the live factory's code, which refuses a key that only the next release knows
-factory() { INSTANCE=$name "$here/shell" env FACTORY_CONFIG="${FACTORY_CONFIG:-}" sh "$here/factory.sh" "$@"; }
+factory() {
+  dir=$here
+  [ ! -e "$STATE/tree" ] || dir=$STATE/tree/bases/local
+  INSTANCE=$name "$here/shell" env INSTANCE="$name" FACTORY_CONFIG="${FACTORY_CONFIG:-}" sh "$dir/factory.sh" "$@"
+}
 
 # The container from the node image. With a build VM it gets the agent's
 # token, kept in the state, which cluster-facts writes into the cluster,
@@ -256,6 +272,16 @@ case $cmd in
       echo "$box or $STATE exists: $name is built already" >&2
       exit 1
     fi
+    if [ "$name$PARTS" = trial3yes ]; then
+      # the versions files take a release by its digest only
+      crane=$(go env GOPATH)/bin/crane
+      old=${installer#* } k8s=$(pin registry.k8s.io/kube-apiserver)
+      ! grep -q "^factory.talos.dev/installer/$schematic:$old@" "$repo/upstream-images.txt" || {
+        echo "up factory needs UPSTREAM_IMAGES, a list of older versions than upstream-images.txt names, or the nodes have no way to go" >&2; exit 1
+      }
+      installer_digest=$("$crane" digest --platform linux/amd64 "factory.talos.dev/installer/$schematic:$old")
+      client_digest=$("$crane" digest --platform linux/amd64 "ghcr.io/siderolabs/talosctl:$old")
+    fi
     mkdir -p "$STATE"
     if [ "$name" != local ]; then
       # heavy work on this machine takes turns: the trial holds the lock for
@@ -305,9 +331,13 @@ case $cmd in
       docker run --rm --user "$(id -u):$(id -g)" -v "$STATE:/w" --entrypoint qemu-img factory-local-nodes:1 \
         create -q -f qcow2 -F raw -b /w/images/metal-amd64.raw "/w/disks/sf-$i.qcow2" 320G
     done
+    if [ "$name$PARTS" = trial3yes ]; then
+      git clone -q --shared "$repo" "$STATE/tree"
+      /usr/bin/python3 "$here/node-tree" "$STATE/tree" "$old" "$installer_digest" "$client_digest" "${k8s% *}"
+    fi
     say "Talos configs"
     talosctl gen secrets -o "$STATE/talos/secrets.yaml"
-    if [ "$name" = trial ]; then
+    if [ "$name" != local ] && [ -n "$PARTS" ]; then
       # the trial's own CA: its store's certificate, trusted by the node
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=factory trial CA" \
         -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
@@ -331,17 +361,30 @@ case $cmd in
     until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
     say "Cilium"
     kubectl apply --server-side -f "$repo/k8s/platform/gateway-api/crds.yaml" >/dev/null
-    "$repo/scripts/cilium-install"
+    if [ "$name$PARTS" = trial3yes ]; then
+      # Envoy uses a fraction of its 512Mi on a trial
+      "$repo/scripts/cilium-install" --set envoy.resources.requests.memory=128Mi
+      kubectl apply -f "$here/small-session.yaml" >/dev/null
+    else
+      "$repo/scripts/cilium-install"
+    fi
     say "Flux controllers"
     kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
     kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
-    [ "$name" != trial ] || factory factory
+    [ -z "$PARTS" ] || factory factory
     check
-    [ "$name" != trial ] || factory check
+    [ -z "$PARTS" ] || factory check
     ;;
   check)
     check
-    [ "$name" != trial ] || [ ! -e "$STATE/seed.env" ] || factory check
+    [ -z "$PARTS" ] || [ ! -e "$STATE/seed.env" ] || factory check
+    ;;
+  nodes)
+    [ -e "$STATE/tree" ] || {
+      echo "the move of the nodes by a card runs on trial3 after \"up factory\" only" >&2; exit 1
+    }
+    shift 2
+    factory nodes "$@"
     ;;
   card)
     [ "$name" = trial ] || {

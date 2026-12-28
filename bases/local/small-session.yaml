@@ -1,0 +1,28 @@
+# On trial3 with the factory a session requests 1 GiB, not 4: its model is the
+# fake provider, whose session writes one line, and the three nodes have 5.5 GiB
+# each. Its limit stays.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata: {name: small-session}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchConditions:
+    - name: session
+      expression: "object.metadata.?labels[?'app.kubernetes.io/name'].orValue('') == 'opencode-worker'"
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        # the scheduler counts the largest init container too
+        expression: >-
+          [JSONPatch{op: 'replace', path: '/spec/containers/0/resources/requests/memory', value: '1Gi'}] +
+          [0, 1].filter(i, has(object.spec.initContainers) && i < size(object.spec.initContainers))
+          .map(i, JSONPatch{op: 'replace', path: '/spec/initContainers/' + string(i) + '/resources/requests/memory', value: '1Gi'})
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata: {name: small-session}
+spec: {policyName: small-session}

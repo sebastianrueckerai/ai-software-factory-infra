@@ -25,7 +25,7 @@ cluster() { # <nodes> [<jq change>]
     rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [],
     pods: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
-    nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.]}]}' >"$STATE/cluster.json"
+    nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.], memory: "9000000Ki", asks: []}]}' >"$STATE/cluster.json"
   [ -z "${2:-}" ] || turn "$2"
 }
 turn() { jq "$1" "$STATE/cluster.json" >"$STATE/new" && mv "$STATE/new" "$STATE/cluster.json"; }
@@ -59,7 +59,9 @@ run "upgrades past the gate" nodes 0 "sf-2 restarts" '.log == ["drain sf-2 evict
 run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2] | (.cordoned or .labelled) | not'
 turn '.litellm = 0'
 run "waits for the workloads" nodes 0 "Deployment platform/litellm"
-turn '.litellm = 1'
+turn '.litellm = 1 | .target_primary = "sf-2"'
+run "waits for the database's switchover" nodes 0 "Cluster platform/sf"
+turn '.target_primary = "sf-1"'
 run "asks the canary" nodes 0 "canary v1.15.0-" '.configmaps["node-canary-request"].node == "sf-2"'
 run "waits for the canary" nodes 0 "has no answer yet"
 answer proven
@@ -520,6 +522,12 @@ run "the other job does not say it" kubernetes 0 "" '.configmaps.state | .seen_t
 run "a run's first write" nodes 137 "" '.configmaps.state | .seen_talos == "v1.15.1" and .stopped == "rolledback:sf-2:v1.15.0"'
 run "the same run takes the old stop away" nodes 0 "sf-2 is cordoned" '.configmaps.state | .seen_talos == "v1.15.1" and .stopped == ""'
 pins
+
+# the canary of Kubernetes goes where a session has room: 9000000Ki less 6Gi,
+# less 1536Mi and less 2Gi
+cluster 3 "$kube | .nodes[0].asks = [\"4Gi\", \"2Gi\"] | .nodes[1].asks = [\"1Gi\", \"512Mi\"] | .nodes[2].asks = [\"2147483648\"]"
+run "kubernetes" kubernetes 0 "is in place"
+run "the canary's node has the most room" kubernetes 0 "asked on sf-1" '.configmaps["node-canary-request"].node == "sf-1" and .configmaps.state.node == "sf-1"'
 
 # The images of the pods are the admission policy's to refuse, by the pattern in
 # admission.yaml; the script is inside one of them already.

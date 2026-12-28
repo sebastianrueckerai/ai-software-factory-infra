@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# Turns a copy of this tree into the one that "base trial3 up factory" gives its
+# factory: the nodes' versions files name the older versions the trial starts
+# with, while the lists name the ones to go to.
+# node-tree TREE TALOS INSTALLER_DIGEST TALOSCTL_DIGEST KUBERNETES
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+tree = Path(sys.argv[1])
+talos, installer, talosctl, kubernetes = sys.argv[2:]
+
+
+def change(path, *changes):
+    f = tree / path
+    text = f.read_text()
+    for pattern, new in changes:
+        text, n = re.subn(pattern, new, text, flags=re.M)
+        if n != 1:
+            sys.exit(f"node-tree: {path} holds {pattern!r} {n} times, not once")
+    f.write_text(text)
+
+
+job = "k8s/platform/node-update/"
+change(
+    job + "versions-talos.env",
+    (r"^(TALOS=[^:]*):.*$", rf"\g<1>:{talos}@{installer}"),
+    (r"^(TALOSCTL=[^:]*):.*$", rf"\g<1>:{talos}@{talosctl}"),
+)
+change(
+    job + "versions-kubernetes.env", (r"^KUBERNETES=.*$", f"KUBERNETES={kubernetes}")
+)
+# with one instance a drain would take the database down until its node is back,
+# and the operator's budget would never let it go
+change(
+    "clusters/trial/platform/kustomization.yaml",
+    (r"(path: /spec/instances, value:) 1\b", r"\g<1> 2"),
+)
+# no runner of the trial takes this job, so main would never get green
+(tree / ".forgejo/workflows/config-check.yml").unlink()
+# the canary's sessions ask the fake provider
+demo = (tree / "bases/local/demo/project.yaml").read_text()
+(tree / "factory/projects/canary.yaml").write_text(
+    demo.replace("repository: demo/demo\n", "repository: canary/canary\n")
+)
+f = tree / "factory/projects/ai-software-factory-infra.yaml"
+schema = f.read_text().split("\n", 1)[0]
+p = yaml.safe_load(f.read_text())
+# the nodes alone move: every other part waits for them. "factory.sh nodes" adds
+# the routine that files the cards
+nodes = [part for part in p["parts"] if part.get("node_job")]
+others = [part for part in p["parts"] if not part.get("node_job")]
+if [part["name"] for part in nodes] != ["talos", "kubernetes"]:
+    sys.exit(
+        "node-tree: the project file has no parts talos and kubernetes with node_job"
+    )
+for part in others:
+    if not part.get("by_hand"):
+        part["needs"] = "kubernetes"
+p["parts"] = nodes + others
+p["routines"] = [r for r in p["routines"] if r.get("pass") != "update"]
+f.write_text(schema + "\n" + yaml.safe_dump(p, sort_keys=False))
