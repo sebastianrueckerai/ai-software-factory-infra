@@ -7,7 +7,7 @@ resources:
 # serve.
 images:
   # pin ghcr.io/cloudnative-pg/plugin-barman-cloud
-  - {name: ghcr.io/cloudnative-pg/plugin-barman-cloud, newTag: "v0.15.0@sha256:fe3bad8f38ef45e53e18b8b85fd0427b8b25c09bcd4e2068a04f3ff493ce1afc"}
+  - {name: ghcr.io/cloudnative-pg/plugin-barman-cloud, newTag: "v0.16.0@sha256:44860fd00b3d294bf501c059dc2832822485aa26c2d5a29c31572ff765869000"}
 patches:
   # The manifest's Secret holds the sidecar image as base64, which no marker
   # can carry; stringData holds it as one plain line, and the API server
@@ -21,7 +21,7 @@ patches:
         path: /stringData
         value:
           # pin ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar
-          SIDECAR_IMAGE: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.15.0@sha256:7b3069c61e5678a2fd05dd937ef47e0337bfbac1c05f1e1051901b9a7d54b391
+          SIDECAR_IMAGE: ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0@sha256:bfe9ea224a26134086e4bc5af46600ad5f6fb8c1efe3bd82e711b7e9300cf595
   # The plugin's upstream Deployment sets no resources, so it ran BestEffort,
   # the class Talos's OOM controller kills first under node memory pressure,
   # and with it the database backups. 128Mi is twice its 61 MiB peak of

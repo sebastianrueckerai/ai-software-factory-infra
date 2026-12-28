@@ -25,7 +25,7 @@ spec:
   # factory's store can serve, and the operator's default names a tag CNPG
   # rebuilds.
   # pin ghcr.io/cloudnative-pg/postgresql
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:4c43fe40a7315223ff869fe6519520c4776fce5097b54e0bc6e0eb2c79c702b6
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:d304998f2f9e58608f5060a376ccee5b9fecbad948ee9cf2ad522c55f660eb4e
   # No password login as postgres, the one role that may create a
   # database: a test suite pointed here cannot leave its databases behind.
   # The operator and `kubectl exec ... psql -U postgres` log in by the
