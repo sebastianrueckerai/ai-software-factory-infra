@@ -228,12 +228,31 @@ turn '.runs = []'
 run "a dead run frees the lock" 0 "the data is dumped"
 
 # the database cluster: a backup, and a human's restore
-for part in cnpg-operator barman-plugin postgres; do
+cluster
+ask m1 postgres backup 3600
+until_answer "postgres: backup" backed-up
+ask m1 postgres restore 3600
+run "postgres: no restore" 1 "the restore of the database cluster is a human's" "$state.phase == \"failed\" and $suspended == null"
+ask m1 postgres merge -60
+run "postgres: no restore without a verdict" 1 "the restore of the database cluster is a human's" "$state.phase == \"failed\" and $suspended == null"
+
+# its operator and its plugin store nothing: factoryd reads restored and lands
+# the revert, for which Flux must run and no key may hold the move
+free="$suspended == null and ([$state | .held, .touched, .restored, .swapped, .stopped] | all(. == null or . == \"\"))"
+for part in cnpg-operator barman-plugin; do
   cluster
   ask m1 $part backup 3600
   until_answer "$part: backup" backed-up
+  ask m1 $part merge 3600
+  run "$part: the move" 0 "moves" "$free"
+  ask m1 $part merge -60
+  run "$part: no verdict" 0 "only the revert of its merge takes it back" "$state.phase == \"backed-up\" and ($free)"
   ask m1 $part restore 3600
-  run "$part: no restore" 1 "the restore of the database cluster is a human's" "$state.phase == \"failed\" and $suspended == null"
+  run "$part: asked back" 0 "nothing was restored and Flux runs on" "$state.phase == \"restored\" and ($free)"
+  ask m1 $part reverted 0
+  run "$part: reverted" 0 "nothing to do" "$free"
+  ask m2 $part backup 3600
+  until_answer "$part: the next move" backed-up
 done
 
 # a backup that fails changes nothing and ends no run in red

@@ -25,8 +25,10 @@ chain: {requires: [flux/flux-system, flux/platform, flux/node-update, flux/part-
 # and every marker lies in one part. The factory moves a part, judges the move
 # and takes a bad one back. data: the smallest version step that can change
 # what the part stores; such a move waits until a restore of the part was
-# proven on a trial. by_hand: a human moves the part by the runbook, and the
-# list holds its lines.
+# proven on a trial. The database's operator and its Barman plugin store nothing
+# themselves: for these two the proof is the way back by the revert of the merge,
+# and nothing is restored. by_hand: a human moves the part by the runbook, and
+# the list holds its lines.
 parts:
   - name: k8s-infra
     paths: [k8s/platform/k8s-infra]
