@@ -3,7 +3,14 @@
 #                image this pod runs)
 #   factory      reads part-move, factoryd's ask, and nothing else
 #   flux-system  suspends the part platform, asks for a new read of main, and
-#                sees when a chart's source has followed it
+#                sees when a chart's source has followed it. For the part
+#                flux it suspends the part flux-system and undoes the last
+#                rollout of Flux's four controllers: that reads and patches
+#                these Deployments and lists the ReplicaSets, which hold their
+#                older templates. RBAC cannot bound a list by names. Whoever
+#                may patch a controller's Deployment could run any program as a
+#                cluster admin, so the admission policy part-guard-flux
+#                bounds what these patches may hold (admission.yaml)
 #   platform and forgejo
 #     pods/exec            pg_dump, pg_restore and psql in the database's
 #                          primary, bao in openbao-0, forgejo doctor. The
@@ -81,8 +88,15 @@ metadata: {name: part-guard, namespace: flux-system}
 rules:
   - apiGroups: [kustomize.toolkit.fluxcd.io]
     resources: [kustomizations]
-    resourceNames: [platform]
+    resourceNames: [platform, flux-system]
     verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [source-controller, kustomize-controller, helm-controller, notification-controller]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list]
   - apiGroups: [source.toolkit.fluxcd.io]
     resources: [gitrepositories]
     resourceNames: [flux-system]

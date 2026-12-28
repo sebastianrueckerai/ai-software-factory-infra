@@ -2,7 +2,7 @@
 # Offline test of k8s/platform/part-guard: guard.sh against a cluster of stubs
 # (bin/kubectl) and repos.py on a real dump file. From the repository root:
 # sh scripts/part-guard-test/test.sh
-# The four parts with data run beside each other, each as "test.sh PART".
+# The four parts with data and Flux run beside each other, each as "test.sh PART".
 # SHELL_UNDER_TEST names the shell that runs guard.sh, "busybox sh" for the
 # one of its image, which takes its own programs before those of PATH.
 here=$(cd "$(dirname "$0")" && pwd)
@@ -36,7 +36,9 @@ cluster() { # [<jq change>]
       metadata: {name: $name, namespace: $ns, part: $part, generation: 1}, spec: {replicas: 1, template: {spec: {volumes: [{name: "data", persistentVolumeClaim: {claimName: "gitea-shared-storage"}}]}}},
       status: {readyReplicas: 1, updatedReplicas: 1, observedGeneration: 1}}};
     def pod($ns; $part; $name): {key: "\($ns)/pods/\($name)", value: {metadata: {name: $name, part: $part}}};
-    {now: 1798372800, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, reads: 0, seen: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
+    def template($v; $n): {template: {spec: {containers: [{image: "\($v)/\($n):v1@sha256:1"}]}}};
+    def replicaset($v; $n; $r): {"flux-system/replicasets/\($n)-\($v)": {metadata: {name: "\($n)-\($v)", ownerReferences: [{uid: $n}], annotations: {"deployment.kubernetes.io/revision": $r}}, spec: template($v; $n)}};
+    {now: 1798372800, admits: true, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, reads: 0, seen: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
      jobs: "works", base: "completed", flux: "works", size: 1, tables: 3, main: "main@1", applied: "main@1", bucket: {}, repos: "old",
      dbs: {forgejo: "old", temporal: "old", temporal_visibility: "old", litellm: "old", gateway: "factoryd"},
      bao: {initialized: true, sealed: false, data: "old", key: "parts"},
@@ -46,6 +48,7 @@ cluster() { # [<jq change>]
        workload("statefulset"; "platform"; "openbao"; "openbao"),
        pod("forgejo"; "forgejo"; "forgejo-pod"), pod("platform"; "litellm"; "litellm-pod"), pod("platform"; "temporal"; "temporal-frontend-pod"),
        pod("platform"; "temporal"; "temporal-history-pod"), pod("platform"; "openbao"; "openbao-0")] | from_entries) + {
+       "flux-system/kustomization/flux-system": {spec: {}, status: {conditions: [{type: "Ready", status: "True"}]}},
        "part-guard/configmap/state": {data: {}}, "part-guard/lease/part-guard": {spec: {}},
        "part-guard/pod/me": {spec: {containers: [{image: "docker.io/alpine/k8s:1"}]}},
        "platform/clusters.postgresql.cnpg.io/sf-cluster": {status: {currentPrimary: "sf-cluster-2"}},
@@ -53,17 +56,24 @@ cluster() { # [<jq change>]
        "flux-system/kustomization/platform": {spec: {}}, "flux-system/gitrepository/flux-system": {metadata: {}, status: {}},
        "forgejo/helmrelease/forgejo": {spec: {}}, "platform/helmrelease/temporal": {spec: {}}, "platform/helmrelease/litellm": {spec: {}}, "platform/helmrelease/openbao": {spec: {}},
        "forgejo/cronjob/forgejo-dump": {spec: {jobTemplate: {spec: {template: {spec: {initContainers: [{name: "dump"}],
-         containers: [{name: "upload", image: "git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2@sha256:1", env: [{name: "BUCKET", value: "b"}], securityContext: {runAsUser: 1000}}]}}}}}}})}' >"$STATE/cluster.json"
+         containers: [{name: "upload", image: "git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2@sha256:1", env: [{name: "BUCKET", value: "b"}], securityContext: {runAsUser: 1000}}]}}}}}}}
+       + ([("source-controller", "kustomize-controller", "helm-controller", "notification-controller") as $n | replicaset("old"; $n; "3") + replicaset("new"; $n; "2") + {"flux-system/deployments/\($n)": {
+           metadata: {name: $n, uid: $n, generation: 1, annotations: {"deployment.kubernetes.io/revision": "3"}}, spec: ({replicas: 1} + template("old"; $n)),
+           status: {observedGeneration: 1, replicas: 1, updatedReplicas: 1, readyReplicas: 1}}}] | add))}' >"$STATE/cluster.json"
   [ -z "${1:-}" ] || turn "$1"
 }
 ask() { # <id> <part> <phase> <deadline, seconds from now>
   turn ".objects[\"factory/configmap/part-move\"] = {data: {id: \"$1\", part: \"$2\", phase: \"$3\", deadline: \"$(stamp "$4")\"}}"
 }
+# every controller runs its new version, which reconciles nothing
+new_flux='reduce ("source-controller", "kustomize-controller", "helm-controller", "notification-controller") as $n (.flux = "new is broken";
+  .objects["flux-system/replicasets/\($n)-new"] as $set | .objects["flux-system/deployments/\($n)"] |= (.spec.template = $set.spec.template | .metadata.annotations["deployment.kubernetes.io/revision"] = "4")
+  | .objects["flux-system/replicasets/\($n)-new"].metadata.annotations["deployment.kubernetes.io/revision"] = "4")'
 # the new version ran and changed the data, and the revert is on main
 moves() { # <part>
   turn "(.dbs |= with_entries(if (.key | startswith(\"$1\")) then .value = \"new\" else . end))
     | (if \"$1\" == \"forgejo\" then .repos = \"new\" elif \"$1\" == \"openbao\" then .bao.data = \"new\" else . end)
-    | .helm[\"$1\"] |= (map(.status = \"superseded\") + [{revision: 8, status: \"deployed\", manifest: \"new\"}]) | .main = \"main@3\" | .applied = \"main@2\""
+    | (if \"$1\" == \"flux\" then $new_flux else .helm[\"$1\"] |= (map(.status = \"superseded\") + [{revision: 8, status: \"deployed\", manifest: \"new\"}]) end) | .main = \"main@3\" | .applied = \"main@2\""
 }
 once() { # one run, 2 minutes after the last; sets line and code
   turn '.now += 120'
@@ -97,16 +107,21 @@ kept() { # <name> <part> <the backups on the volume>
 # every database, repository and snapshot is the old one, no old version met
 # new data, and factoryd's own database is untouched
 is_old='([.dbs[] | select(. != "factoryd")] | all(. == "old")) and .repos == "old" and .bao == {initialized: true, sealed: false, data: "old", key: "parts"}
-  and .met == [] and .aside == null and .dbs.gateway == "factoryd" and (.dbs | length) == 5 and ([.objects[] | .spec.replicas? // empty] | all(. == 1))'
+  and .met == [] and .aside == null and .dbs.gateway == "factoryd" and (.dbs | length) == 5 and ([.objects[] | .spec.replicas? // empty] | all(. == 1))
+  and ([.objects | to_entries[] | select(.key | startswith("flux-system/deployments/")) | .value.spec.template.spec.containers[0].image | startswith("old/")] | length == 4 and all)'
 suspended='.objects["flux-system/kustomization/platform"].spec.suspend'
 
 whole_part() { # <part>: backup, restore, and a kill after each write
   part=$1
-  hr="$(case $part in forgejo) echo forgejo ;; *) echo platform ;; esac)/helmrelease/$part"
+  hr="$(case $part in forgejo) echo forgejo ;; *) echo platform ;; esac)/helmrelease/$part" bases=1 few=6 on="Flux applied main@3 and runs again"
+  if [ "$part" = flux ]; then
+    # its backup is one run
+    hr=flux-system/kustomization/flux-system few=3 on="goes on with main@3" bases=0 suspended=".objects[\"$hr\"].spec.suspend"
+  fi
   cluster
   ask m1 "$part" backup 3600
   until_answer "$part: backup" backed-up
-  holds "$suspended == null and ([.objects | keys[] | select(contains(\"backups.\"))] | length) == 1"
+  holds "$suspended == null and ([.objects | keys[] | select(contains(\"backups.\"))] | length) == $bases"
   report "$part: a base backup, and Flux goes on" $? ""
   turn '.log = []'
   run "$part: the answered ask is not done twice" 0 "is answered: backed-up" '.log == []'
@@ -121,7 +136,7 @@ whole_part() { # <part>: backup, restore, and a kill after each write
   run "$part: the answered restore is not done twice" 0 "is answered: restored" '.log == []'
   ask m1 "$part" reverted 0
   run "$part: Flux reads main" 0 "Flux reads main again"
-  run "$part: Flux goes on" 0 "Flux applied main@3 and runs again" "$suspended == false and .objects[\"$hr\"].spec.suspend == false and .met == []"
+  run "$part: Flux goes on" 0 "$on" "$suspended == false and .objects[\"$hr\"].spec.suspend == false and .met == []"
   run "$part: over" 0 "nothing to do"
 
   # a run killed after each of its writes, in the backup and in the restore
@@ -146,7 +161,7 @@ whole_part() { # <part>: backup, restore, and a kill after each write
       ! holds '.kill > 0' || break
     done
     reached=1
-    [ $n -le 6 ] || reached=0
+    [ $n -le $few ] || reached=0
     report "$part: the kills reached the end of the $phase" $reached "only $n writes"
     if [ $phase = backup ]; then
       kept "$part: one whole backup" "$part" m1
@@ -158,7 +173,7 @@ if [ $# = 1 ]; then
   echo "$pass $fail"
   exit
 fi
-for part in forgejo temporal litellm openbao; do sh "$0" $part >"$STATE/$part.log" 2>&1 & done
+for part in forgejo temporal litellm openbao flux; do sh "$0" $part >"$STATE/$part.log" 2>&1 & done
 
 cluster
 run "no ask" 0 "asks nothing" '.log == []'
@@ -254,6 +269,57 @@ for part in cnpg-operator barman-plugin; do
   ask m2 $part backup 3600
   until_answer "$part: the next move" backed-up
 done
+
+# Flux itself, whose controllers go back
+images='[.objects | to_entries[] | select(.key | startswith("flux-system/deployments/")) | .value.spec.template.spec.containers[0].image | split("/")[0]] | unique'
+flux_moved() { # <jq change after the move>
+  cluster
+  ask m1 flux backup 3600
+  until_answer "flux: backup" backed-up
+  moves flux
+  turn "$1"
+  ask m1 flux restore 3600
+}
+cluster '.admits = false'
+ask m1 flux backup 3600
+run "flux: a way back that is refused is found before the move" 0 "bring the policy part-guard-flux up to date" "$state.phase == \"failed\""
+cluster '.objects["flux-system/deployments/helm-controller"].status.readyReplicas = 0'
+ask m1 flux backup 3600
+run "flux: a sick controller does not move" 0 "helm-controller is not rolled out" "$state.phase == \"failed\""
+cluster '.objects["flux-system/kustomization/flux-system"].status.conditions[0].status = "False"'
+ask m1 flux backup 3600
+run "flux: a sick Flux does not move" 0 "is not ready" "$state.phase == \"failed\""
+flux_moved .
+run "flux: held" 0 "the next run takes its controllers back" "($images) == [\"new\"]"
+turn '.race = [1, "ended"] | .reads = 0'
+run "flux: the ask ends before the first undo" 0 "nothing was touched, and Flux goes on" "($images) == [\"new\"] and .met == []"
+flux_moved .
+run "flux: held" 0 "the next run takes its controllers back"
+turn '.race = [2, "ended"] | .reads = 0'
+run "flux: the ask ends after the last look at it" 0 "its controllers go back" ".seen == \"m1\" and .met == []"
+flux_moved .
+run "flux: held" 0 "the next run takes its controllers back"
+run "flux: undone" 0 "its controllers go back" "($images) == [\"old\"]"
+turn "$new_flux"
+run "flux: the new Flux had its own move in hand" 0 "runs its new version again"
+until_answer "flux: undone once more" restored
+holds "$is_old"
+report "flux: old again" $? ""
+flux_moved 'del(.objects["flux-system/replicasets/helm-controller-old"])'
+until_answer "flux: the old set is gone" failed
+[ "$code" = 1 ] && holds "($state.why | contains(\"helm-controller-old, which ran before the move, is gone\")) and ([.objects[] | .spec.replicas? // empty] | all(. == 1))"
+report "flux: a failed way back stops no workload" $? "exit $code"
+flux_moved '.starts = false'
+until_answer "flux: the old controllers do not start" failed
+holds "$state.why | contains(\"not ready: source-controller kustomize-controller\")"
+report "flux: why" $? ""
+flux_moved '.flux = "broken"'
+until_answer "flux: the old controllers do not reconcile" failed
+holds "($state.why | contains(\"have not read main\")) and $state.held == \"m1\""
+report "flux: why, and held" $? ""
+turn '.flux = "works"'
+ask m1 flux restore 7200
+until_answer "flux: asked again" restored
 
 # a backup that fails changes nothing and ends no run in red
 backup_fails() { # <name> <part> <jq change> <text of why>
@@ -725,7 +791,7 @@ if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
 fi
 
 wait
-for part in forgejo temporal litellm openbao; do
+for part in forgejo temporal litellm openbao flux; do
   read -r p f <<LAST
 $(tail -n 1 "$STATE/$part.log")
 LAST

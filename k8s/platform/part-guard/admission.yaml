@@ -73,3 +73,80 @@ metadata: {name: part-guard}
 spec:
   policyName: part-guard
   validationActions: [Deny]
+---
+# What the job may change of Flux: it suspends and asks for a reconcile, and it
+# takes a controller back to an earlier rollout. RBAC bounds the objects, not
+# their fields, and each of these patches could otherwise make Flux apply
+# another source or run another program with Flux's rights. A template may hold
+# only what the maker's own Deployments hold. The backup of the part flux tries
+# the running templates against this policy, so a new release that brings a new
+# field or argument stops the next move before it starts.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: part-guard-flux}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: flux-system}
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [deployments]
+      - apiGroups: [kustomize.toolkit.fluxcd.io, source.toolkit.fluxcd.io]
+        apiVersions: ["*"]
+        operations: [UPDATE]
+        resources: [kustomizations, gitrepositories]
+  matchConditions:
+    - name: the-job
+      expression: request.userInfo.username == 'system:serviceaccount:part-guard:part-guard'
+  variables:
+    # the one field of the spec that the job may change
+    - name: free
+      expression: "request.kind.kind == 'Deployment' ? 'template' : 'suspend'"
+    - name: pod
+      expression: "request.kind.kind == 'Deployment' ? object.spec.template.spec : {}"
+    - name: was
+      expression: "request.kind.kind == 'Deployment' ? oldObject.spec.template.spec : {}"
+  validations:
+    - expression: >-
+        object.spec.all(k, k == variables.free || (k in oldObject.spec && object.spec[k] == oldObject.spec[k])) &&
+        oldObject.spec.all(k, k == variables.free || k in object.spec)
+      message: part-guard changes only spec.suspend of Flux's objects and spec.template of its controllers
+    - expression: >-
+        request.kind.kind != 'Deployment' || (
+          variables.pod.all(k, k in ['containers', 'volumes', 'serviceAccountName', 'serviceAccount', 'securityContext', 'priorityClassName',
+            'terminationGracePeriodSeconds', 'restartPolicy', 'dnsPolicy', 'schedulerName', 'nodeSelector']) &&
+          variables.pod.serviceAccountName == object.metadata.name &&
+          variables.pod.containers.size() == 1 &&
+          variables.pod.containers[0].all(k, k in ['name', 'image', 'imagePullPolicy', 'args', 'env', 'ports', 'livenessProbe', 'readinessProbe',
+            'resources', 'securityContext', 'volumeMounts', 'terminationMessagePath', 'terminationMessagePolicy']) &&
+          variables.pod.containers[0].image.matches('^ghcr[.]io/fluxcd/' + object.metadata.name + '(:v[0-9]+[.][0-9]+[.][0-9]+)?@sha256:[0-9a-f]{64}$'))
+      message: a template of Flux's controller holds one container with the maker's image by its digest, its own account, and no field that Flux's release does not set
+    - expression: >-
+        request.kind.kind != 'Deployment' || (
+          !('exec' in variables.pod.containers[0].livenessProbe) && !('exec' in variables.pod.containers[0].readinessProbe) &&
+          variables.pod.containers[0].securityContext.allowPrivilegeEscalation == false &&
+          !('privileged' in variables.pod.containers[0].securityContext) &&
+          variables.pod.volumes.all(v, 'emptyDir' in v || v in variables.was.volumes) &&
+          variables.pod.containers[0].env.all(e, e in variables.was.containers[0].env || e.name in ['RUNTIME_NAMESPACE', 'GOMEMLIMIT', 'TUF_ROOT']))
+      message: a template of Flux's controller runs no command, and mounts and reads nothing new
+    # clusters/sf/flux-system/kustomization.yaml adds the two lockdown flags
+    - expression: >-
+        request.kind.kind != 'Deployment' || (
+          variables.pod.containers[0].args.all(a, a in variables.was.containers[0].args || a in [
+            '--events-addr=http://notification-controller.flux-system.svc.cluster.local./',
+            '--events-addr=http://notification-controller.$(RUNTIME_NAMESPACE).svc.cluster.local./',
+            '--watch-all-namespaces', '--watch-all-namespaces=true', '--log-level=info', '--log-encoding=json', '--enable-leader-election',
+            '--storage-path=/data', '--storage-adv-addr=source-controller.$(RUNTIME_NAMESPACE).svc.cluster.local.']) &&
+          (object.metadata.name != 'kustomize-controller' ||
+            ['--no-remote-bases=true', '--default-service-account=default'].all(a, a in variables.pod.containers[0].args && a in variables.was.containers[0].args)))
+      message: a template of Flux's controller has the arguments of its release and keeps the lockdown of kustomize-controller
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: part-guard-flux}
+spec:
+  policyName: part-guard-flux
+  validationActions: [Deny]

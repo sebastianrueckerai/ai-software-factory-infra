@@ -1,7 +1,7 @@
 # The guard of the parts
 
 A part is a piece of the cluster that moves to a new version as one: Forgejo,
-Temporal, LiteLLM, OpenBao, Postgres, its operator, the Barman plugin. A new
+Temporal, LiteLLM, OpenBao, Postgres, its operator, the Barman plugin, Flux. A new
 version can change stored data. CronJob `part-guard` makes a backup before
 such a move and restores it when the move fails. It runs every 2 minutes,
 does one step per run and needs no model. Without an ask it does nothing.
@@ -79,8 +79,9 @@ What else factoryd may rely on in `part-guard/state`:
 | `litellm` | `pg_dump` of `litellm` | Every row of the dump |
 | `openbao` | A raft snapshot | The hashes inside it, and a throwaway OpenBao of the running image starts on it and shows the seal of the live one |
 | `postgres`, `cnpg-operator`, `barman-plugin` | None | |
+| `flux` | The names of the ReplicaSets that its four controllers run | Each controller is rolled out, and the admission policy lets the guard take it back |
 
-Every backup ends with a CNPG `Backup` of the whole database cluster, a
+Every backup but the one of `flux` ends with a CNPG `Backup` of the whole database cluster, a
 restore point of the same name (`part-guard-<key>-<try>`) and a new WAL file,
 which must reach the archive.
 
@@ -170,6 +171,40 @@ What a restore does not bring back:
 - Temporal: the steps since the backup, which run again.
 - LiteLLM: the spend rows since the backup.
 
+### Flux itself
+
+Flux stores nothing, but a broken Flux cannot apply the revert of its own move.
+So the guard takes its controllers back, by `kubectl rollout undo` to the
+ReplicaSets of the backup, and leaves the rest of the release to the revert:
+
+1. `hold`: suspend Flux's part `flux-system`. Main still names the new version,
+   and the old controllers would apply it again. `platform` goes on.
+2. `undo`: each controller that does not run its old ReplicaSet goes back to it.
+3. `back`: all four are ready on the old ReplicaSets. When one runs the new
+   version again, `undo` is repeated.
+4. `answers`: the old controllers read main and take a request to reconcile
+   `platform`. Only then the answer is `restored`.
+
+After `reverted` the guard makes Flux read main and lets `flux-system` go on. It
+clears `held` right then: whether the old Flux applies main is factoryd's to
+judge, by the chain.
+A failed way back leaves the controllers as they are and `flux-system` held.
+
+**The kinds stay new.** The undo does not touch Flux's CustomResourceDefinitions.
+The old controllers work with the new ones as long as these serve the versions
+that the old ones read, which Flux's minors do for the version before. But a
+release that stores a kind in a new version cannot be reverted: Kubernetes
+refuses a definition without a version that is in its `status.storedVersions`.
+v2.10 is such a release, for Alert and Provider. No patch release from v2.9.4 to
+v2.9.6 or from v2.10.0 to v2.10.2 changed a definition.
+
+**So a failed move over such a step has no automatic way back**, as a failed move
+of Kubernetes has none. Nothing stops such a move before it starts. When it
+fails, the old controllers run again on the new kinds, main names the old
+version, and Flux's part `flux-system` cannot apply it. `platform` waits for it,
+so no change of the platform reaches the cluster. The card asks a human, and
+"By hand" below tells the way.
+
 ## The rights, and what they mean
 
 [access.yaml](access.yaml) lists each right with its reason. Three of them are
@@ -182,6 +217,15 @@ wide:
 - **Execution in every pod of both namespaces.** In a database pod it is the
   superuser of every database, factoryd's own among them.
 - **Jobs in both namespaces.** A Job can mount every Secret and volume there.
+
+A fourth right would be wider still: whoever may patch a Deployment of Flux could
+run any program as a cluster admin, and whoever may patch Flux's objects could
+make it apply another source. The admission policy `part-guard-flux` takes that
+away. The guard changes `spec.suspend` of Flux's parts, asks for a reconcile, and
+writes into the four controllers only a template with the maker's image by its
+digest and the arguments of Flux's release. A backup of `flux` tries the running
+templates against that policy, so a release with a new argument stops the next
+move before it starts: add the argument to the policy then.
 
 Whoever controls this job controls the platform. So a human approves every
 change of this directory (`factory/policy.yaml`) but the image in
@@ -246,6 +290,36 @@ the StatefulSet is at 0. Main must name the new version.
 4. Say `ended`. The guard scales OpenBao up and lets Flux go on:
 
        ask ended "$(state held)" "$(state held_part)" 0
+
+**Flux does not come back after its own move** (part `flux`, answer `failed`):
+`why` names the controller. Take it back as a cluster admin:
+
+    kubectl -n flux-system rollout history deployment/kustomize-controller
+    kubectl -n flux-system rollout undo deployment/kustomize-controller --to-revision=<n>
+
+Then ask `restore` again. When all four are ready and reconcile, the guard
+answers `restored`.
+
+**Flux's old version cannot be applied** (the card of the part `flux` says that
+main holds the old version and that `flux/flux-system` failed). This names the
+reason:
+
+    kubectl -n flux-system get kustomization flux-system
+
+When it is `status.storedVersions`, make the kinds store the old version again,
+as a cluster admin. For Alert and Provider after v2.10:
+
+    for kind in alerts providers; do
+      crd=$kind.notification.toolkit.fluxcd.io
+      kubectl get crd $crd -o json | jq '.spec.versions[] |= (.storage = (.name == "v1beta3"))' | kubectl replace -f -
+      kubectl get $kind.v1beta3.notification.toolkit.fluxcd.io -A -o json | kubectl replace -f -
+      kubectl patch crd $crd --subresource status --type merge -p '{"status": {"storedVersions": ["v1beta3"]}}'
+    done
+    kubectl -n flux-system annotate kustomization flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite
+
+When `flux-system` is Ready, choose "Merge the
+revert" on the card: main holds the old version already, so the card only waits
+for the green chain and ends.
 
 **The database cluster**: no program restores it, because that rolls back
 every database, factoryd's own with its record of the move among them. Follow
