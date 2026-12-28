@@ -99,6 +99,20 @@ which must reach the archive.
   stays free: for a dump beside the size of the databases, for a load beside
   three times that size (the dump, the rows, their WAL).
 
+### The database's operator and plugin
+
+`cnpg-operator` and `barman-plugin` store nothing of their own. So their way
+back after a failed move is the revert of the merge, and `restore: proven` in
+the project file means for them that this way back was proven on a trial. An ask
+to restore one of them is answered `restored` at once: nothing was restored,
+nothing is held, and Flux runs on, since it must apply the revert. Without a
+verdict nothing happens either, because only factoryd can land a revert. The
+base backup before such a move is the last resort, and a human restores it.
+
+A restore of `postgres` is refused: it would roll back every database. So its
+major never gets `restore: proven`. A patch of it changes no stored data and
+moves without the guard.
+
 ### OpenBao's key
 
 A snapshot opens only with the parts of the unseal key from its own time.

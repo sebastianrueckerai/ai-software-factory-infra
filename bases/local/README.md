@@ -152,8 +152,9 @@ vain. Then name a commit whose configuration the live code takes:
 `base trial part-guard PART` proves the job `k8s/platform/part-guard` on
 `forgejo`, `temporal`, `litellm` or `openbao`. It needs a trial that is up.
 
-1. It makes the trial's own place for backups (`backups/`): the Barman plugin
-   and the CronJob `forgejo-dump`, both on a bucket of the trial's S3 server.
+1. It makes the trial's own place for backups (`backups/`): the store of the
+   Barman plugin and the CronJob `forgejo-dump`, both on a bucket of the
+   trial's S3 server.
    The refusal of the live buckets stays and reads these files too.
 2. It applies the job of this tree, each minute, and suspends Flux's part
    `part-guard` for that time.
@@ -168,8 +169,21 @@ vain. Then name a commit whose configuration the live code takes:
 7. It says `reverted`. Flux must go on, and the part must still answer with
    the old data.
 
-For `postgres`, `cnpg-operator` and `barman-plugin` it makes the backup, and
-the guard must refuse the restore.
+For `postgres` it makes the backup, and the guard must refuse the restore.
+
+`cnpg-operator` and `barman-plugin` store nothing, so their way back is the
+revert. The command writes a word before the move and one after it, takes the
+move back by a commit, and wants both words. After each step the WAL must reach
+the archive and a `Backup` must complete. With two versions, `postgres` does the
+same without the guard:
+
+    bases/local/base trial part-guard cnpg-operator 1.30.1 1.31.0
+    bases/local/base trial part-guard barman-plugin v0.15.0 v0.16.0
+    bases/local/base trial part-guard postgres 18.6-system-trixie 18.7-system-trixie
+
+The newer versions come from this tree's `upstream-images.txt` and
+`upstream-files.txt`. The trial's cluster has one instance, so an update
+restarts it. The live one has three and promotes a replica first.
 
 Without a version change the rollback finds nearly the same objects, so the
 proof that counts makes a real move:

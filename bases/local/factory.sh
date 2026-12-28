@@ -414,8 +414,6 @@ backups() {
   address=$(kubectl -n factory get service s3 -o jsonpath='{.spec.clusterIP}')
   kubectl kustomize --load-restrictor LoadRestrictionsNone "$here/backups" | sed "s/S3_ADDRESS/$address/" >"$R/backups.yaml"
   refuse "$R/backups.yaml"
-  kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/cnpg/barman" >/dev/null
-  kubectl -n cnpg-system wait --for=condition=Available deploy --all --timeout=10m >/dev/null
   kubectl apply --server-side --force-conflicts -f "$R/backups.yaml" >/dev/null
   kubectl -n platform patch cluster sf-cluster --type merge --field-manager=local-base -p '{"spec": {"plugins": [
     {"name": "barman-cloud.cloudnative-pg.io", "isWALArchiver": true, "parameters": {"barmanObjectName": "trial-backups", "serverName": "trial"}}]}}' >/dev/null
@@ -532,11 +530,15 @@ images() {
     temporal) echo docker.io/temporalio/server docker.io/temporalio/admin-tools ;;
     litellm) echo ghcr.io/berriai/litellm ;;
     openbao) echo quay.io/openbao/openbao ;;
+    cnpg-operator) echo ghcr.io/cloudnative-pg/cloudnative-pg ;;
+    barman-plugin) echo ghcr.io/cloudnative-pg/plugin-barman-cloud ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar ;;
+    postgres) echo ghcr.io/cloudnative-pg/postgresql ;;
   esac
 }
 # the tags that the part's Deployments and StatefulSets run
 running() {
-  kubectl get pods -A -l "app.kubernetes.io/instance=$part" -o json | jq -r --arg image "$(images | cut -d' ' -f1)" '
+  $data && of=app.kubernetes.io/instance=$part || of=""
+  kubectl get pods -A -l "$of" -o json | jq -r --arg image "$(images | cut -d' ' -f1)" '
     [.items[] | select(all(.metadata.ownerReferences[]?; .kind != "Job")) | .spec.containers[].image | select(contains($image + ":"))
       | split("@")[0] | split(":") | last] | unique | join(",")'
 }
@@ -553,10 +555,16 @@ chart_image() {
 # that the live store has for it, or its maker, and copied into the trial's store
 pin() {
   image=$1 tag=$2
-  digest=$(live crane digest --platform linux/amd64 "git.aisoftwarefactory.world/upstream/$image:$tag" 2>/dev/null) ||
-    digest=$(live crane digest --platform linux/amd64 "$image:$tag") ||
-    die "neither the live store nor the maker has $image:$tag"
-  copy_image "upstream/$image" "$digest" || die "$image:$tag was not copied"
+  if $data; then
+    digest=$(live crane digest --platform linux/amd64 "git.aisoftwarefactory.world/upstream/$image:$tag" 2>/dev/null) ||
+      digest=$(live crane digest --platform linux/amd64 "$image:$tag") ||
+      die "neither the live store nor the maker has $image:$tag"
+    copy_image "upstream/$image" "$digest" || die "$image:$tag was not copied"
+  else
+    # the node pulls the database's images from their maker
+    digest=$(sed -n "s|^$image:$tag@\(sha256:[0-9a-f]*\).*|\1|p" "$repo/upstream-images.txt")
+    [ -n "$digest" ] || die "upstream-images.txt does not name $image:$tag"
+  fi
   # the lines after the image's own pin marker, up to the first that is none
   awk -v pin="# pin $image" -v tag="$tag" -v digest="$digest" '
     { line = $0; sub(/^ */, "", line) }
@@ -564,7 +572,7 @@ pin() {
     hit && line !~ /^#/ {
       gsub(/sha256:[0-9a-f][0-9a-f]*/, digest)
       if ($0 ~ /tag: "[^"@]*"/) { short = tag; sub(/-rootless$/, "", short); sub(/tag: "[^"]*"/, "tag: \"" short "\"") }
-      else if ($0 ~ /tag: "/) sub(/tag: "[^@]*@/, "tag: \"" tag "@")
+      else if ($0 ~ /[tT]ag: "/) sub(/ag: "[^@]*@/, "ag: \"" tag "@")
       else sub(/:[^:@]*@sha256/, ":" tag "@sha256")
       hit = 0
     }
@@ -582,10 +590,25 @@ fetch_main() {
   g factory-admin "$repo" fetch -q "$FJ/sf/ai-software-factory-infra.git" main
   parent=$(git -C "$repo" rev-parse FETCH_HEAD)
 }
-# <tag> [<chart version>]: the part's images, and its chart, in the file of the
-# trial's main
+# <package>: the maker's manifest that upstream-files.txt names, in $work/copy
+copy_manifest() {
+  read -r _ version _ url sum _ <<EOF
+$(grep "^$1 " "$repo/upstream-files.txt")
+EOF
+  live curl -fsSL "$url" >"$work/copy"
+  echo "$sum  $work/copy" | sha256sum -c >/dev/null || die "$url is not the file of upstream-files.txt"
+  echo "copied the manifest $1 $version"
+}
+# <tag> [<chart version>]: the part's images, and its chart or its maker's
+# manifest, in the files of the trial's main
 commit_version() {
-  file=k8s/platform/$part/helmrelease.yaml
+  copy=""
+  case $part in
+    cnpg-operator) file=k8s/platform/cnpg/operator/kustomization.yaml copy=cnpg-operator ;;
+    barman-plugin) file=k8s/platform/cnpg/barman/kustomization.yaml copy=barman-cloud-plugin ;;
+    postgres) file=k8s/platform/cnpg/cluster.yaml ;;
+    *) file=k8s/platform/$part/helmrelease.yaml ;;
+  esac
   work=$(mktemp -d) && [ -d "$work" ] || die "no directory for the change"
   fetch_main
   git -C "$repo" show "$parent:$file" >"$work/file"
@@ -604,6 +627,10 @@ commit_version() {
   store_logout
   blob=$(git -C "$repo" hash-object -w "$work/file")
   GIT_INDEX_FILE=$work/index git -C "$repo" read-tree "$parent"
+  if [ -n "$copy" ]; then
+    copy_manifest "$copy"
+    GIT_INDEX_FILE=$work/index git -C "$repo" update-index --cacheinfo "100644,$(git -C "$repo" hash-object -w "$work/copy"),${file%/*}/manifest.yaml"
+  fi
   GIT_INDEX_FILE=$work/index git -C "$repo" update-index --cacheinfo "100644,$blob,$file"
   tree=$(GIT_INDEX_FILE=$work/index git -C "$repo" write-tree)
   rm -rf "${work:?}"
@@ -650,6 +677,59 @@ cronjobs() {
     echo "a run of the CronJob $ns/$cron completed"
   done
 }
+# the words written into a database of the cluster, which nothing may take back
+word() { # <word>
+  psql -d app -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS part_guard_words (word text)" -c "INSERT INTO part_guard_words VALUES ('$1')"
+}
+words() { # <the words that must be there>
+  seen=$(psql -d app -c "SELECT string_agg(word, ' ') FROM part_guard_words")
+  [ "$seen" = "$1" ] || die "the database app holds the words '$seen', not '$1'"
+  echo "the database app holds the words: $seen"
+}
+# <tag>: until Flux applied main, the part runs the tag and the cluster is
+# healthy, a whole minute long: the operator touches the instances only after
+# it took over
+settled() {
+  fetch_main
+  t0=$(date +%s) good=0
+  while [ $good -lt 6 ]; do
+    [ $(($(date +%s) - t0)) -lt 1800 ] || die "after 30 minutes $part runs $(running), and the cluster is: $(kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.phase}')"
+    if runs "$1" && kubectl -n flux-system get kustomization platform -o json | jq -e --arg r "$parent" '(.status.lastAppliedRevision // "") | endswith($r)' >/dev/null &&
+      kubectl -n cnpg-system get deploy -o json | jq -e 'all(.items[]; .status.observedGeneration == .metadata.generation and .status.updatedReplicas == .spec.replicas and .status.readyReplicas == .spec.replicas and .status.replicas == .spec.replicas)' >/dev/null &&
+      kubectl -n platform get cluster sf-cluster -o json | jq -e '.status.phase == "Cluster in healthy state" and .status.readyInstances == .spec.instances' >/dev/null; then
+      good=$((good + 1))
+    else
+      good=0
+    fi
+    sleep 10
+  done
+  say "$part runs $1, and the cluster is healthy"
+  kubectl -n platform get pod sf-cluster-1 -o json | jq -r '"instance sf-cluster-1: made \(.metadata.creationTimestamp), \([.spec.initContainers[], .spec.containers[] | "\(.name) \(.image | split("@")[0] | split("/") | last)"] | join(", "))"'
+  psql -c "SELECT 'the server started at ' || pg_postmaster_start_time() || ', ' || split_part(version(), ' ', 2)"
+  kubectl -n factory rollout status deploy/factoryd --timeout=10m
+}
+# the WAL reaches the archive, and the plugin makes a base backup
+archives() {
+  from=$(psql -c "SELECT now()")
+  psql -c "SELECT pg_switch_wal()" >/dev/null
+  t0=$(date +%s)
+  until [ "$(psql -c "CREATE TABLE IF NOT EXISTS part_guard_wal (); DROP TABLE part_guard_wal; SELECT pg_switch_wal()" >/dev/null && psql -c "SELECT last_archived_time > '$from' AND last_archived_time > coalesce(last_failed_time, '-infinity') FROM pg_stat_archiver")" = t ]; do
+    [ $(($(date +%s) - t0)) -lt 600 ] || die "no WAL file reached the archive in 10 minutes"
+    sleep 5
+  done
+  name=part-guard-proof-$(date +%s)
+  kubectl create -f - >/dev/null <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: {name: $name, namespace: platform}
+spec:
+  cluster: {name: sf-cluster}
+  method: plugin
+  pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
+EOF
+  kubectl -n platform wait --for=jsonpath='{.status.phase}'=completed "backups.postgresql.cnpg.io/$name" --timeout=10m >/dev/null
+  echo "the WAL reaches the archive, and the Backup $name completed"
+}
 flux_held() { # <true or false>
   held=$(kubectl -n flux-system get kustomization platform -o json | jq '.spec.suspend // false')/$(kubectl get helmrelease -A -o json | jq --arg p "$part" '.items[] | select(.metadata.name == $p) | .spec.suspend // false')
   [ "$held" = "$1/$1" ]
@@ -658,26 +738,76 @@ flux_held() { # <true or false>
 case $1 in
   part-guard)
     part=${2:-} old=${3:-} new=${4:-} chart=${5:-}
-    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin"
+    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin [OLD NEW]"
     case $part in
       forgejo | temporal | litellm | openbao) data=true ;;
       postgres | cnpg-operator | barman-plugin) data=false ;;
       *) die "$usage" ;;
     esac
     if [ -n "$old" ]; then
-      { [ -n "$new" ] && $data; } || die "$usage"
-      runs "$old" || die "$part runs $(running), not $old. A downgrade on migrated data proves nothing: set $old in this tree's k8s/platform/$part/helmrelease.yaml, then build the trial again"
+      [ -n "$new" ] || die "$usage"
+      runs "$old" || die "$part runs $(running), not $old. A downgrade on migrated data proves nothing: set $old in this tree's k8s/platform, then build the trial again"
     fi
     say "the trial's own place for backups"
     backups
     say "the job of this tree"
     guard
     id=proof-$(date +%s)
+    if ! $data; then
+      psql -d app -c "DROP TABLE IF EXISTS part_guard_words" >/dev/null
+      word before
+      archives
+    fi
+    if [ "$part" = postgres ] && [ -n "$old" ]; then
+      say "a patch of Postgres is a plain move: no guard, and the way back is the revert"
+      fetch_main
+      main=$parent
+      commit_version "$new"
+      settled "$new"
+      words before
+      word after
+      archives
+      say "main names $old again"
+      fetch_main
+      commit_tree "$main^{tree}"
+      settled "$old"
+      words "before after"
+      archives
+      exit 0
+    fi
     mark before
     before=$(running)
     ! $data || schema_before=$(schema)
     ask backup 3600
     answered backed-up
+    if ! $data && [ "$part" != postgres ]; then
+      fetch_main
+      main=$parent
+      ask merge 10800
+      if [ -n "$old" ]; then
+        say "$part from $old to $new, by a commit on the trial's main"
+        commit_version "$new"
+        settled "$new"
+      fi
+      words before
+      word after
+      archives
+      say "the way back: nothing is restored, the revert of the merge is all"
+      ask restore 3600
+      answered restored
+      [ "$(kubectl -n flux-system get kustomization platform -o json | jq '.spec.suspend // false')" = false ] || die "Flux is held, so it cannot apply the revert"
+      if [ -n "$old" ]; then
+        fetch_main
+        commit_tree "$main^{tree}"
+      fi
+      ask reverted 0
+      settled "${old:-$before}"
+      words "before after"
+      archives
+      kubectl -n part-guard get configmap state -o json | jq -e '[.data | .held, .touched, .stopped] | all(. == null or . == "")' >/dev/null || die "the guard still holds the move"
+      kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
+      exit 0
+    fi
     if ! $data; then
       ask restore 3600
       answered failed
@@ -748,6 +878,7 @@ case $1 in
     seed
     dummies
     say "Postgres"
+    pick "$R/platform.yaml" ServiceAccount sf-cluster | kubectl apply -f - >/dev/null
     pick "$R/platform.yaml" 'Cluster|Database' '.*' | kubectl apply -f - >/dev/null
     until kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null 2>&1; do sleep 10; done
     # the read-only role factory_reader before factoryd boots: its grant migration
