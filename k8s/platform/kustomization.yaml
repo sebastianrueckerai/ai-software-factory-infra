@@ -30,3 +30,4 @@ resources:
   - gvisor-runtimeclass.yaml
   - priority-classes.yaml
   - factoryd-reader.yaml
+  - shared-maps.yaml

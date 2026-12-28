@@ -1,0 +1,42 @@
+# Not in k8s/platform/kustomization.yaml yet: this is the release that
+# scripts/cilium-install makes, for Flux to take over once the trial has shown
+# that nothing changes at the takeover (README.md, "Cilium stays outside
+# Flux").
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: cilium
+  # the CLI keeps its release here; from another namespace Flux would not find
+  # it and would install a second Cilium
+  namespace: kube-system
+  # a prune would uninstall the network that Flux itself runs over
+  annotations: {kustomize.toolkit.fluxcd.io/prune: disabled}
+spec:
+  interval: 10m
+  releaseName: cilium
+  # the agents roll one node at a time
+  timeout: 15m
+  # The release exists, so Flux upgrades it. Should it not find it, it installs,
+  # and the remediation of a failed install is an uninstall: another try
+  # leaves what runs in place.
+  install: {strategy: {name: RetryOnFailure}}
+  upgrade: {remediation: {retries: 3}}
+  chart:
+    spec:
+      chart: cilium
+      version: 1.20.6
+      sourceRef: {kind: HelmRepository, name: upstream, namespace: flux-system}
+  valuesFrom: [{kind: ConfigMap, name: cilium-values}]
+  values:
+    # What the CLI finds by itself at an install. A wrong cluster name gives
+    # every pod a new identity: compare with
+    # helm -n kube-system get values cilium
+    cluster: {name: sf}
+    routingMode: tunnel
+    tunnelProtocol: vxlan
+    # the digests of upstream-images.txt
+    image: {digest: "sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37"}
+    operator:
+      replicas: 1
+      image: {genericDigest: "sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652"}
+    envoy: {image: {tag: v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8, digest: "sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e"}}

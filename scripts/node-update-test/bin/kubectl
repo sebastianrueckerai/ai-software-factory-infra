@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+# A cluster in $STATE/cluster.json, as kubectl, talosctl and date answer for it
+# (the three names link here). Every write lands in the file; the test turns
+# its keys to make a node come back old, sick or not at all.
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+FILE = Path(os.environ["STATE"]) / "cluster.json"
+c = json.loads(FILE.read_text())
+name, args = Path(sys.argv[0]).name, sys.argv[1:]
+
+
+def out(value):
+    print(value if isinstance(value, str) else json.dumps(value))
+
+
+def items(values):
+    out({"items": list(values)})
+
+
+def log(line):
+    c["log"].append(line)
+
+
+def after(flag):
+    return args[args.index(flag) + 1]
+
+
+def workload(kind, ns, workload_name, ready, wanted=1):
+    return {
+        "kind": kind,
+        "metadata": {"namespace": ns, "name": workload_name},
+        "spec": {"replicas": wanted},
+        "status": {"readyReplicas": ready},
+    }
+
+
+def restart(node, version):
+    node["talos"], node["boot"] = version, node["boot"] + 1
+
+
+def talosctl():
+    if args[:2] == ["version", "--client"]:
+        return out("Client:\nTalos " + c["talosctl"])
+    ip, rest = args[1], args[4:]
+    node = next(n for n in c["nodes"] if n["ip"] == ip)
+    if not node["up"]:
+        sys.exit(1)
+    if rest[0] == "version":
+        out(f"Client:\nTalos {c['talosctl']}\nServer:\n\tTag:  {node['talos']}")
+    elif rest[0] == "health":
+        cordoned = any(n["cordoned"] for n in c["nodes"])
+        if c["sick"] or cordoned:
+            sys.exit("sick")
+    elif rest[:2] == ["get", "extensions"]:
+        out(f"NODE\n{ip} runtime ExtensionStatus 1 1 schematic {c['schematic']}")
+    elif rest[0] == "upgrade":
+        log(f"upgrade {node['name']}")
+        c["image"] = after("--image")
+        version = after("--image").split("@")[0].rsplit(":", 1)[1]
+        c["now"] += c["upgrade_takes"]
+        if c["upgrade"] == "works":
+            restart(node, version)
+        elif c["upgrade"] == "goes-back":
+            restart(node, node["talos"])
+        elif c["upgrade"] == "dies":
+            node["up"] = False
+    elif rest[0] == "rollback":
+        log(f"rollback {node['name']}")
+        if c["rollback"] == "works":
+            restart(node, c["old"])
+    elif rest[:2] == ["etcd", "snapshot"]:
+        if c["snapshot"] == "fails":
+            sys.exit("no snapshot")
+        log("snapshot")
+        Path(rest[2]).write_text("etcd")
+    elif rest[0] == "upgrade-k8s":
+        log("upgrade-k8s")
+        if c["upgrade"] != "works":
+            sys.exit("no")
+        c["kubernetes"] = "v" + after("--to")
+        c["coredns"] = c["coredns_after"]
+    elif rest[:2] == ["etcd", "status"]:
+        if c["etcd"] == node["name"]:
+            sys.exit("no leader")
+    else:
+        sys.exit(f"talosctl stub: {args}")
+
+
+def get(what, ns):
+    if what == "nodes":
+        items(
+            {
+                "metadata": {"name": n["name"]},
+                "spec": {"unschedulable": n["cordoned"]},
+                "status": {
+                    "addresses": [{"type": "InternalIP", "address": n["ip"]}],
+                    "conditions": [{"type": "Ready", "status": str(n["up"])}],
+                    "nodeInfo": {
+                        "osImage": f"Talos ({n['talos']})",
+                        "bootID": str(n["boot"]),
+                        "kubeletVersion": c["kubernetes"],
+                    },
+                },
+            }
+            for n in c["nodes"]
+        )
+    elif what.startswith("namespaces,"):
+        items(
+            [
+                {
+                    "kind": "Namespace",
+                    "metadata": {"name": "shop", "labels": {"factory/project": "shop"}},
+                },
+                workload("Deployment", "shop", "broken", 0),
+                workload("Deployment", "platform", "litellm", c["litellm"]),
+            ]
+        )
+    elif what.startswith("clusters."):
+        items(
+            [
+                {
+                    "kind": "Cluster",
+                    "metadata": {"namespace": "platform", "name": "sf"},
+                    "spec": {"instances": 1},
+                    "status": {"readyInstances": 1, "currentPrimary": "sf-1"},
+                }
+            ]
+        )
+    elif what == "pod":
+        out(c["primary"])
+    elif what == "pods" and ns == "kube-system":
+        items(
+            [
+                {
+                    "metadata": {"name": "cilium"},
+                    "status": {
+                        "phase": "Running",
+                        "conditions": [{"type": "Ready", "status": str(not c["sick"])}],
+                    },
+                }
+            ]
+        )
+    elif what == "pods" and ns is None and "phase=Failed" in after("--field-selector"):
+        items(
+            {
+                "metadata": {
+                    "namespace": "kube-system",
+                    "name": p["name"],
+                    "uid": p["name"],
+                    "ownerReferences": [{"kind": p["owner"]}],
+                }
+            }
+            for p in c["dead"]
+        )
+    elif what == "pods" and ns is None:
+        node = after("--field-selector").split("=")[1]
+        items(
+            {
+                "metadata": {"namespace": p, "name": "session"},
+                "status": {"phase": "Running"},
+            }
+            for p in c["pods"].get(node, [])
+        )
+    elif what == "pods":
+        items(
+            {
+                "metadata": {"name": "run-" + u, "uid": u},
+                "status": {"phase": "Running"},
+            }
+            for u in c["runs"]
+        )
+    elif what == "persistentvolumeclaims":
+        items(
+            {
+                "metadata": {
+                    "annotations": {"volume.kubernetes.io/selected-node": n["name"]}
+                },
+                "spec": {"storageClassName": "local-path"},
+            }
+            for n in c["nodes"]
+            for _ in range(n["volumes"])
+        )
+    elif what == "persistentvolumeclaim":
+        out("persistentvolumeclaim/etcd-snapshots")
+    elif what == "lease":
+        out(c["lease"])
+    elif args[2] == "coredns":
+        labels = {"kustomize.toolkit.fluxcd.io/name": "platform"}
+        out({"metadata": {"labels": labels}, "data": {"Corefile": c["coredns"]}})
+    elif args[2] in c["configmaps"]:
+        out({"data": c["configmaps"][args[2]]})
+
+
+def patch_configmap():
+    if args[2] == "coredns":
+        written = json.loads(Path(after("--patch-file")).read_text())
+        c["coredns"] = written["data"]["Corefile"]
+        return
+    data = c["configmaps"][args[2]]
+    written = json.loads(after("-p"))["data"]
+    data.update(written)
+    out({"data": data})
+    # the run dies right after the write that sets this key to this value
+    if any(written.get(k) == v for k, v in c["dies_at"].items()):
+        c["dies_at"] = {}
+        kill_run()
+
+
+def kill_run():
+    FILE.write_text(json.dumps(c))
+    os.kill(int(os.environ["RUN"]), signal.SIGKILL)
+    sys.exit(1)
+
+
+def drain():
+    log(
+        f"drain {args[1]}" + (" deletes" if "--disable-eviction" in args else " evicts")
+    )
+    # Forgejo is tied to its node by its volume: away until the uncordon
+    if c["tied"] == args[1]:
+        c["litellm"] = 0
+    c["now"] += c["drain_takes"]
+    if c["drain"] == "killed":
+        c["drain"] = "works"
+        kill_run()
+    if c["drain"] == "fails":
+        FILE.write_text(json.dumps(c))
+        sys.exit("error: timed out")
+
+
+def kubectl():
+    global args
+    ns = after("-n") if args[0] == "-n" else None
+    args = args[2:] if ns else args
+    if args[0] == "get":
+        get(args[1], ns)
+    elif args[0] == "patch":
+        patch_configmap()
+    elif args[0] == "api-resources":
+        out("clusters.postgresql.cnpg.io")
+    elif args[0] == "version":
+        out({"serverVersion": {"gitVersion": c["kubernetes"]}})
+    elif args[0] == "replace":
+        c["lease"] = json.load(sys.stdin)
+    elif args[0] in ("cordon", "uncordon"):
+        node = next(n for n in c["nodes"] if n["name"] == args[1])
+        node["cordoned"] = args[0] == "cordon"
+        if args[0] == "uncordon":
+            c["uncordoned"].append(args[1])
+        if args[0] == "uncordon" and c["tied"] == args[1]:
+            c["litellm"] = 1
+    elif args[0] == "drain":
+        drain()
+    elif args[0] == "delete":
+        uid = json.load(sys.stdin)["preconditions"]["uid"]
+        c["dead"] = [p for p in c["dead"] if p["name"] != uid]
+        # the DaemonSet's next pod: the node is well once Cilium runs
+        c["sick"] = c["sick"] and uid != "cilium"
+    elif args[0] == "label":
+        node = next(n for n in c["nodes"] if n["name"] == args[2])
+        node["labelled"] = not args[-1].endswith("-")
+    else:
+        sys.exit(f"kubectl stub: {args}")
+
+
+if name == "date":
+    stamp = ["-d", f"@{c['now']}"]
+    given = args if "-d" in args else [*args, *stamp]
+    sys.exit(subprocess.run(["/bin/date", *given], check=False).returncode)
+talosctl() if name == "talosctl" else kubectl()
+FILE.write_text(json.dumps(c))

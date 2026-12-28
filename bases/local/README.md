@@ -5,14 +5,14 @@ one Docker container, so the host needs Docker and /dev/kvm only, no root.
 Above the base everything is the Hetzner factory's: the same Talos image
 and patches, Cilium, Flux, every manifest and image, the same three names.
 
-- `base NAME up|check|upgrade|save|restore|round|forget|recreate|down`
+- `base NAME up|check|upgrade|save|restore|round|node-update|part-guard|forget|recreate|openbao|down`
   builds, checks, upgrades, saves, puts back, recreates the container of
   and removes one instance: `local`,
   the live base (container `factory-local`, state in `~/factory-local`,
   three nodes of 12, 21 and 16 GB, ports 6443, 80, 443 and 50000-50002), `trial`, one
   node of 12 GB and 6 cores beside it (container `factory-trial` capped at
   17 GB, its node and a build VM, state in `~/factory-trial`, each port
-  10000 higher), or `trial3`,
+  11000 higher), or `trial3`,
   three nodes of 4 GB with the node layer only, to rehearse what only
   several nodes do (each port 15000 higher). Every port is bound on
   127.0.0.1 only.
@@ -23,7 +23,8 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   which `base` sets at its start: the host's own list is not used. On
   `local` and `trial` it also runs the build machines (below).
 - `talos-config.sh` writes the machine configs from `talos/patches.yaml`
-  and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`.
+  and `talos/node-<N>.yaml`, at the Kubernetes of `upstream-images.txt`, or
+  of the list that `UPSTREAM_IMAGES` names.
 - `shell` runs a command in the base's network, where the factory's names
   resolve to it: the runbook's commands that reach Forgejo run there.
 - `factory.sh` builds the factory's parts on the trial and runs its card
@@ -61,10 +62,12 @@ switches its primary away from the cordoned node first. A lone node has
 nowhere to move a pod to, so there the drain deletes. Either way the drain
 leaves OpenBao's server alone: its budget never lets it go, and its volume
 ties it to the node, so it stops with the reboot. OpenBao seals itself on
-every start; one step unseals it on both instances, with the key of the
-live seed file `~/repos/ai-software-factory/.env.seed` or the trial's
-`seed.env`. The same-schematic upgrade keeps the gVisor extension: v1.14.1
-to v1.14.8 on the trial, 2026-12-16.
+every start, and the nodes open it with their parts of its key
+(`scripts/openbao-parts`). Past 5 minutes the step opens it with the live
+seed file `~/repos/ai-software-factory/.env.seed` or the instance's
+`seed.env`, so a saved state from before the parts starts too. The
+same-schematic upgrade keeps the gVisor extension: v1.14.1 to v1.14.8 on
+the trial, 2026-12-16.
 
 ## The round
 
@@ -96,8 +99,10 @@ capped work (`factory-work.slice`) while it exists:
 
     bases/local/base trial up
     bases/local/base trial round v1.14.8 v1.37.4
+    bases/local/base trial part-guard litellm   # backup, broken data, restore of one part
     bases/local/base trial down   # container, disks, state, saved copy; refuses local
     bases/local/base trial3 up
+    bases/local/base trial3 openbao   # OpenBao alone, opened by each two of its three parts
     bases/local/base trial3 round v1.14.8 v1.37.4
     bases/local/base trial3 down
 
@@ -124,8 +129,7 @@ API before it uncordons sf-0. A stop leaves the pods it ended as failed;
 
 What the rehearsals do not prove for the live base: CNPG's switchover of
 its primary away from a drained node and the budgets of its instances,
-the drain leaving OpenBao's server in place on sf-1, the unseal with the
-live seed file's key (read, never used), a stop within docker's 300
+the drain leaving OpenBao's server in place on sf-1, a stop within docker's 300
 seconds under the live load, and the length of the copy of the live
 state. A restore rewinds everything the instance holds, and on the live
 base the database's archive in the backup bucket: `save` notes its moment
@@ -136,6 +140,125 @@ history thrown away would lead it past the restored primary. If the move
 fails, the instance stays stopped and `restore` says so. A restore does
 not rewind the push mirrors and the issues and comments on GitHub. Run the round while no card runs and outside 02:00 to 03:00 UTC,
 when the database's daily backup and Forgejo's dump run.
+
+The trial runs the code of the live factory. When this tree's `factory/` holds
+a key that only the next release knows, factoryd refuses it and `up` waits in
+vain. Then name a commit whose configuration the live code takes:
+
+    FACTORY_CONFIG=main bases/local/base trial up
+
+## The backups of a part on the trial
+
+`base trial part-guard PART` proves the job `k8s/platform/part-guard` on
+`forgejo`, `temporal`, `litellm` or `openbao`. It needs a trial that is up.
+
+1. It makes the trial's own place for backups (`backups/`): the Barman plugin
+   and the CronJob `forgejo-dump`, both on a bucket of the trial's S3 server.
+   The refusal of the live buckets stays and reads these files too.
+2. It applies the job of this tree, each minute, and suspends Flux's part
+   `part-guard` for that time.
+3. It writes a word into the part's data and asks for the backup.
+4. It changes the word and drops a table of the part (Forgejo: also a commit
+   in repository `sf/part-guard-proof`).
+5. It sets the move to `merge` with a deadline one minute away and gives no
+   verdict. The guard must restore by itself. Then the word, the table and the
+   repository must be the backup's, the part must answer and Flux must be held.
+6. It asks for the restore, as factoryd does later. The guard must answer
+   without a second restore.
+7. It says `reverted`. Flux must go on, and the part must still answer with
+   the old data.
+
+For `postgres`, `cnpg-operator` and `barman-plugin` it makes the backup, and
+the guard must refuse the restore.
+
+Without a version change the rollback finds nearly the same objects, so the
+proof that counts makes a real move:
+
+    bases/local/base trial part-guard openbao 2.6.3 2.7.3
+
+The two words are tags of the part's image. The part must run the older one:
+a downgrade on migrated data proves nothing. The command commits the newer
+one to the trial's main, and Flux applies it. After the restore it wants the
+older version to run, puts main back (Forgejo's restore does that by itself)
+and wants the older version again once Flux goes on. The chart stays the same.
+
+The trial's own store holds the older image alone, the one that this tree
+names. The command copies the newer one from the live store, which must be on
+and holds what the code repository's `upstream-images.txt` names. By the copy
+of that list here these moves exist:
+
+| Part | Older | Newer |
+|---|---|---|
+| `openbao` | 2.6.3 | 2.7.3 |
+| `temporal` | 1.32.0 | 1.32.3 |
+| `forgejo` | 17.0.1-rootless | 17.0.2-rootless |
+| `litellm` | 1.108.27 | none yet |
+
+The moves of Temporal and Forgejo are patches, which can bring no migration.
+For a proof with one, the list needs their next minor.
+
+## The job on a trial
+
+`k8s/platform/node-update` updates the nodes from inside the cluster
+(`talos/README.md`). `base trial|trial3 node-update TALOS K8S` runs it on a
+trial, towards these versions. It refuses `local`, where git
+switches the job on. It reads the digests of the two images from their makers
+with `crane`. On `trial` it suspends Flux's part `node-update` first, which
+would suspend the job again; the part stays so until `down`, so `check` does
+not end there any more.
+
+Build the trial one step behind, by a list of older versions, so that the job
+has a way to go. The versions here are examples:
+
+    sed -E 's|(installer/[0-9a-f]+):v[^@]*|\1:v1.14.8|; s|(kube-apiserver):v[^@]*|\1:v1.37.4|' \
+      upstream-images.txt > /tmp/older-images.txt
+    UPSTREAM_IMAGES=/tmp/older-images.txt bases/local/base trial3 up
+    bases/local/base trial3 node-update v1.15.0 v1.38.0
+
+Until factoryd answers the canary, and always on `trial3`, a human does:
+
+    id=$(kubectl -n factory get configmap node-canary-request -o jsonpath='{.data.id}')
+    kubectl -n factory create configmap node-canary-result --from-literal=id="$id" \
+      --from-literal=result=proven --dry-run=client -o yaml | kubectl apply -f -
+
+Every proof reads the job's lines and `kubectl get nodes`. On `trial3`, with
+three nodes:
+
+- **The session wait:** before the start, a pod that sleeps in a namespace
+  `factory-agents-t-1` on the node that the job cordons. The job must name it
+  and not drain; it goes on once the pod is deleted.
+- **The order and the lock:** one node at a time, the job never drains the
+  node it runs on, and of two runs at once one says that the other is at work.
+- **The failed canary:** answer `result=failed`. The node must return to the
+  old Talos by `talosctl rollback`, and no other node starts.
+- **The way back that Talos takes by itself:** right after the line
+  "restarted", run `talosctl rollback` on that node by hand. The job must
+  report that Talos went back.
+- **The interrupted drain:** a disruption budget that allows nothing for a
+  pod on the cordoned node. The job must say that the drain did not end, and
+  go on by itself once the budget is gone.
+- **The sick node:** as soon as the node is back on the new Talos, a pod in
+  `kube-system` with `nodeName` of that node and a readiness probe that fails
+  (Talos stops no kubelet through its API). The node must stay cordoned, and
+  after 15 minutes the job must mark the version and roll the node back, once
+  a session on it has ended.
+- **The wall:** `nc -w 3 10.0.1.10 50000` from a pod in `default` must fail,
+  and the same pod must still resolve and reach other addresses. A pod and a
+  change of ConfigMap `state` by the admin in `node-update` must be refused,
+  and so must a CronJob that is applied as Flux without the mark of the part.
+- **The end of a finished run:** `kubectl -n node-update patch cronjob
+  node-update --type json -p '[{"op":"replace","path":
+  "/spec/jobTemplate/spec/ttlSecondsAfterFinished","value":60}]'` as Flux
+  (`--as system:serviceaccount:flux-system:kustomize-controller`). Two minutes
+  later `kubectl -n node-update get jobs` must show no Job that finished more
+  than a minute before and none with a deletion timestamp: the garbage
+  collector may take its finalizer off.
+- **Kubernetes:** after the last node, the etcd snapshot, the new version and
+  the canary.
+
+On `trial`, the lone node with the factory on it: the run that restarts the
+node dies and the next one goes on; delete the running pod during the wait
+and during the drain, the job must go on the same way; then `card`.
 
 ## The trial's factory
 
@@ -176,8 +299,9 @@ trial's network:
    `factory/forgejo-registry-read`, read once and deleted after the copy.
    The node resolves the store's name to itself, so it pulls nothing from
    the live side;
-6. points Flux at `clusters/trial`, initialises and unseals OpenBao
-   (key and root token in `seed.env`), waits for Flux to apply the
+6. points Flux at `clusters/trial`, initialises OpenBao with its key in
+   one part (key and root token in `seed.env`), puts the part on the node,
+   which opens OpenBao, waits for Flux to apply the
    factory's gate namespace and seeds again, which writes the gate's
    Secret `gate-keys` (its pod does not start without it, and Flux's wait
    on the factory fails once the deployment's deadline passes); `base`
@@ -194,8 +318,9 @@ commit, and the node's peak memory.
 
 Start and stop the live base with `scripts/factory-on local` and
 `scripts/factory-off local`; `docker stop factory-local` powers the
-machines down cleanly. After a start, OpenBao is sealed: `factory-on`
-unseals it.
+machines down cleanly. After a start, the nodes open OpenBao by
+themselves. The three disks and the seed file lie on this one machine, so
+the split of the key protects nothing against it.
 
 The machines have 12, 21 and 16 GB (`SIZES` in `base`). The trusted CI
 runner alone asks for 7 GiB, and only the third machine can hold it. Beside

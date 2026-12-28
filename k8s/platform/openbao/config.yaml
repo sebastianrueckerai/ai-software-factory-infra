@@ -1,5 +1,5 @@
 # Converges OpenBao to config.sh every 10 minutes: at a rebuild once the
-# restore is unsealed, after a roll that changes the gateway's token, and on
+# restore is open, after a roll that changes the gateway's token, and on
 # drift. It logs in as Kubernetes auth role openbao-config, whose policy
 # reaches only the paths config.sh writes; scripts/openbao-config-bootstrap.sh
 # writes that role once with the root token, which never enters the cluster.
@@ -23,6 +23,9 @@ spec:
       backoffLimit: 0
       activeDeadlineSeconds: 300
       template:
+        metadata:
+          # the policy on OpenBao's port (unseal.yaml) admits this name
+          labels: {app.kubernetes.io/name: openbao-config}
         spec:
           serviceAccountName: openbao-config
           automountServiceAccountToken: false

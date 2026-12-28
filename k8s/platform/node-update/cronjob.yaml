@@ -1,0 +1,145 @@
+# Moves the nodes to the versions of the versions files, one step per run
+# (update.sh). talosctl comes as an image volume, and the job tolerates a cordoned node because a lone node
+# updates itself; with several it never starts on the one that is being
+# updated, which carries a label, however full the others are.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: node-update, namespace: node-update}
+spec:
+  suspend: true
+  # From the drain to the check after the restart, what is tied to a node, such
+  # as Forgejo and OpenBao, is down: the next run must come soon
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: node-update}
+        spec:
+          serviceAccountName: node-update
+          restartPolicy: Never
+          # the drain sends Cilium's operator to another node, and a pod of a
+          # lower class would make room for it in the middle of the drain
+          priorityClassName: system-cluster-critical
+          tolerations:
+            - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions: [{key: factory/node-update, operator: DoesNotExist}]
+          containers:
+            - name: update
+              # replaced by the value of that file (kustomization.yaml)
+              image: docker.io/alpine/k8s:versions-job.env
+              command: [sh, /scripts/update.sh, nodes]
+              envFrom: [{configMapRef: {name: node-update-versions}}]
+              env:
+                - {name: HOME, value: /tmp}
+                - name: NODE_NAME
+                  valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+                - name: POD_UID
+                  valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources:
+                # 34 MiB in a drain. At its priority the pod takes the room of a
+                # session where there is none, so it asks for no more than it needs
+                requests: {cpu: 10m, memory: 40Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: script, mountPath: /scripts, readOnly: true}
+                - {name: talosctl, mountPath: /talosctl, readOnly: true}
+                - {name: talosconfig, mountPath: /var/run/secrets/talos.dev, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: script
+              configMap: {name: node-update-script}
+            # from versions-talos.env, by the replacement in kustomization.yaml
+            - name: talosctl
+              image: {reference: ghcr.io/siderolabs/talosctl}
+            - name: talosconfig
+              secret: {secretName: node-update-talos}
+            - name: tmp
+              emptyDir: {}
+---
+# Kubernetes moves in a job of its own: the etcd snapshot lies on a volume, and
+# a local volume ties its pod to one node, which the job above must be free to
+# leave. The job above makes the claim: one that waits for its first pod
+# would keep Flux's part from Ready while this job is suspended.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: kubernetes-update, namespace: node-update}
+spec:
+  suspend: true
+  schedule: "1-59/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 86400
+      backoffLimit: 0
+      activeDeadlineSeconds: 5400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: node-update}
+        spec:
+          serviceAccountName: node-update
+          restartPolicy: Never
+          priorityClassName: system-cluster-critical
+          tolerations:
+            - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
+          containers:
+            - name: update
+              # replaced by the value of that file (kustomization.yaml)
+              image: docker.io/alpine/k8s:versions-job.env
+              command: [sh, /scripts/update.sh, kubernetes]
+              envFrom: [{configMapRef: {name: node-update-versions}}]
+              env:
+                - {name: HOME, value: /tmp}
+                - name: NODE_NAME
+                  valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+                - name: POD_UID
+                  valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources:
+                requests: {cpu: 10m, memory: 40Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: script, mountPath: /scripts, readOnly: true}
+                - {name: talosctl, mountPath: /talosctl, readOnly: true}
+                - {name: talosconfig, mountPath: /var/run/secrets/talos.dev, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+                - {name: snapshots, mountPath: /snapshots}
+          volumes:
+            - name: script
+              configMap: {name: node-update-script}
+            # from versions-talos.env, by the replacement in kustomization.yaml
+            - name: talosctl
+              image: {reference: ghcr.io/siderolabs/talosctl}
+            - name: talosconfig
+              secret: {secretName: node-update-talos}
+            - name: tmp
+              emptyDir: {}
+            - name: snapshots
+              persistentVolumeClaim: {claimName: etcd-snapshots}

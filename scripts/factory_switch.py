@@ -1,7 +1,6 @@
 # The Hetzner API, kubectl and OpenBao calls that scripts/factory-off and
-# scripts/factory-on share. The Hetzner token comes from terraform.tfvars,
-# the OpenBao key from ~/repos/ai-software-factory/.env.seed; neither is
-# ever printed.
+# scripts/factory-on share. The Hetzner token comes from terraform.tfvars
+# and is never printed.
 import base64
 import ipaddress
 import json
@@ -76,49 +75,12 @@ def env_file_vars(path):
     return out
 
 
-def unseal_openbao(timeout):
-    status = [
-        "kubectl",
-        "-n",
-        "platform",
-        "exec",
-        "openbao-0",
-        "--",
-        "bao",
-        "status",
-        "-format=json",
-    ]
-    t0 = time.time()
-    while (
-        r := subprocess.run(status, capture_output=True, text=True, check=False)
-    ).returncode not in (0, 2):
-        if (
-            time.time() - t0 > timeout
-        ):  # bao status exits 0 unsealed, 2 sealed, 1 on error
-            sys.exit(f"OpenBao does not answer: {(r.stderr or r.stdout).strip()[:300]}")
-        time.sleep(10)
-    if not json.loads(r.stdout)["sealed"]:
-        return
-    key = env_file_vars(SEED / ".env.seed")["OPENBAO_UNSEAL_KEY"]
-    key += "=" * (-len(key) % 4)  # the seed file keeps it unpadded
-    out = run(
-        [
-            "kubectl",
-            "exec",
-            "-i",
-            "-n",
-            "platform",
-            "openbao-0",
-            "--",
-            "sh",
-            "-c",
-            'k="$(cat)"; bao operator unseal -format=json "$k"',
-        ],
-        input=key,
-    )
-    if json.loads(out)["sealed"]:
-        sys.exit("OpenBao is still sealed after the unseal")
-    print("OpenBao unsealed", flush=True)
+def unseal_openbao():
+    # it prints what happened, and what to do when OpenBao stays sealed
+    if subprocess.run([ROOT / "scripts/openbao-parts", "wait"], check=False).returncode:
+        sys.exit(
+            "OpenBao is not open: do what the line above says, then run this again"
+        )
 
 
 BASE_MARKER = "s3://aisoftwarefactory-backups/active-base"

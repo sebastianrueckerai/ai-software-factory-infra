@@ -1,0 +1,10 @@
+# The job that updates the nodes. Its Talos role os:admin reads and writes
+# every node's disk, so nothing else runs here (admission.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: node-update
+  labels:
+    factory/project: ai-software-factory-infra
+    factory/objects: seed
+    pod-security.kubernetes.io/enforce: restricted

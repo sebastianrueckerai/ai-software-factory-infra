@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - helmrelease.yaml
   - config.yaml
+  - unseal.yaml
 configMapGenerator:
   - name: openbao-config-script
     namespace: platform

@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# The project of the canary cards. After a part of the cluster or a node moved,
+# the factory files a card here that adds one line to a file: its session, its
+# checks and its merge prove that the cluster still works. It deploys nothing
+# and has no routine. The factory adds the image of its sessions itself.
+repository: canary/canary
+merge_rule: auto
+autonomy: autonomous
+objects: factory
+agents: coder
+process: spec
+template: ts-go
+work_in_progress: 1
+budget: {month_eur: 20}

@@ -52,6 +52,19 @@ sync path `clusters/sf`:
   tree deletes the rewrite and re-breaks the Flux sync. From here on,
   platform changes ship as commits to this tree and Flux applies them;
   nothing is applied by hand.
+- `k8s/platform/node-update/` — the job that moves the nodes to the Talos
+  and Kubernetes of its versions files, suspended until its proofs on the
+  trials have passed (`talos/README.md`, "The job that updates the nodes";
+  tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
+  (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
+  other file out of its namespace. Its Talos ServiceAccount needs the nodes'
+  KubeTalosAPIAccessConfig document first.
+- `k8s/platform/part-guard/` — the job that makes a backup before a part of
+  the cluster moves to a version that can change its data, and restores it
+  when the move fails ([its README](k8s/platform/part-guard/README.md); tested
+  by `scripts/part-guard-test/test.sh`). It is a Flux part of its own
+  (`clusters/sf/part-guard.yaml`), guarded like `node-update`: its account
+  reads every Secret of `platform` and `forgejo`.
 - Seeded secrets (`app-secret`, `pg-*`,
   `cnpg-s3-creds`, `athens-s3-creds` (Athens's own S3 key pair, `ATHENS_S3_ACCESS_KEY_ID` and `ATHENS_S3_SECRET_ACCESS_KEY`, of a second Hetzner project without a bucket), `forgejo-admin-secret` (keys `username` `factory-admin`, `password` `FORGEJO_FACTORY_ADMIN_PASSWORD`: the chart's site admin, see Accounts), `forgejo-db-creds`,
   `hetzner-s3-creds`, `runner-init`, `litellm-master-key`,
@@ -135,9 +148,11 @@ editing surface, the console shows it read-only.
   block) and `standing`. `messengers: false` (roadmap 145) keeps the
   project's notifications off Telegram and Discord. A seed project names the seeded secrets
   factoryd reaches it with in `tokens` (`read`; `actions`, with which the
-  chain poller reads its push runs, and for agents coder its CI; `merge`
-  for agents coder; values `forgejo-ci-registrar`, `forgejo-merge`,
-  `forgejo-config`, never `forgejo-projects`; `gate`, only
+  chain poller reads its push runs and runs a red one again, and for agents
+  coder its CI; `merge` for agents coder; values `forgejo-ci-registrar`,
+  `forgejo-merge`, `forgejo-config`, never `forgejo-projects`; `actions`
+  takes `forgejo-chat` too and never `forgejo-config`, which only reads,
+  since Forgejo runs a job again for a writer alone; `gate`, only
   `forgejo-gate`, the merge gate's approval; `chat`, only `forgejo-chat`,
   the project agent's own identity in a turn no human started); a
   factory project's are registration's. The code repository's file lists the namespace
@@ -516,25 +531,20 @@ that hold them.
 
 A bump: the code repository's lists first (the bump's copy fills the
 store before its checks run). The factory then copies both lists to the
-root of this repository, and the routine `follow-bump` of this project
-moves the references here, one part for each run. The parts and their
-lanes are `parts:` in `factory/projects/ai-software-factory-infra.yaml`:
+root of this repository, and the routine `update` of this project moves the
+references here each night, a card for each part. The parts are `parts:` in
+`factory/projects/ai-software-factory-infra.yaml`:
 
-- `alone`: the factory opens the pull request and merges it.
-- `human`: the factory opens the pull request and files a card. A human
-  merges it there.
-- `hand`: a human moves the part by the runbook and moves its line of the
-  list in the same change. The list holds such a line with the word
-  `hold`, and the weekly bump's text names the newer version.
-
-Before a pull request opens, the factory checks that the store holds each
-reference it wrote. After the merge it judges the move: the statuses
-`flux/flux-system` and `flux/platform` are success on the merge commit or
-a later one, the probes of the factory's dependencies answer, one model
-call on the small class answers, and no alert of the platform fires for
-10 minutes. A failed move is reverted by the factory, and one card tells a
-human what failed. A failed version gets no second try by itself. The next
-version of the part does.
+- A part without further words: the factory moves it, judges the move on the
+  running cluster and takes a failed one back.
+- `data: minor` or `data: major`: the smallest version step that can change
+  what the part stores. The factory makes such a move only with
+  `restore: proven`, after a restore of the part was proven on a trial.
+- `by_hand: true`: a human moves the part by the runbook and moves its line of
+  the list in the same change. The list holds such a line with the word
+  `hold`, and the update's text names the newer version.
+- `node_job: true`: the job `node-update` carries the move to the nodes, and
+  the factory waits for its `done_<part>` or `failed_<part>`.
 
 `factoryd follow .` prints what is behind, and `factoryd follow check .`
 is the check of the markers that `config-check` runs.
@@ -560,6 +570,46 @@ restores the rows keeps it and a fresh database gets it at the job's
 next run. The rule must reach past the days: the task looks only at the
 newest `keep_count` versions, and the busiest day wrote 258 versions of
 one image.
+
+## OpenBao opens itself
+
+OpenBao seals itself at every start. Its unseal key is split into one part
+per node, and more than half of the parts open it: two of three. Each part
+lies on its node's disk in `/var/lib/openbao-unseal/part` (root, mode
+0400), never in a machine configuration, a Secret or git. DaemonSet
+`unseal` ([k8s/platform/openbao/unseal.yaml](k8s/platform/openbao/unseal.yaml))
+sends its node's part whenever OpenBao is sealed. The seed file keeps all
+parts, the root token and every older key as the break-glass copy. ConfigMap
+`openbao-unseal/key-generation` holds a hash of the parts on the nodes, by
+which the job `part-guard` sees that a snapshot fits them.
+[scripts/openbao-parts](scripts/openbao-parts) does the rest:
+
+- `split` makes a new key in one part per node, writes the parts into the
+  seed file, puts them on the nodes and only then lets the change take
+  effect. It takes a raft snapshot before and after. Run it again after any
+  failure. A split to fewer parts needs `--fewer`: `split 1 --fewer` goes
+  back to one key. When a node is missing, bring it back first: two nodes
+  get two parts, and both must then be up.
+- `place` puts the parts on the nodes again: after a node was replaced or
+  its disk was wiped, or when a part is wrong.
+- `wait` gives the nodes 5 minutes, then opens OpenBao from the seed file.
+  The switch-on and the local base's start call it.
+
+One node may be down. When the node with OpenBao's volume is lost, restore
+the snapshot (Rebuild step 7). Rules:
+
+- Do not split while a part of the cluster moves (`k8s/platform/part-guard`).
+- Do not delete or reorder `OPENBAO_*` lines of the seed file while a snapshot or
+  a saved state from their time exists: only they open it.
+- A copy of a node's disk (`base save`, a switch-off snapshot) holds its
+  part. Copies of two nodes' disks open OpenBao: guard them like the disks.
+  The raft snapshot in the bucket holds no part.
+- On the local base one machine holds all three disks and the seed file, so
+  there the split protects nothing against that machine.
+
+Port 8200 answers only the DaemonSet, factoryd, its removal Job, the
+gateway and CronJob `openbao-config`. A new client needs a line
+in policy `openbao` of the same file.
 
 ## OpenBao SSH CA
 
@@ -593,7 +643,8 @@ both answer 403). The root token
 never enters the cluster:
 [scripts/openbao-config-bootstrap.sh](scripts/openbao-config-bootstrap.sh)
 runs config.sh in `openbao-0` with the root token and then writes role
-and policy `openbao-config`, the token passed over stdin and never
+and policy `openbao-config`, and role and policy `part-guard`, which may only
+read a raft snapshot (`k8s/platform/part-guard`), the token passed over stdin and never
 printed:
 
     set -a; . ~/repos/ai-software-factory/.env.seed; set +a
@@ -601,7 +652,7 @@ printed:
 
 Run it once on a new OpenBao (Rebuild step 7 has the fresh init); after
 that the raft snapshot carries the role; run it again when its pinned
-values change (the role `factoryd` of 2026-09-30 is one). The CronJob's policy only reads `sys/mounts`, `sys/auth` and
+values change (the role `factoryd` of 2026-09-30 is one) or it gets a new role (`part-guard`). The CronJob's policy only reads `sys/mounts`, `sys/auth` and
 `ssh-client-signer/config/ca`, so enabling an engine or the auth method,
 and generating the CA, is the bootstrap's job.
 
@@ -888,7 +939,9 @@ then `apk add sqlite && sqlite3 /proc/1/root/var/lib/signoz/signoz.db
   factory caches) through kubeletstats `k8s.node.filesystem.*`, averaged
   over 5 minutes, per node. The images lie on it too, so the kubelet's
   `imagefs.available<15%` sets DiskPressure at 85 % and evicts pods; its
-  image garbage collection starts at 75 % (`talos/patches.yaml`).
+  image garbage collection starts at 60 % (`talos/patches.yaml`). On the
+  local base the DaemonSet `trim` (`k8s/platform/local-path`) gives the
+  deleted blocks back to the host each week.
   Local-path volume reads each node's local-path user volume (every
   local-path claim on it: ClickHouse's disk `default`, the CNPG instance,
   OpenBao, ZooKeeper, SigNoz's database; a claim's size is no limit), a
@@ -958,6 +1011,36 @@ values). It is installed and upgraded imperatively alongside Talos by
 `scripts/cilium-install`, at the version of `upstream-images.txt`, and
 deliberately not in the Flux tree, so no sync can break the network the
 sync depends on.
+
+It is to move into Flux, so that a new version arrives like any other part's.
+`k8s/platform/cilium` holds the HelmRelease for it, and its `values.yaml` is
+already the one that the script installs with. The directory stands in no
+kustomization, because reading cannot settle what the takeover does to a
+running release. The trial must show first:
+
+1. `helm -n kube-system get values cilium` is `values.yaml` plus the inline
+   values of `helmrelease.yaml`, and nothing more. The CLI added values of its
+   own at the install. The cluster's name is the one that matters: another
+   name gives every pod a new identity. Compare it on the live base too.
+2. `kubectl apply -k k8s/platform/cilium`, with the chart in the store's Helm
+   repository, makes the release's next revision and no second release, and
+   the pods of `cilium` and `cilium-envoy` keep their start times. Hubble's
+   certificates are the one expected change: the chart makes them anew at each
+   render.
+3. While an agent rolls after a changed value, Flux's own requests go on, and
+   a value that breaks the agents is rolled back by the HelmRelease.
+
+4. With the HelmRelease renamed to a release that does not exist, on a trial
+   that may break: Flux installs, the install fails on the objects that
+   exist, and the running Cilium stays whole. The file sets
+   `RetryOnFailure` for the install, since the usual remediation uninstalls.
+
+Until all four hold, the directory joins no kustomization.
+
+Then the list gets a line for the chart, the references in `helmrelease.yaml`
+get their `# pin` markers, the part `cilium` of the project file leaves the
+lane `hand`, `k8s/platform/kustomization.yaml` names the directory, a human merges it, and
+`scripts/cilium-install` stays for the seed alone.
 
 ## Home address change
 
@@ -1088,19 +1171,17 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `gitea.rsa.pub` over the new ones in `/data/ssh` (mode 600) and delete
    the pod, so Forgejo serves the old SSH host key and the projects'
    pinned `FACTORY_SSH_HOST_KEY` stays valid. Then `forgejo doctor check
-   --run hooks --fix` and `--run enable-push-options --fix`. Never run
+   --run enable-push-options --fix`. Never run
    `fix-push-mirrors-without-git-remote`: the restored repositories carry
    their mirror remotes, and the mirror rows keep working.
    Without a dump (2026-09-29: the close lost the nodes first), every
    repository row stands with no bare repository behind it, and a push
    fails with "Could not read from remote repository". Forgejo has no
-   command that re-creates one (`doctor`'s checks repair hooks and
-   settings; "adopt" is the reverse case). For each row
+   command that re-creates one (`doctor`'s checks repair settings; "adopt" is the reverse case). For each row
    (`select u.lower_name, r.lower_name from repository r join "user" u
    on u.id = r.owner_id`): `git init --bare --initial-branch=main
    /data/git/gitea-repositories/<owner>/<name>.git` in the forgejo
-   container, then `forgejo doctor check --run hooks --fix` and `--run
-   enable-push-options --fix`. `fix-push-mirrors-without-git-remote --fix`
+   container, then `forgejo doctor check --run enable-push-options --fix`. `fix-push-mirrors-without-git-remote --fix`
    deletes the push mirror rows (none has its remote now); CronJob
    `push-mirrors` makes them anew. The merged pull requests' refs are
    gone too, and factoryd's revert pass fails on their diffs (500):
@@ -1172,14 +1253,12 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    the tag there and in `bases/local/factory.sh` whenever
    `Dockerfile.tools` changes, as it did for the gate's `openssh-client`.
 7. OpenBao: throwaway init, ship the snapshot, `bao operator raft
-   snapshot restore -force`, restart, unseal with the original key.
+   snapshot restore -force`, restart, then `scripts/openbao-parts wait`,
+   which opens it with the seed file's keys, and `scripts/openbao-parts
+   split`, which gives each node its part ("OpenBao opens itself" above).
    Pass the throwaway root token over stdin (`kubectl exec -i ... -- sh
    -c 'BAO_TOKEN="$(cat)" bao ...'`); without `-i` the token is empty.
-   Unseal keys go the same way (`sh -c 'k="$(cat)"; bao operator unseal
-   "$k"'`); `bao operator unseal -` reads no key from a pipe. The
-   unseal is the one hand step left: the unseal key is the root of
-   trust, and auto-unseal needs a key service we do not run. The
-   snapshot carries the SSH CA (its signing key too), the gateway's and
+   The snapshot carries the SSH CA (its signing key too), the gateway's and
    factoryd's Kubernetes auth, the Forgejo admin's login
    `factory/forgejo-admin` (a snapshot from before factory-admin holds
    sebastian's) and role `openbao-config`. After the unseal, on this path
@@ -1195,11 +1274,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    one older than the tokens), start a fresh OpenBao instead (2026-09-29):
    `kubectl -n platform exec openbao-0 -- bao operator init
    -key-shares=1 -key-threshold=1 -format=json` into a mode-600 file;
-   write its unseal key and root token into `.env.seed` as
-   `OPENBAO_UNSEAL_KEY` and `OPENBAO_ROOT_TOKEN`, and keep the old pair
-   under other names for as long as a snapshot taken under it is kept
-   (it cannot be unsealed without them); shred the file; unseal with the
-   new key; run `scripts/openbao-config-bootstrap.sh` with the new root
+   append its unseal key and root token to `.env.seed` as
+   `OPENBAO_UNSEAL_KEY` and `OPENBAO_ROOT_TOKEN` (the last line of a name
+   counts), and keep the old lines for as long as a snapshot taken under
+   them is kept (it cannot be unsealed without them); shred the file; run
+   `scripts/openbao-parts wait` and `scripts/openbao-parts split`; run `scripts/openbao-config-bootstrap.sh` with the new root
    token. It writes the engines, a new CA, the roles and the policies;
    the next `openbao-config` run logs `no change`. Then run
    `scripts/seed-secrets.sh` again: it writes `factory/forgejo-admin`

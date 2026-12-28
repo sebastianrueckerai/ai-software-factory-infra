@@ -1,0 +1,213 @@
+# The rights of the guard and the reason for each:
+#   part-guard   its state, its lock, its own pods (who holds the lock, which
+#                image this pod runs)
+#   factory      reads part-move, factoryd's ask, and nothing else
+#   flux-system  suspends the part platform, asks for a new read of main, and
+#                sees when a chart's source has followed it
+#   platform and forgejo
+#     pods/exec            pg_dump, pg_restore and psql in the database's
+#                          primary, bao in openbao-0, forgejo doctor. The
+#                          primary's name changes, so no name bounds it
+#     pods                 ends a stopped part's pods before LiteLLM's 25
+#                          minutes of grace, starts openbao-0 again
+#     scale                stops a part and starts it
+#     jobs                 ends a migration that still runs. In forgejo they
+#                          dump, read and return the repositories, in
+#                          platform they prove a snapshot in a throwaway
+#                          OpenBao and set the live store aside
+#     secrets              Helm keeps its history in Secrets, and RBAC cannot
+#                          name Secrets by a pattern: every Secret of the two
+#                          namespaces is readable (README.md)
+#     the charts' kinds    helm rollback reads every object of a chart and
+#                          writes those that differ. Roles and bindings only
+#                          patch: Kubernetes refuses a patch that grants what
+#                          the guard does not hold
+#     helmreleases         suspends the one of the part
+#     backups, clusters    the base backup, and which instance is the primary
+#   openbao-unseal  reads key-generation, a hash that says which parts the
+#                   nodes hold (k8s/platform/openbao/unseal.yaml)
+#   the cluster  openbao-server-binding, the one object of the four charts
+#                outside a namespace, for the same rollback
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: part-guard, namespace: part-guard}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard, namespace: part-guard}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [state]
+    verbs: [get, patch]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [part-guard]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard, namespace: part-guard}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard, namespace: factory}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [part-move]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard, namespace: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard, namespace: flux-system}
+rules:
+  - apiGroups: [kustomize.toolkit.fluxcd.io]
+    resources: [kustomizations]
+    resourceNames: [platform]
+    verbs: [get, patch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [gitrepositories]
+    resourceNames: [flux-system]
+    verbs: [get, patch]
+  - apiGroups: [source.toolkit.fluxcd.io]
+    resources: [ocirepositories]
+    resourceNames: [forgejo, litellm, openbao, temporal]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard, namespace: flux-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+# What a stop, a start and helm rollback need in the namespace of a part,
+# bound in platform and forgejo alone.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: part-guard-release}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch, update]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [secrets, configmaps, services, serviceaccounts]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard-release, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: part-guard-release}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard-release, namespace: forgejo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: part-guard-release}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard, namespace: platform}
+rules:
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    resourceNames: [litellm, openbao, temporal]
+    verbs: [get, patch]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [sf-cluster]
+    verbs: [get]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [get, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard, namespace: platform}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard, namespace: forgejo}
+rules:
+  - apiGroups: [helm.toolkit.fluxcd.io]
+    resources: [helmreleases]
+    resourceNames: [forgejo]
+    verbs: [get, patch]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [forgejo-dump]
+    verbs: [get]
+  # an object of Forgejo's chart
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [gitea-shared-storage]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard, namespace: forgejo}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: part-guard-openbao}
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterrolebindings]
+    resourceNames: [openbao-server-binding]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: part-guard-openbao}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: part-guard-openbao}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
+# Flux makes the two objects below once and then leaves their content to the
+# job.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: state
+  namespace: part-guard
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}
+---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: part-guard
+  namespace: part-guard
+  annotations: {kustomize.toolkit.fluxcd.io/ssa: IfNotPresent}

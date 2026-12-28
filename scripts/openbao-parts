@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# The parts of OpenBao's unseal key: one lies on each node's disk, in
+# /var/lib/openbao-unseal/part, and more than half of them open OpenBao
+# (k8s/platform/openbao/unseal.yaml sends them). The seed file keeps every
+# part (OPENBAO_PART_0_OF_3), the one key of 1 part (OPENBAO_UNSEAL_KEY), the
+# root token and every older key: each rotation appends its lines, the last
+# ones are the current ones, and the older ones open older snapshots and
+# saved states.
+#   scripts/openbao-parts place      each node gets its part again
+#   scripts/openbao-parts split [N]  a new key in N parts, one per node by
+#                                    default, and the parts on the nodes;
+#                                    fewer parts than now need --fewer, as
+#                                    in "split 1 --fewer", back to one key
+#   scripts/openbao-parts wait       until OpenBao is open: the nodes have 5
+#                                    minutes, then the seed file's keys open it
+# It runs against the cluster of $KUBECONFIG. SEED_ENV names a trial's seed
+# file; without it the seed file and the backup bucket are the live ones.
+# Keys pass on stdin and in variables only. place and split also write ConfigMap
+# openbao-unseal/key-generation, a hash that says which parts the nodes hold.
+# The job part-guard restores a snapshot only while it is the one from the
+# backup, so do not split while a part of the cluster moves.
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+home=$HOME/repos/ai-software-factory
+seed=${SEED_ENV:-$home/.env.seed}
+ns=openbao-unseal
+token=""
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+die() {
+  echo "openbao-parts: $*" >&2
+  exit 1
+}
+[ -f "$seed" ] || die "there is no seed file $seed. Put it back, then run this again."
+
+nodes() { kubectl get nodes -o name | sed 's|^node/||' | sort; }
+
+# sets sealed, initialized, t (the parts that open it) and n (all parts);
+# fails while OpenBao does not answer
+status() {
+  local s
+  s=$(kubectl -n platform exec openbao-0 -- bao status -format=json 2>/dev/null) || true
+  read -r sealed initialized t n < <(jq -r '"\(.sealed) \(.initialized) \(.t) \(.n)"' <<<"$s" 2>/dev/null)
+}
+
+# <command> [key]: runs it in openbao-0 with the token, the key in $k. The
+# pod's shell reads the lines and pipes the key on: bao reading the exec
+# stream itself can meet its end before the input arrives.
+in_bao() {
+  printf '%s\n' "$token" "${2:-}" | kubectl -n platform exec -i openbao-0 -- \
+    sh -c "IFS= read -r BAO_TOKEN; export BAO_TOKEN; IFS= read -r k; $1"
+}
+
+# <generation>: the seed file's keys for n parts, one per line, 1 the newest;
+# fails when the file holds fewer generations. A line whose number is not
+# higher than the one before it starts a generation, so a generation that
+# lost a line does not shift the others. The live file keeps some keys
+# unpadded.
+keys() {
+  awk -v want="$1" -v n="$n" '
+    { eq = index($0, "="); name = substr($0, 1, eq - 1); key = substr($0, eq + 1); i = -1 }
+    n == 1 && name == "OPENBAO_UNSEAL_KEY" { i = 0 }
+    n > 1 && name ~ ("^OPENBAO_PART_[0-9]+_OF_" n "$") { split(name, f, "_"); i = f[3] + 0 }
+    i < 0 || key == "" { next }
+    g == 0 || i <= last { g++ }
+    { last = i; while (length(key) % 4) key = key "="; gen[g] = gen[g] key "\n" }
+    END { if (g < want) exit 1; printf "%s", gen[g - want + 1] }' "$seed"
+}
+# stdin: n keys, which become the newest generation, in one write and on the
+# disk before it returns
+keep() {
+  local key i=0 lines=""
+  [ -z "$(tail -c 1 "$seed")" ] || lines=$'\n'
+  while IFS= read -r key; do
+    if [ "$n" = 1 ]; then lines+="OPENBAO_UNSEAL_KEY=$key"$'\n'; else lines+="OPENBAO_PART_${i}_OF_$n=$key"$'\n'; fi
+    i=$((i + 1))
+  done
+  printf '%s' "$lines" >>"$seed"
+  sync "$seed"
+}
+
+# <what the nodes hold>: the hash of the parts, or that it is not settled. A
+# part is 33 random bytes, which no hash gives back.
+generation() {
+  kubectl -n $ns create configmap key-generation --from-literal=fingerprint="$1" --dry-run=client -o yaml |
+    kubectl apply --server-side --force-conflicts --field-manager=openbao-parts -f - >/dev/null
+}
+
+# <node> <key>
+place_one() {
+  local pod=place-$1 image want got
+  image=$(sed -n 's|^\(docker.io/library/busybox:[^ ]*\) .*|\1|p' "$root/upstream-images.txt")
+  kubectl -n $ns delete pod "$pod" --ignore-not-found --wait >/dev/null
+  kubectl apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata: {name: $pod, namespace: $ns}
+spec:
+  nodeName: $1
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  terminationGracePeriodSeconds: 0
+  automountServiceAccountToken: false
+  tolerations: [{operator: Exists}]
+  containers:
+  - name: place
+    image: $image
+    command: [sleep, "600"]
+    securityContext: {runAsUser: 0, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+    volumeMounts: [{name: part, mountPath: /part}]
+  volumes:
+  - name: part
+    hostPath: {path: /var/lib/openbao-unseal, type: DirectoryOrCreate}
+YAML
+  kubectl -n $ns wait --for=condition=Ready "pod/$pod" --timeout=5m >/dev/null || return 1
+  # a write through kubectl exec can land as a 0-byte file with exit 0, so
+  # only equal hashes let the new file take the old one's place
+  want=$(printf '%s' "$2" | sha256sum)
+  got=$(printf '%s\n' "$2" | kubectl -n $ns exec -i "$pod" -- sh -c \
+    'IFS= read -r k; umask 077; chmod 700 /part && rm -f /part/new && printf %s "$k" >/part/new && chmod 400 /part/new && sha256sum </part/new') || return 1
+  [ "${got%% *}" = "${want%% *}" ] || {
+    echo "$1: the part arrived damaged, the old file stays" >&2
+    return 1
+  }
+  got=$(kubectl -n $ns exec "$pod" -- sh -c 'mv /part/new /part/part && sync && sha256sum </part/part') || return 1
+  [ "${got%% *}" = "${want%% *}" ] || return 1
+  kubectl -n $ns delete pod "$pod" --wait=false >/dev/null
+  echo "$1: holds its part"
+}
+# the newest generation of n parts, one to each node by name
+place() {
+  local node key failed="" i
+  kubectl get namespace $ns >/dev/null 2>&1 ||
+    die "the cluster has no namespace $ns. Let Flux apply k8s/platform/openbao/unseal.yaml, then run this again."
+  mapfile -t node < <(nodes)
+  mapfile -t key < <(keys 1)
+  [ ${#node[@]} -ge "$n" ] ||
+    die "the cluster has ${#node[@]} node(s) and OpenBao's key $n parts, so a node is missing. Bring it back, then run this again. If it is gone for good, run: scripts/openbao-parts split --fewer"
+  [ ${#node[@]} = "$n" ] ||
+    die "OpenBao's key has $n part(s) and the cluster ${#node[@]} nodes. Run: scripts/openbao-parts split"
+  [ ${#key[@]} = "$n" ] ||
+    die "the newest parts in $seed are ${#key[@]} of $n. Put the missing line back in its place, then run this again. If it is lost, run: scripts/openbao-parts split 1 --fewer, then: scripts/openbao-parts split"
+  for i in "${!node[@]}"; do
+    place_one "${node[i]}" "${key[i]}" || failed="$failed ${node[i]}"
+  done
+  [ -z "$failed" ] || {
+    echo "openbao-parts: no new part on$failed. Bring the node back, then run this again." >&2
+    return 1
+  }
+}
+# what the parts of the last place are, once they are the key in force
+settle() {
+  generation "$(keys 1 | sha256sum | cut -c1-16)" || die "the nodes hold their parts, but ConfigMap $ns/key-generation was not written. Run this again."
+}
+
+# a raft snapshot: the live one goes to the backup bucket, a trial's beside
+# its seed file
+snapshot() {
+  local file want
+  file=openbao-$(date -u +%Y%m%dt%H%M%S).snap
+  want=$(in_bao "bao operator raft snapshot save /tmp/$file >/dev/null && sha256sum </tmp/$file") ||
+    die "OpenBao gave no snapshot. Check OPENBAO_ROOT_TOKEN in $seed, then run this again."
+  kubectl -n platform cp "openbao-0:/tmp/$file" "$tmp/$file" >/dev/null
+  kubectl -n platform exec openbao-0 -- rm "/tmp/$file"
+  [ "$(sha256sum <"$tmp/$file" | cut -d' ' -f1)" = "${want%% *}" ] ||
+    die "the snapshot arrived damaged. Run this again."
+  if [ -n "${SEED_ENV:-}" ]; then
+    mv "$tmp/$file" "$(dirname "$seed")/$file"
+    echo "snapshot: $(dirname "$seed")/$file"
+  else
+    (
+      eval "$(grep '^HETZNER_S3_' "$home/.env.tools")"
+      AWS_ACCESS_KEY_ID=$HETZNER_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$HETZNER_S3_SECRET_ACCESS_KEY AWS_DEFAULT_REGION=fsn1 \
+        aws --endpoint-url https://fsn1.your-objectstorage.com s3 cp --only-show-errors "$tmp/$file" "s3://aisoftwarefactory-backups/openbao/$file"
+    ) || die "the snapshot did not reach the backup bucket. Run this again."
+    echo "snapshot: s3://aisoftwarefactory-backups/openbao/$file"
+  fi
+}
+
+# <why>: ends a rotation before it took effect
+placed=""
+abandon() {
+  in_bao 'bao operator rotate-keys -cancel' >/dev/null 2>&1 || true
+  [ -z "$placed" ] || die "$1. OpenBao keeps its old key, but nodes can hold new parts, which do not open it: until a split succeeds, a start can need the seed file (scripts/openbao-parts wait). Run this again."
+  die "$1. OpenBao and the nodes keep the old key. Run this again."
+}
+split() {
+  local count shares="" fewer="" need out="" nonce key part new="" g=1
+  for key; do
+    if [ "$key" = --fewer ]; then fewer=1; else shares=$key; fi
+  done
+  count=$(nodes | wc -l)
+  shares=${shares:-$count}
+  [[ $shares =~ ^[1-9][0-9]?$ ]] || die "split takes a number of parts, not '$shares'"
+  [ "$shares" = 1 ] || [ "$shares" = "$count" ] || die "$shares parts need $shares nodes, and the cluster has $count."
+  need=$((shares / 2 + 1))
+  status || die "OpenBao does not answer. Run scripts/openbao-parts wait, then this again."
+  [ "$sealed" = false ] || die "OpenBao is sealed. Run scripts/openbao-parts wait, then this again."
+  [ "$shares" -ge "$n" ] || [ -n "$fewer" ] ||
+    die "OpenBao's key has $n parts, and this leaves $shares. If a node is missing, bring it back. If you mean it, add --fewer."
+  token=$(sed -n 's/^OPENBAO_ROOT_TOKEN=//p' "$seed" | tail -n 1)
+  [ -n "$token" ] || die "$seed holds no OPENBAO_ROOT_TOKEN. Put it back, then run this again."
+  if [ "$t/$n" = "$need/$shares" ]; then
+    echo "OpenBao's key has $n part(s) already, and $t open it"
+    if [ "$shares" = "$count" ]; then
+      place || exit 1
+      settle
+    fi
+    snapshot
+    return
+  fi
+  [ "$shares" = 1 ] || kubectl get namespace $ns >/dev/null 2>&1 ||
+    die "the cluster has no namespace $ns. Let Flux apply k8s/platform/openbao/unseal.yaml, then run this again."
+  snapshot
+  ! kubectl get namespace $ns >/dev/null 2>&1 || generation changing ||
+    die "ConfigMap $ns/key-generation was not written. Run this again."
+  # what a run that stopped halfway left
+  in_bao 'bao operator rotate-keys -cancel' >/dev/null 2>&1 || true
+  out=$(in_bao "bao operator rotate-keys -init -key-shares=$shares -key-threshold=$need -verify -format=json") ||
+    abandon "OpenBao refused to start the rotation"
+  nonce=$(jq -r '.nonce // empty' <<<"$out")
+  [ -n "$nonce" ] || abandon "OpenBao's answer to the start holds no nonce, only: $(jq -r 'keys | join(", ")' <<<"$out")"
+  # a run that stopped after it wrote new parts left them as the newest
+  # generation, so the key in force can be an older one
+  while [ -z "$new" ] && part=$(keys $g); do
+    g=$((g + 1))
+    [ "$(wc -l <<<"$part")" -ge "$t" ] || continue
+    for key in $(head -n "$t" <<<"$part"); do
+      out=$(in_bao "printf %s \"\$k\" | bao operator rotate-keys -nonce=$nonce -format=json -" "$key") || break
+    done
+    new=$(jq -r '.keys_base64[]?' <<<"$out")
+  done
+  [ "$(wc -w <<<"$new")" = "$shares" ] ||
+    abandon "OpenBao gave no $shares new parts for the keys of $seed; its last answer holds: $(jq -r 'keys | join(", ")' <<<"$out")"
+  nonce=$(jq -r '.verification_nonce // empty' <<<"$out")
+  [ -n "$nonce" ] || abandon "OpenBao's answer holds no verification nonce"
+  # from here on t and n are the new key's, for keys, keep and place
+  t=$need n=$shares
+  keep <<<"$new"
+  [ "$(keys 1)" = "$new" ] || abandon "$seed does not hold the new parts as OpenBao gave them"
+  [ "$shares" != "$count" ] || placed=1
+  [ "$shares" != "$count" ] || place || abandon "a node did not take its new part"
+  # the change takes effect with the last of these
+  for key in $(keys 1 | head -n "$t"); do
+    in_bao "printf %s \"\$k\" | bao operator rotate-keys -verify -nonce=$nonce -format=json -" "$key" >/dev/null || break
+  done
+  # what OpenBao reports decides: an answer can get lost after the change
+  status || die "OpenBao stopped answering at the last step. Run scripts/openbao-parts wait, then split again: it goes on from there."
+  [ "$t/$n" = "$need/$shares" ] || abandon "OpenBao refused the new parts"
+  echo "OpenBao's key has $n part(s) now, and $t open it"
+  if [ "$shares" = "$count" ]; then
+    settle
+  else
+    echo "The parts on the nodes open nothing any more: each start waits for the seed file's key."
+  fi
+  snapshot
+}
+
+wait_open() {
+  local from=$SECONDS g key part have
+  until status; do
+    [ $((SECONDS - from)) -lt 900 ] || die "OpenBao does not answer within 15 minutes. Read: kubectl -n platform describe pod openbao-0"
+    sleep 10
+  done
+  [ "$initialized" = true ] || die "OpenBao is not initialised. Follow README, Rebuild step 7."
+  [ "$sealed" = true ] || {
+    echo "OpenBao: open already"
+    return
+  }
+  if kubectl -n $ns get daemonset unseal >/dev/null 2>&1; then
+    from=$SECONDS
+    while [ $((SECONDS - from)) -lt 300 ]; do
+      if status && [ "$sealed" = false ]; then
+        echo "OpenBao: the nodes opened it after $((SECONDS - from)) seconds"
+        return
+      fi
+      sleep 5
+    done
+    echo "OpenBao: the nodes did not open it within 5 minutes. Read why: kubectl -n $ns logs -l app=openbao-unseal --prefix --tail=5"
+  fi
+  # several rounds: a wrong part of a node between two of these spoils a try
+  for _ in 1 2 3 4 5; do
+    g=0
+    while g=$((g + 1)) && part=$(keys $g); do
+      have=$(wc -l <<<"$part")
+      [ "$have" -ge "$t" ] || continue
+      # a part that a node sent before would put these one out of step. The
+      # JSON keeps true a boolean, which reset=true would not
+      in_bao "printf '{\"reset\": true}' | bao write sys/unseal - >/dev/null" 2>/dev/null || true
+      for key in $(head -n "$t" <<<"$part"); do
+        in_bao 'printf %s "$k" | bao write sys/unseal key=- >/dev/null' "$key" 2>/dev/null || true
+      done
+      if status && [ "$sealed" = false ]; then
+        # the key in force becomes the newest, which place and split read
+        [ $g = 1 ] || [ "$have" != "$n" ] || keep <<<"$part"
+        echo "OpenBao: opened from the seed file. If the nodes should have opened it, run: scripts/openbao-parts place"
+        return
+      fi
+    done
+  done
+  die "no key of $seed opens OpenBao, which wants $t of $n parts. Put the lines of this OpenBao's key back, then run this again."
+}
+
+case ${1:-} in
+  place)
+    status || die "OpenBao does not answer. Run scripts/openbao-parts wait, then this again."
+    [ "$initialized" = true ] || die "OpenBao is not initialised. Follow README, Rebuild step 7."
+    place
+    settle
+    ;;
+  split)
+    shift
+    split "$@"
+    ;;
+  wait) wait_open ;;
+  *) die "usage: scripts/openbao-parts place | split [N] [--fewer] | wait" ;;
+esac

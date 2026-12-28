@@ -131,6 +131,15 @@ kubectl apply -f k8s/platform/cnpg/databases.yaml
 Watch: `kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.phase}'`
 until `Cluster in healthy state`, then one primary + two replicas Running.
 
+For a move of one part that failed, this section and the next are not the way:
+the job `part-guard` restores Forgejo, Temporal, LiteLLM and OpenBao one by one
+([its README](../k8s/platform/part-guard/README.md)). It never restores the
+database cluster: after a failed move of Postgres, its operator or the Barman
+plugin, a human runs the recovery above. The cluster `cluster.yaml` then names
+the last archive as origin and the next sibling as its own, and its
+`recoveryTarget: {targetName: <the restore point in the guard's answer>}`
+stops the recovery before the move.
+
 ## 4. Forgejo and the dump restore
 
 ```sh
@@ -142,7 +151,7 @@ docs = list(yaml.safe_load_all(open('k8s/platform/forgejo/helmrelease.yaml')))
 hr = [d for d in docs if d['kind']=='HelmRelease'][0]
 yaml.safe_dump(hr['spec']['values'], open('/tmp/forgejo-values.yaml','w'))"
 # from its upstream by the digest the OCIRepository names, as cert-manager above
-digest=$(sed -n 's/^  ref: {digest: "\(sha256:[0-9a-f]*\)"}.*/\1/p' k8s/platform/forgejo/helmrelease.yaml)
+digest=$(sed -n 's/^  ref: {.*digest: "\(sha256:[0-9a-f]*\)"}.*/\1/p' k8s/platform/forgejo/helmrelease.yaml)
 helm install forgejo oci://code.forgejo.org/forgejo-helm/forgejo@$digest \
   -n forgejo -f /tmp/forgejo-values.yaml
 ```
@@ -161,7 +170,6 @@ kubectl -n forgejo exec -i deploy/forgejo -c forgejo -- sh -c 'cat > /data/ssh/g
 kubectl -n forgejo exec -i deploy/forgejo -c forgejo -- sh -c 'cat > /data/ssh/gitea.rsa.pub' < <dump>/data/ssh/gitea.rsa.pub
 kubectl -n forgejo exec deploy/forgejo -c forgejo -- chmod 600 /data/ssh/gitea.rsa
 kubectl -n forgejo delete pod -l app.kubernetes.io/instance=forgejo   # serve the old SSH host key
-kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run hooks --fix
 kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run enable-push-options --fix
 # never --run fix-push-mirrors-without-git-remote (README step 4)
 ```
@@ -250,8 +258,11 @@ bash scripts/seed-secrets.sh    # pass 2
 
 ## 7. OpenBao snapshot
 
-Throwaway init, ship the snapshot, restore, restart, unseal with the
-original key (README step 7):
+On a rebuild only. After a failed move of OpenBao the job `part-guard` does
+the same by itself, with its own snapshot from before the move.
+
+Throwaway init, ship the snapshot, restore, restart, open OpenBao with the
+seed file's keys, give each node its part (README step 7):
 
 ```sh
 kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json > /tmp/bao-init.json
@@ -261,10 +272,12 @@ kubectl -n platform cp <restore-dir>/openbao-*.snap openbao-0:/tmp/openbao.snap
 # [trap] `kubectl exec -i -- sh -c 'cat > file'` can land a 0-byte file: use cp
 printf '%s' "$RT" | kubectl -n platform exec -i openbao-0 -- \
   sh -c 'BAO_TOKEN="$(cat)" bao operator raft snapshot restore -force /tmp/openbao.snap'
-kubectl -n platform delete pod openbao-0 && kubectl -n platform wait --for=Ready pod/openbao-0 --timeout=300s
-set -a; . ~/repos/ai-software-factory/.env.seed; set +a
-printf '%s' "$OPENBAO_UNSEAL_KEY" | kubectl -n platform exec -i openbao-0 -- \
-  sh -c 'k="$(cat)"; bao operator unseal "$k"'
+kubectl -n platform delete pod openbao-0
+scripts/openbao-parts wait     # up to 5 minutes for the nodes, then the seed file's keys
+scripts/openbao-parts split    # a one-part snapshot gets its parts; a split one gets them placed
+#   check: this says "open already" or "the nodes opened it"
+kubectl -n platform delete pod openbao-0 && scripts/openbao-parts wait
+shred -u /tmp/bao-init.json
 bash scripts/seed-secrets.sh    # pass 3: platform 28 / forgejo 19 / factory 16
 ```
 

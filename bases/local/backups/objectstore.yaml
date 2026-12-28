@@ -1,0 +1,11 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: trial-backups, namespace: platform}
+spec:
+  configuration:
+    destinationPath: s3://backups/cnpg
+    endpointURL: http://S3_ADDRESS:7070
+    s3Credentials:
+      accessKeyId: {name: cnpg-s3-creds, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: cnpg-s3-creds, key: ACCESS_SECRET_KEY}
+    wal: {compression: gzip}

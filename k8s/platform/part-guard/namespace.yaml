@@ -1,0 +1,11 @@
+# The job that makes and restores the backups of the cluster's parts. Its
+# account reads every Secret of platform and forgejo and executes in their
+# pods (access.yaml), so nothing else runs here (admission.yaml).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: part-guard
+  labels:
+    factory/project: ai-software-factory-infra
+    factory/objects: seed
+    pod-security.kubernetes.io/enforce: restricted

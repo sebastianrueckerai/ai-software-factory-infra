@@ -18,19 +18,29 @@
 #   bases/local/base NAME recreate              the container again from the
 #                                               node image, the nodes from
 #                                               their disks
+#   bases/local/base NAME node-update TALOS K8S on a trial: the job of
+#                                               k8s/platform/node-update towards
+#                                               these versions
 #   bases/local/base trial card                 one card from issue to merge
+#   bases/local/base trial part-guard PART [OLD NEW]
+#                                               the job k8s/platform/part-guard:
+#                                               a backup, the part's data broken,
+#                                               the restore; with two image tags
+#                                               after a real move between them
+#   bases/local/base trial3 openbao             OpenBao alone, its key in three
+#                                               parts, opened by each two
 #   bases/local/base trial down                 removes every trace
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, forget, recreate or down}
+cmd=${2:?up, check, upgrade, save, restore, round, node-update, forget, recreate, card, part-guard, openbao or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
 case $name in
   local) SIZES="12288 21504 16384" CPUS=8 OFFSET=0 VM=4096 RUN=--restart=unless-stopped ;;
-  trial) SIZES="12288" CPUS=6 OFFSET=10000 VM=4096 RUN=--memory=17g ;;
+  trial) SIZES="12288" CPUS=6 OFFSET=11000 VM=4096 RUN=--memory=17g ;;
   trial3) SIZES="4096 4096 4096" CPUS=2 OFFSET=15000 VM=0 RUN=--memory=13g ;;
   *)
     echo "no instance $name: local, trial or trial3" >&2; exit 1
@@ -48,7 +58,8 @@ TALOSCONFIG=$STATE/talos/talosconfig
 KUBECONFIG=$STATE/kubeconfig
 export NAME="$name" STATE COUNT TALOSCONFIG KUBECONFIG
 nodes=$(seq 0 $((COUNT - 1)))
-list=$repo/upstream-images.txt
+# UPSTREAM_IMAGES names another list, to build a trial at older versions
+list=${UPSTREAM_IMAGES:-$repo/upstream-images.txt}
 installer=$(sed -n 's|^factory.talos.dev/installer/\([0-9a-f]*\):\(v[^@]*\)@.*|\1 \2|p' "$list")
 schematic=${installer% *}
 pin() { sed -n "s|^$1:\([^@]*\)@\([^ ]*\) .*|\1 \2|p" "$list"; }
@@ -63,7 +74,9 @@ extensions() { t "$1" get extensions | awk 'NR > 1 {print $6, $7}'; }
 all=$(seq -s, -f '10.0.1.1%g' 0 $((COUNT - 1)))
 say() { echo "== $(date +%T) $name: $*"; }
 # the factory's steps run inside the instance's network
-factory() { INSTANCE=$name "$here/shell" sh "$here/factory.sh" "$@"; }
+# FACTORY_CONFIG names a commit whose factory/ the trial takes: the trial runs
+# the live factory's code, which refuses a key that only the next release knows
+factory() { INSTANCE=$name "$here/shell" env FACTORY_CONFIG="${FACTORY_CONFIG:-}" sh "$here/factory.sh" "$@"; }
 
 # The container from the node image. With a build VM it gets the agent's
 # token, kept in the state, which cluster-facts writes into the cluster,
@@ -124,8 +137,10 @@ EOF
     kubectl wait --for=condition=Ready "pod/$pod" --timeout=5m >/dev/null
     kernel=$(kubectl exec "$pod" -- uname -r)
     case $kernel in
-    *gvisor*) ;;
-    *) echo "sf-$i: $pod runs, but not under gVisor: its kernel is $kernel" >&2; exit 1 ;;
+      *gvisor*) ;;
+      *)
+        echo "sf-$i: $pod runs, but not under gVisor: its kernel is $kernel" >&2; exit 1
+        ;;
     esac
     echo "sf-$i: $pod kernel $kernel"
     kubectl delete pod "$pod" --wait=false >/dev/null
@@ -160,36 +175,13 @@ EOF
   kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=30m
 }
 
-# OpenBao seals itself whenever its node starts: unsealed with the instance's
-# key, from the live seed file (kept unpadded) or the trial's seed.env
+# OpenBao seals itself whenever its node starts: the nodes' parts open it, and
+# past 5 minutes the live seed file's keys or the instance's seed.env
 wake() {
   kubectl -n platform get statefulset openbao >/dev/null 2>&1 || return 0
   say "OpenBao unsealed"
-  seed=$HOME/repos/ai-software-factory/.env.seed
-  [ "$name" = local ] || seed=$STATE/seed.env
-  key=$(sed -n 's/^OPENBAO_UNSEAL_KEY=//p' "$seed" | tail -1)
-  [ -n "$key" ] || {
-    echo "no OPENBAO_UNSEAL_KEY in $seed" >&2; exit 1
-  }
-  while [ $((${#key} % 4)) != 0 ]; do key="$key="; done
-  # bao status prints the seal state, sealed or not, once the server answers
-  tries=0
-  until sealed=$(kubectl -n platform exec openbao-0 -- bao status -format=json 2>/dev/null | jq -r .sealed 2>/dev/null) &&
-    { [ "$sealed" = true ] || [ "$sealed" = false ]; }; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 90 ] || {
-      echo "OpenBao does not answer within 15 minutes" >&2; exit 1
-    }
-    sleep 10
-  done
-  [ "$sealed" = true ] || {
-    echo "OpenBao: unsealed already"; return 0
-  }
-  printf '%s\n' "$key" | kubectl -n platform exec -i openbao-0 -- sh -c 'read -r k; bao operator unseal -format=json "$k"' | jq -e '.sealed == false' >/dev/null ||
-    {
-      echo "OpenBao is still sealed after the unseal" >&2; exit 1
-    }
-  echo "OpenBao: was sealed, unsealed"
+  [ "$name" = local ] || export SEED_ENV="$STATE/seed.env"
+  "$repo/scripts/openbao-parts" wait
 }
 
 # the host reaches the Kubernetes API through sf-0 alone, so it is away
@@ -356,6 +348,226 @@ case $cmd in
     }
     factory card
     ;;
+  part-guard)
+    [ "$name" = trial ] || {
+      echo "the proof of part-guard runs on the trial only, which has the parts" >&2; exit 1
+    }
+    shift 2
+    factory part-guard "$@"
+    ;;
+  openbao)
+    [ "$name" = trial3 ] || {
+      echo "the proof of OpenBao's three parts runs on trial3 only" >&2; exit 1
+    }
+    export SEED_ENV="$STATE/seed.env"
+    parts=$repo/scripts/openbao-parts
+    say "OpenBao alone, its chart and images from their upstreams"
+    kubectl apply -f "$repo/k8s/platform/namespaces.yaml" -f "$repo/k8s/platform/priority-classes.yaml" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    kubectl -n local-path-storage wait --for=condition=Available deploy/local-path-provisioner --timeout=10m >/dev/null
+    helm -n platform status openbao >/dev/null 2>&1 || {
+      release=$repo/k8s/platform/openbao/helmrelease.yaml
+      crane=$(go env GOPATH)/bin/crane
+      chart=ghcr.io/openbao/charts/openbao@$(sed -n 's/^  ref: {.*digest: "\(.*\)"}$/\1/p' "$release")
+      layer=$("$crane" manifest "$chart" | jq -r '.layers[] | select(.mediaType | endswith("helm.chart.content.v1.tar+gzip")) | .digest')
+      "$crane" blob "${chart%@*}@$layer" >"$STATE/openbao.tgz"
+      # the HelmRelease's values, the last block of its file
+      sed '1,/^  values:$/d; s/^    //' "$release" >"$STATE/openbao-values.yaml"
+      helm -n platform install openbao "$STATE/openbao.tgz" -f "$STATE/openbao-values.yaml" \
+        --set server.image.registry=quay.io --set global.imagePullSecrets=null >/dev/null
+    }
+    until kubectl -n platform get pod openbao-0 >/dev/null 2>&1; do sleep 5; done
+    kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/openbao-0 --timeout=15m >/dev/null
+    grep -qs '^OPENBAO_UNSEAL_KEY=' "$SEED_ENV" || (
+      umask 077
+      until kubectl -n platform exec openbao-0 -- bao operator init -key-shares=1 -key-threshold=1 -format=json 2>/dev/null >"$STATE/init.json"; do sleep 5; done
+      jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' "$STATE/init.json" >>"$SEED_ENV"
+      rm "$STATE/init.json"
+    )
+    "$parts" wait
+    kubectl apply -f "$repo/k8s/platform/openbao/unseal.yaml" >/dev/null
+    kubectl -n openbao-unseal rollout status daemonset/unseal --timeout=10m
+    if [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq .n)" = 1 ]; then
+      say "a rotation somebody left unfinished, which the split cancels"
+      sed -n 's/^OPENBAO_ROOT_TOKEN=//p' "$SEED_ENV" | kubectl -n platform exec -i openbao-0 -- \
+        sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao operator rotate-keys -init -key-shares=5 -key-threshold=3 -verify' >/dev/null
+    fi
+    # openbao-parts with a kubectl that hides node $HIDE from its list and
+    # kills the script at the call that contains $CRASH
+    mkdir -p "$STATE/shim"
+    cat >"$STATE/shim/kubectl" <<EOF
+#!/bin/sh
+[ -z "\${CRASH:-}" ] || case "\$*" in *"\$CRASH"*) kill -9 \$PPID; exit 1 ;; esac
+[ "\$*" != "get nodes -o name" ] || [ -z "\${HIDE:-}" ] || { $(command -v kubectl) "\$@" | grep -v "/\$HIDE\$"; exit; }
+exec $(command -v kubectl) "\$@"
+EOF
+    chmod +x "$STATE/shim/kubectl"
+    # <the call it dies at> <parts OpenBao has before and after> <split's arguments>
+    crash() {
+      at=$1 have=$2; shift 2
+      if CRASH=$at PATH=$STATE/shim:$PATH "$parts" split "$@"; then
+        echo "the split was not killed at: $at" >&2; exit 1
+      fi
+      now=$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq .n)
+      [ "$now" = "$have" ] || {
+        echo "after a split killed at '$at' OpenBao has $now parts, not $have" >&2; exit 1
+      }
+    }
+    if [ "$(kubectl -n platform exec openbao-0 -- bao status -format=json | jq .n)" = 1 ]; then
+      say "a split killed after it wrote the seed file"
+      crash "delete pod place-" 1
+      say "a split killed after it placed the parts; the seed file's old key still opens OpenBao"
+      crash "rotate-keys -verify" 1
+      kubectl -n platform delete pod openbao-0 >/dev/null
+      "$parts" wait
+    fi
+    "$parts" split
+    # OpenBao starts anew, and the nodes must open it, not the seed file
+    reopen() {
+      kubectl -n platform delete pod openbao-0 >/dev/null
+      opened=$("$parts" wait) || exit 1
+      echo "$opened"
+      case $opened in *"seed file"*)
+        echo "the nodes did not open OpenBao" >&2; exit 1
+        ;;
+      esac
+    }
+    say "all three parts"
+    reopen
+    read -r tag digest <<EOF
+$(pin docker.io/library/busybox)
+EOF
+    for i in $nodes; do
+      say "without the part of sf-$i"
+      kubectl -n openbao-unseal delete pod wipe --ignore-not-found --wait >/dev/null
+      kubectl apply -f - <<EOF >/dev/null
+apiVersion: v1
+kind: Pod
+metadata: {name: wipe, namespace: openbao-unseal}
+spec:
+  nodeName: sf-$i
+  restartPolicy: Never
+  containers:
+  - name: c
+    image: docker.io/library/busybox:$tag@$digest
+    command: [rm, /part/part]
+    volumeMounts: [{name: part, mountPath: /part}]
+  volumes: [{name: part, hostPath: {path: /var/lib/openbao-unseal}}]
+EOF
+      kubectl -n openbao-unseal wait --for=jsonpath='{.status.phase}'=Succeeded pod/wipe --timeout=5m >/dev/null
+      kubectl -n openbao-unseal delete pod wipe >/dev/null
+      reopen
+      "$parts" place
+    done
+    say "a wrong part on sf-0"
+    (
+      umask 077
+      {
+        cat "$SEED_ENV"
+        echo "OPENBAO_PART_0_OF_3=$(openssl rand -base64 33)"
+        for i in 1 2; do grep "^OPENBAO_PART_${i}_OF_3=" "$SEED_ENV" | tail -n 1; done
+      } >"$STATE/wrong.env"
+    )
+    SEED_ENV=$STATE/wrong.env "$parts" place
+    rm "$STATE/wrong.env"
+    reopen
+    "$parts" place
+    say "back to one key, and to three parts again"
+    "$parts" split 1 --fewer
+    "$parts" split
+    reopen
+    say "a node is missing: place and split refuse"
+    export HIDE=sf-2
+    for c in place split; do
+      if PATH=$STATE/shim:$PATH "$parts" "$c"; then
+        echo "$c went on without $HIDE" >&2; exit 1
+      fi
+    done
+    say "two parts for two nodes, after a split killed on the way; $HIDE keeps sending its old part"
+    crash "delete pod place-" 3 --fewer
+    reopen
+    PATH=$STATE/shim:$PATH "$parts" split --fewer
+    reopen
+    unset HIDE
+    say "three nodes again"
+    "$parts" split
+    reopen
+    say "a pod like an agent's reaches neither a part nor OpenBao"
+    ns=factory-agents-t-openbao-proof
+    kubectl delete namespace "$ns" --ignore-not-found --wait >/dev/null
+    kubectl apply -f - <<EOF >/dev/null
+apiVersion: v1
+kind: Namespace
+metadata: {name: $ns, labels: {factory.ai/task: openbao-proof, pod-security.kubernetes.io/enforce: restricted}}
+EOF
+    # <pod> <a volume or nothing>
+    agent() {
+      cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: $1, namespace: $ns, labels: {app.kubernetes.io/name: opencode-worker}}
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 0
+  securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+  containers:
+  - name: c
+    image: docker.io/library/busybox:$tag@$digest
+    command: [sleep, "600"]
+    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+  volumes: [$2]
+EOF
+    }
+    until kubectl -n "$ns" get serviceaccount default >/dev/null 2>&1; do sleep 1; done
+    refusal=$(agent part "{name: part, hostPath: {path: /var/lib/openbao-unseal}}" | kubectl apply -f - 2>&1) && {
+      echo "a restricted namespace took a pod that mounts the part" >&2; exit 1
+    }
+    case $refusal in
+      *hostPath*) echo "the part: refused, hostPath volumes are forbidden" ;;
+      *)
+        echo "the pod was refused, but not for its hostPath: $refusal" >&2; exit 1
+        ;;
+    esac
+    agent worker "" | kubectl apply -f - >/dev/null
+    kubectl -n "$ns" wait --for=condition=Ready pod/worker --timeout=5m >/dev/null
+    url=http://$(kubectl -n platform get pod openbao-0 -o jsonpath='{.status.podIP}'):8200/v1/sys/seal-status
+    # the same request from the DaemonSet, so a failure below is a denial
+    kubectl -n openbao-unseal exec daemonset/unseal -- wget -q -T 5 -O - "$url" >/dev/null
+    # sys/unseal is on the same port. First OpenBao's ingress policy alone,
+    # then with an agent's egress policy (the code repository's
+    # workerEgressSpec, its rules for the gateway, Forgejo and the DNS)
+    denied() {
+      if kubectl -n "$ns" exec worker -- wget -q -T 5 -O - "$url" >/dev/null 2>&1; then
+        echo "a pod like an agent's reaches OpenBao $1" >&2; exit 1
+      fi
+      echo "port 8200: denied $1"
+    }
+    denied "by OpenBao's policy alone"
+    kubectl apply -f - <<EOF >/dev/null
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: worker-egress, namespace: $ns}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: opencode-worker}}
+  egressDeny: [{toCIDR: [169.254.169.254/32]}]
+  egress:
+  - toEndpoints: [{matchLabels: {'k8s:io.kubernetes.pod.namespace': factory, app: factory-gateway}}]
+    toPorts: [{ports: [{port: "8081", protocol: TCP}]}]
+  - toEndpoints: [{matchLabels: {'k8s:io.kubernetes.pod.namespace': forgejo, 'k8s:app.kubernetes.io/name': forgejo}}]
+    toPorts: [{ports: [{port: "3000", protocol: TCP}]}]
+  - toEndpoints: [{matchLabels: {'k8s:io.kubernetes.pod.namespace': kube-system, 'k8s:k8s-app': kube-dns}}]
+    toPorts: [{ports: [{port: "53", protocol: ANY}], rules: {dns: [{matchName: factory-gateway.factory.svc.cluster.local}]}}]
+EOF
+    # with OpenBao's own policy away, the agent's egress stands alone
+    kubectl -n platform delete ciliumnetworkpolicy openbao >/dev/null
+    sleep 10
+    result=0
+    (denied "by the agent's egress policy alone") || result=1
+    kubectl apply -f "$repo/k8s/platform/openbao/unseal.yaml" >/dev/null
+    [ "$result" = 0 ] || exit 1
+    kubectl delete namespace "$ns" --wait=false >/dev/null
+    say "OpenBao opens itself with each two of its three parts, and an agent reaches none of them"
+    ;;
   upgrade)
     talos=${3:?Talos version} k8s=${4:?Kubernetes version}
     failed() {
@@ -479,6 +691,34 @@ case $cmd in
     echo "before: $before"
     echo "after:  $(versions)"
     echo "the saved state of $at stays in $saved until the next save"
+    ;;
+  node-update)
+    talos=${3:?Talos version} k8s=${4:?Kubernetes version}
+    [ "$name" != local ] || {
+      echo "node-update refuses the live base: there git switches the job on" >&2; exit 1
+    }
+    # versions-talos.env takes a release by its digest only
+    crane=$(go env GOPATH)/bin/crane
+    installer=$("$crane" digest --platform linux/amd64 "factory.talos.dev/installer/$schematic:$talos")
+    client=$("$crane" digest --platform linux/amd64 "ghcr.io/siderolabs/talosctl:$talos")
+    # Flux would put the suspended job of the trial's repository back
+    ! kubectl -n flux-system get kustomization node-update >/dev/null 2>&1 ||
+      kubectl -n flux-system patch kustomization node-update --type merge -p '{"spec":{"suspend":true}}' >/dev/null
+    kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" \
+      -f "$repo/k8s/platform/shared-maps.yaml" >/dev/null
+    kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    # as Flux and with the mark of its part, which the admission policy asks for
+    mkdir -p "$STATE/node-update"
+    kubectl kustomize "$repo/k8s/platform/node-update" |
+      sed -E "s|(installer/$schematic):v[^ ]*|\\1:$talos@$installer|; s|(siderolabs/talosctl):v[0-9][^ ]*|\\1:$talos@$client|; s|^( *KUBERNETES): .*|\\1: $k8s|
+        s|^( *suspend): true|\\1: false|" >"$STATE/node-update/all.yaml"
+    cat >"$STATE/node-update/kustomization.yaml" <<EOF
+resources: [all.yaml]
+labels: [{pairs: {kustomize.toolkit.fluxcd.io/name: node-update, kustomize.toolkit.fluxcd.io/namespace: flux-system}}]
+EOF
+    kubectl kustomize "$STATE/node-update" |
+      kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f -
+    say "the job runs towards Talos $talos and Kubernetes $k8s"
     ;;
   forget)
     rm -rf "$saved"

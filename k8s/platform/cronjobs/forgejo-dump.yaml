@@ -53,6 +53,9 @@ spec:
                   [ -n "$POD" ] || { echo "no forgejo pod matched"; exit 1; }
                   kubectl -n forgejo exec $POD -- forgejo dump --type zip --skip-package-data --skip-lfs-data --skip-attachment-data --file /tmp/forgejo-dump.zip
                   kubectl -n forgejo cp $POD:/tmp/forgejo-dump.zip /dump/forgejo-dump.zip
+                  # a copy can end short with exit 0
+                  there=$(kubectl -n forgejo exec $POD -- sha256sum /tmp/forgejo-dump.zip) here=$(sha256sum /dump/forgejo-dump.zip)
+                  [ "${there%% *}" = "${here%% *}" ] || { echo "the dump arrived damaged"; exit 1; }
               volumeMounts: [{name: dump, mountPath: /dump}]
           containers:
             - name: upload
@@ -67,19 +70,22 @@ spec:
                 seccompProfile: {type: RuntimeDefault}
               command: [/bin/sh, -c]
               # three tries, so a slow first byte of the bucket costs no new dump.
-              # Then the bucket's rule, set on every run so a new bucket gets
+              # Then the bucket's rule, set on every daily run so a new bucket gets
               # it: a dump goes after 14 days. It is the bucket's only rule.
+              # part-guard runs this Job with its own DUMP and leaves the rule.
               args:
                 - |
-                  key=s3://aisoftwarefactory-backups/forgejo-dumps/forgejo-$(date +%F).zip
+                  key=s3://$BUCKET/forgejo-dumps/${DUMP:-forgejo-$(date +%F)}.zip
                   for try in 1 2 3; do
                     aws s3 cp /dump/forgejo-dump.zip "$key" && break
                     [ $try = 3 ] && exit 1
                     sleep 30
                   done
-                  aws s3api put-bucket-lifecycle-configuration --bucket aisoftwarefactory-backups --lifecycle-configuration \
+                  [ -z "${DUMP:-}" ] || exit 0
+                  aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration \
                     '{"Rules":[{"ID":"expire-forgejo-dumps","Status":"Enabled","Filter":{"Prefix":"forgejo-dumps/"},"Expiration":{"Days":14}}]}'
               env:
+                - {name: BUCKET, value: aisoftwarefactory-backups}
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: access-key}}
                 - name: AWS_SECRET_ACCESS_KEY

@@ -45,18 +45,15 @@ routines:
     why: The map and the card flow are generated from the code and the live configuration, so a design repository that lags them shows a shape the factory lost.
     files: report
     pass: agentdoc
-  - name: weekly-bump
-    title: Update the fixed versions of outside software every week
-    why: Outside software held at one version misses its makers' fixes, so each week the factory runs the repository's update, and the checks decide which unit lands.
+  - name: update
+    title: Update the fixed versions of outside software every night
+    why: Outside software held at one version misses its makers' fixes, so each night the factory looks for newer ones and tries each move on a card of its own.
     schedule:
-      - cron: "0 6 * * 0"
+      - cron: "0 1 * * *"
     files: pull-request
     pass: update
-    while_open: hold
-    missed: file-once
     tell: inbox
     budget_eur: 40
-    adapt_cards: 3
   - name: long-waits
     title: Cards waiting on a human
     why: A card that waits days on a human holds up its work, so each morning the factory lists the cards that wait longest.
