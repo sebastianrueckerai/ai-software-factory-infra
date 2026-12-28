@@ -8,7 +8,7 @@ spec:
   # from its upstream before the store serves (docs/reseed-runbook.md)
   url: oci://git.aisoftwarefactory.world/upstream/code.forgejo.org/forgejo-helm/forgejo
   # pin code.forgejo.org/forgejo-helm/forgejo
-  ref: {tag: "17.1.7", digest: "sha256:f5044e73361f5991978f1bc281a570bf893fd0f468e7d76274a7853eb27428cf"}
+  ref: {tag: "17.3.5", digest: "sha256:14f3dbbda6c1a810a0f6245d75f16f8339dbc689e6988f904ec0868842bd133b"}
   secretRef: {name: forgejo-registry}
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
@@ -41,9 +41,9 @@ spec:
       # The chart labels the pods with the version of its tag; the image is
       # fullOverride, which the chart takes as it stands.
       # pin code.forgejo.org/forgejo/forgejo
-      tag: "17.0.1"
+      tag: "17.0.5"
       # pin code.forgejo.org/forgejo/forgejo
-      fullOverride: "code.forgejo.org/forgejo/forgejo:17.0.1-rootless@sha256:b76f32add7267b2a791ea04014a441cf9d086050e7c0250feec9fb7066e9828f"
+      fullOverride: "code.forgejo.org/forgejo/forgejo:17.0.5-rootless@sha256:b2e1270ddaccc8626becab4fd01e3e24bf187c4467f0f966e8e104908f693421"
     priorityClassName: factory-platform
     replicaCount: 1
     # Over the 10 days to 2026-12-03 Forgejo's working set had a median of
