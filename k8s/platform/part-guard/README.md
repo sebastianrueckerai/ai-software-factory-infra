@@ -50,6 +50,26 @@ When both write at the same moment, factoryd can see a `touched` that the guard
 then takes back. The move counts as failed although it was good, and the guard
 does the restore that factoryd asks for.
 
+What else factoryd may rely on in `part-guard/state`:
+
+- `held` is the id of the move whose restore holds Flux. The guard clears it
+  last: Flux read main and applied that revision, then the HelmRelease was
+  allowed to go on, then `held` was cleared. The release's own upgrade starts
+  only then, so `held` says nothing about its end.
+- When the guard accepts `reverted` or `ended`, one write empties `touched` and
+  sets `let_go` to `yes`. `held` stays until Flux went on.
+- `ended` over restored data is answered `failed`, and Flux stays held until
+  factoryd says `reverted`. The same holds after a failed restore whose backup
+  is already in place, until a new `restore` ends well.
+- Flux has 30 minutes from the moment at which the guard asked it to read main.
+  Then `stopped` becomes `flux:<that moment>`. The guard goes on looking, and
+  the stop goes when Flux has applied main.
+- `stopped` is not empty exactly while a stop stands. The first run after its
+  cause is gone clears it. A restore that failed is an answer and no stop.
+- `swapped` is written after the backup took the place of all the data of the
+  part, Forgejo's repositories and OpenBao's store included. `swapping` is
+  written before the change starts and proves nothing about it.
+
 ## The backup
 
 | Part | Its own backup | What is read before it counts |

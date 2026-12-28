@@ -323,6 +323,7 @@ restore_fails() { # <name> <part> <jq change> <text of why> [<jq that must hold>
   report "$1: stopped, and why" $? "exit $code"
 }
 restore_fails "the pods do not end" litellm '.lingers = true' "these pods still end: litellm-pod" '.dbs.litellm == "new"'
+restore_fails "a swap that did not happen" temporal '.fail = {"RENAME TO": 9}' "did not take their places" "$state.swapping == \"m1\" and $state.swapped == \"\""
 restore_fails "the swap fails" temporal '.fail = {"RENAME TO": 9}' "did not take their places" '.dbs | .temporal == "new" and .temporal_visibility == "new"'
 turn '.fail = {}'
 ask m1 temporal reverted 0
@@ -330,8 +331,8 @@ run "the old version does not meet the new data" 1 "the restore of temporal did 
 ask m1 temporal ended 0
 run "the change is kept" 0 "keeps its new version and its data" '([.objects[] | .spec.replicas? // empty] | all(. == 1)) and .met == []'
 run "Flux goes on with it" 0 "runs again" "$suspended == false"
-restore_fails "the return of the repositories fails" forgejo '.fail = {"repos_swap": 1}' "failed (made to fail), 3 times" ".repos == \"new\" and .dbs.forgejo_moved == \"new\""
-restore_fails "helm rollback fails" litellm '.fail = {"helm -n platform rollback": 9}' "helm rollback to revision 7 failed" ".dbs.litellm == \"old\""
+restore_fails "the return of the repositories fails" forgejo '.fail = {"repos_swap": 1}' "failed (made to fail), 3 times" ".repos == \"new\" and .dbs.forgejo_moved == \"new\" and $state.swapped == \"\""
+restore_fails "helm rollback fails" litellm '.fail = {"helm -n platform rollback": 9}' "helm rollback to revision 7 failed" ".dbs.litellm == \"old\" and $state.swapped == \"m1\""
 ask m1 litellm ended 0
 run "the new version does not meet the old data" 1 "already took the place of the data of litellm" "$suspended and $state.phase == \"failed\""
 run "said once" 0 "is answered: failed"
@@ -353,7 +354,7 @@ until_answer "it fails twice" failed
 holds '.dbs.litellm_moved == "new" and .dbs.litellm == "old"'
 report "the data of the new version is still there" $? ""
 restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "forgejo doctor failed: made to fail"
-restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" ".aside.data == \"new\""
+restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" ".aside.data == \"new\" and $state.swapped == \"\""
 turn '.fail = {}'
 ask m1 openbao restore 36001
 until_answer "OpenBao: asked again" restored

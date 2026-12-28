@@ -12,7 +12,9 @@
 # (when the step began), tries and last (of the step: how many, and why the
 # last one failed), round (of an object that failed and is made again), refills
 # (OpenBao's volume emptied again), replicas (the counts before the scale to
-# 0), swapped (the id whose backup took the place of the live data),
+# 0), swapping (the id whose backup is taking the place of the live data,
+# written before the change: a run that dies in it must not leave a doubt),
+# swapped (the id whose backup is in that place, written after all of it is),
 # restored (the id whose restore ended), held, held_part and held_since (the id
 # whose restore suspended Flux), let_go (Flux may go on), fetch (when Flux was
 # asked to read main again), stopped (the stop that stands, empty when none
@@ -491,7 +493,7 @@ load() {
   attempt
   rm_dumps || trouble "Postgres does not answer"
   # one from an older move, which nobody took back
-  [ "$(get swapped)" = "$work_id" ] || drop_dbs _moved || trouble "an old copy of a database was not deleted"
+  [ "$(get swapping)" = "$work_id" ] || drop_dbs _moved || trouble "an old copy of a database was not deleted"
   drop_dbs _restored || trouble "an earlier load was not deleted"
   # the dump, the loaded rows and their WAL
   room "$(($(jq '[.kib[]] | add' "$dir/backup.json") * 3))"
@@ -574,10 +576,10 @@ swap() {
   attempt
   still_stopped
   find_primary || trouble "sf-cluster names no primary"
-  put "swapped=$work_id"
+  put "swapping=$work_id" swapped=
   swap_dbs || trouble "the loaded databases did not take their places"
   if [ "$part" = forgejo ]; then next repos "the database of the backup is in place, the next run puts the repositories in their place"; fi
-  next start "the databases of the backup are in place, the next run starts the old version"
+  next start "the databases of the backup are in place, the next run starts the old version" "swapped=$work_id"
 }
 swap_repos() {
   name=part-guard-swap-$key-$(num round)
@@ -589,7 +591,7 @@ swap_repos() {
       say "forgejo: the Job $name puts the repositories of the backup in their place"
       ;;
     failed) again repos "the Job forgejo/$name failed (${message:-no reason given})" ;;
-    complete) next start "the repositories of the backup are in place, the next run starts the old version" ;;
+    complete) next start "the repositories of the backup are in place, the next run starts the old version" "swapped=$work_id" ;;
     *) wait_for $LONGEST "the Job forgejo/$name moves the repositories" ;;
   esac
 }
@@ -750,7 +752,7 @@ set_aside() {
       image=$(own_image)
       set=$(kubectl -n platform get statefulset openbao -o json) || trouble "the StatefulSet openbao cannot be read"
       [ -n "$image" ] || trouble "the image of this pod was not found"
-      put "swapped=$work_id"
+      put "swapping=$work_id" swapped=
       printf '%s' "$set" | jq --arg name "$name" --arg image "$image" --arg id "$work_id" --rawfile program /scripts/aside.sh '
         {apiVersion: "batch/v1", kind: "Job", metadata: {name: $name, namespace: "platform"},
           spec: {backoffLimit: 0, activeDeadlineSeconds: 900, ttlSecondsAfterFinished: 86400, template: {spec: {
@@ -785,7 +787,7 @@ fill() {
   attempt
   fill_store "$dir/openbao.snap"
   kubectl -n platform delete pod openbao-0 --wait=false >/dev/null || trouble "openbao-0 did not start again"
-  next check "the snapshot is restored, the next run checks that the nodes opened it"
+  next check "the snapshot is restored, the next run checks that the nodes opened it" "swapped=$work_id"
 }
 
 # --- Flux goes on, once main holds what the cluster should run
@@ -1030,7 +1032,7 @@ case $ask_phase in
       reply failed "the restore of $part did not end, so Flux stays held: ask for the restore again"
       exit 1
     else
-      if [ "$(get swapped)" = "$held" ]; then
+      if [ "$(get swapping)" = "$held" ]; then
         # the flag was written before the change, the databases tell the truth
         moved=""
         if [ -n "$databases" ]; then
@@ -1049,7 +1051,7 @@ case $ask_phase in
       }
       say "$part keeps its new version and its data, and its workloads start again"
     fi
-    put let_go=yes touched= replicas= swapped= stopped=
+    put let_go=yes touched= replicas= swapping= swapped= stopped=
     release_flux
     ;;
   backup)
@@ -1058,7 +1060,7 @@ case $ask_phase in
       [ "$(get let_go)" != yes ] || idle ""
       refuse "Flux is still held for the move $held of $(get held_part)"
     fi
-    put restored= touched= replicas= swapped=
+    put restored= touched= replicas= swapping= swapped=
     begin backup dump
     work
     ;;
