@@ -1,12 +1,11 @@
 # The trial's own place for backups, which only "base trial part-guard" makes
-# (factory.sh): the Barman plugin and Forgejo's dump of the live base, both
-# writing to bucket backups of the trial's S3 server. factory.sh puts the
+# (factory.sh): the Barman plugin's store and Forgejo's dump of the live base,
+# both writing to bucket backups of the trial's S3 server. factory.sh puts the
 # server's address in the place of S3_ADDRESS: by an address, not a name, an S3
 # client writes the bucket into the path, and backups.<name> does not resolve.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../../../k8s/platform/cnpg/barman
   - ../../../k8s/platform/cronjobs/forgejo-dump.yaml
   - objectstore.yaml
 # the trial's store lacks these two

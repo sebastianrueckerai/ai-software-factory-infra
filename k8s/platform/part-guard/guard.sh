@@ -863,6 +863,11 @@ refuse() { # <why>
   [ "$ask_phase" != backup ] || exit 0
   exit 1
 }
+# The operator and the Barman plugin hold no data of their own. Their way back is
+# the revert of the merge, which Flux must apply, so nothing is held for it.
+stores_nothing() {
+  case $ask_part in cnpg-operator | barman-plugin) ;; *) return 1 ;; esac
+}
 begin_restore() {
   part=$ask_part dir=$BACKUPS/$ask_part/$ask_id
   facts
@@ -1070,6 +1075,7 @@ case $ask_phase in
       [ "$now" -lt $((until + STALE)) ] || [ "$(get let_go)" != yes ] || idle ""
       [ "$now" -lt $((until + STALE)) ] ||
         halt "stale:$ask_id" "the verdict on $ask_part was due at $ask_deadline, more than a day ago: the ask is stale and ignored, the part stays as it is"
+      ! stores_nothing || idle "no verdict on $ask_part came until $ask_deadline: it stores nothing, so only the revert of its merge takes it back, which is factoryd's"
       say "no verdict on $ask_part came until $ask_deadline: its backup is restored"
       begin_restore
     fi
@@ -1078,6 +1084,10 @@ case $ask_phase in
   restore)
     if [ "$(get restored)" != "$ask_id" ]; then
       [ "$now" -lt $((until + STALE)) ] || idle "the ask for a restore of $ask_part ended at $ask_deadline, more than a day ago: it is stale and ignored"
+      ! stores_nothing || {
+        reply restored "$ask_part stores nothing, so nothing was restored and Flux runs on: the revert of the merge brings the old version back"
+        exit 0
+      }
       begin_restore
     fi
     reply restored "the backup of $ask_part is back since an earlier ask, and Flux is held until main holds the old version"
