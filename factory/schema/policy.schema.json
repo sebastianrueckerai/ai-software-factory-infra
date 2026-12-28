@@ -1057,12 +1057,11 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, a card for each move: of a unit of the project's own list and apply commands of factory/update.yaml, which run in a pod with no model, or, in a project with parts, of each part that is behind the upstream lists; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
             "enum": [
               "template",
               "long-waits",
               "update",
-              "follow",
               "agentdoc",
               "scan",
               "code-review"
@@ -1095,11 +1094,7 @@
           },
           "budget_eur": {
             "type": "number",
-            "description": "BudgetEUR bounds the spend of one run of an update routine, in EUR: the sum of what the run's cards spent. Once it is passed, the run files no further card that tries a group alone. 0, the default, sets no bound beyond each card's own budget and the run's day."
-          },
-          "adapt_cards": {
-            "type": "integer",
-            "description": "AdaptCards bounds the adapt cards of one run of an update routine: a group that a trial dropped becomes an ordinary card, with the move on its branch, while the run has filed fewer than this many. 0, the default, files none: a dropped group stays dropped."
+            "description": "BudgetEUR bounds what the project's update cards spend in a rolling day, in EUR. An update card is one unit's move to one version, which an update routine files. Once the cards that started in the last 24 hours spent it, no further one starts. 0, the default, sets no bound beyond each card's own budget."
           },
           "stages": {
             "type": "array",
