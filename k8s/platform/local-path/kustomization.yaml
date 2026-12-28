@@ -10,7 +10,7 @@ resources:
 # runs on, so it cannot start from the store.
 images:
   # pin docker.io/rancher/local-path-provisioner
-  - {name: docker.io/rancher/local-path-provisioner, newTag: "v0.0.38@sha256:0f06f43fe58c1aa24fc9d62efd8f6fffe62afa6204f026e5882313991bcb4af7"}
+  - {name: docker.io/rancher/local-path-provisioner, newTag: "v0.0.39@sha256:66278e2b9763760fab110ea01a9a2be1f40e14718f8ebb861bca5cd41407e9ab"}
 patches:
   # The upstream Deployment sets no resources, so the provisioner ran
   # BestEffort, the class Talos's OOM controller kills first under node memory
@@ -63,7 +63,7 @@ patches:
         # The helper pod's image lives in a string the images transformer does
         # not read, so it stands here on one marked line.
         # pin docker.io/library/busybox
-        helperPod.yaml: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: helper-pod\nspec:\n  priorityClassName: system-node-critical\n  tolerations:\n    - key: node.kubernetes.io/disk-pressure\n      operator: Exists\n      effect: NoSchedule\n  containers:\n  - name: helper-pod\n    image: docker.io/library/busybox:1.38.0@sha256:f97baa533a26513c453a362be331a43eb60214302f449c16571b23cea141dce4\n    imagePullPolicy: IfNotPresent"
+        helperPod.yaml: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: helper-pod\nspec:\n  priorityClassName: system-node-critical\n  tolerations:\n    - key: node.kubernetes.io/disk-pressure\n      operator: Exists\n      effect: NoSchedule\n  containers:\n  - name: helper-pod\n    image: docker.io/library/busybox:1.38.0@sha256:60b3536cdae28c42a469bc8291dbedbf721fee7507b4ddb0f6e1b8a79e88e339\n    imagePullPolicy: IfNotPresent"
   - patch: |-
       apiVersion: storage.k8s.io/v1
       kind: StorageClass
