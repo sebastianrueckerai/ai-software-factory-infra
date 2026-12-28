@@ -24,7 +24,7 @@ spec:
           containers:
             - name: bucket
               # pin docker.io/amazon/aws-cli
-              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.43.5@sha256:a477f3b8652e42b846ef76636e4f2aa492c974e685952dba2b1060adb619fc45
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.44.8@sha256:ea66c04a3b2a582a8d78774e32b3f8a6771ca9dee68ada94d2ce17ba29c7295d
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 1000
