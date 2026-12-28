@@ -126,8 +126,7 @@ parts:
     paths: [main.tf, talos]
     notes: https://github.com/siderolabs/talos/releases
   - name: cilium
-    by_hand: true
-    paths: [docs/reseed-runbook.md, k8s/platform/cilium]
+    paths: [k8s/platform/cilium]
     notes: https://github.com/cilium/cilium/releases
   - name: flux
     by_hand: true

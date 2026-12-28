@@ -1003,44 +1003,38 @@ The rebuild needs: bucket `signoz-cold` with that lifecycle rule, and
 secret `signoz-s3` seeded (step 4) before the SigNoz HelmRelease rolls
 ClickHouse. Everything else converges by itself.
 
-## Cilium stays outside Flux
+## Cilium
 
-Cilium is the substrate Flux itself runs over, and its upgrades are
-coupled to Talos (a Cilium upgrade rewrites the KubePrism endpoint
-values). It is installed and upgraded imperatively alongside Talos by
-`scripts/cilium-install`, at the version of `upstream-images.txt`, and
-deliberately not in the Flux tree, so no sync can break the network the
-sync depends on.
+`scripts/cilium-install` installs Cilium once, at the seed, before Flux and the
+store run. `k8s/platform/cilium` holds the same release for Flux, which takes it
+over and moves it from then on, a card for each new version like any other
+part's. `values.yaml` there serves both, and `helmrelease.yaml` adds what the CLI
+finds by itself at the install. The cluster's name is the one that matters:
+another name gives every pod a new identity.
 
-It is to move into Flux, so that a new version arrives like any other part's.
-`k8s/platform/cilium` holds the HelmRelease for it, and its `values.yaml` is
-already the one that the script installs with. The directory stands in no
-kustomization, because reading cannot settle what the takeover does to a
-running release. The trial must show first:
+Shown on `trial3` on 28 December 2026:
 
-1. `helm -n kube-system get values cilium` is `values.yaml` plus the inline
-   values of `helmrelease.yaml`, and nothing more. The CLI added values of its
-   own at the install. The cluster's name is the one that matters: another
-   name gives every pod a new identity. Compare it on the live base too.
-2. `kubectl apply -k k8s/platform/cilium`, with the chart in the store's Helm
-   repository, makes the release's next revision and no second release, and
-   the pods of `cilium` and `cilium-envoy` keep their start times. Hubble's
-   certificates are the one expected change: the chart makes them anew at each
-   render.
-3. While an agent rolls after a changed value, Flux's own requests go on, and
-   a value that breaks the agents is rolled back by the HelmRelease.
+- The takeover makes the next revision of the same release with the same values.
+  It rolls the pods of `cilium`, `cilium-envoy` and the operator once, one agent
+  at a time: helm-controller adds the chart's digest to the chart's version, and
+  the chart writes that version into a label of its pods. Before it, compare
+  `helm -n kube-system get values cilium` with `values.yaml` plus the inline
+  values: nothing else may differ.
+- Every roll closes port 443 of the edge's node for some seconds, since Envoy
+  restarts there.
+- A value that breaks the agents stops the roll at the first node, and the
+  release goes back by itself. If that node is the edge's, Forgejo is away until
+  then, so a fix pushed to `main` reaches Flux only after the way back. Flux's
+  part `platform` first waits for the health of the revision before, 20 minutes
+  at most.
+- Under a release name that does not exist, Flux installs over the running
+  objects and owns them. **A delete of a HelmRelease of Cilium then uninstalls the
+  network.** Suspend it first, then the delete leaves every object. Afterwards
+  delete the Secret of its Helm release and force the right one:
 
-4. With the HelmRelease renamed to a release that does not exist, on a trial
-   that may break: Flux installs, the install fails on the objects that
-   exist, and the running Cilium stays whole. The file sets
-   `RetryOnFailure` for the install, since the usual remediation uninstalls.
-
-Until all four hold, the directory joins no kustomization.
-
-Then the list gets a line for the chart, the references in `helmrelease.yaml`
-get their `# pin` markers, the part `cilium` of the project file leaves the
-lane `hand`, `k8s/platform/kustomization.yaml` names the directory, a human merges it, and
-`scripts/cilium-install` stays for the seed alone.
+      now=$(date +%s)
+      kubectl -n kube-system annotate helmrelease cilium --overwrite \
+        reconcile.fluxcd.io/requestedAt=$now reconcile.fluxcd.io/forceAt=$now
 
 ## Home address change
 

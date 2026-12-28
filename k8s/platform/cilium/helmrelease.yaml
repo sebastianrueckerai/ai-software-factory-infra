@@ -1,13 +1,12 @@
-# Not in k8s/platform/kustomization.yaml yet: this is the release that
-# scripts/cilium-install makes, for Flux to take over once the trial has shown
-# that nothing changes at the takeover (README.md, "Cilium stays outside
-# Flux").
+# scripts/cilium-install makes this release at the seed, before Flux runs, and
+# Flux takes it over (README.md, "Cilium").
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
 metadata: {name: cilium, namespace: flux-system}
 spec:
   interval: 10m
   url: oci://git.aisoftwarefactory.world/upstream/quay.io/cilium/charts/cilium
+  # pin quay.io/cilium/charts/cilium
   ref: {tag: "1.20.6", digest: "sha256:f80f4a768cbf51123d989f9efcb3185143b8e372d5913a4c8ac70c090b414708"}
   secretRef: {name: forgejo-registry}
   layerSelector:
@@ -26,13 +25,15 @@ metadata:
 spec:
   interval: 10m
   releaseName: cilium
-  # the agents roll one node at a time
-  timeout: 15m
-  # The release exists, so Flux upgrades it. Should it not find it, it installs,
-  # and the remediation of a failed install is an uninstall: another try
-  # leaves what runs in place.
+  # A roll of all agents took a minute on the trial. An agent that does not start
+  # takes its node's gateway with it, and on the edge's node the git that Flux
+  # reads: so a bad change goes back soon, and is tried twice at most.
+  timeout: 5m
+  # The release exists, so Flux upgrades it. Should it not find it, it installs
+  # over what runs, and the remediation of a failed install is an uninstall:
+  # another try leaves what runs in place.
   install: {strategy: {name: RetryOnFailure}}
-  upgrade: {remediation: {retries: 3}}
+  upgrade: {remediation: {retries: 1}}
   chartRef: {kind: OCIRepository, name: cilium, namespace: flux-system}
   valuesFrom: [{kind: ConfigMap, name: cilium-values}]
   values:
@@ -42,9 +43,11 @@ spec:
     cluster: {name: sf}
     routingMode: tunnel
     tunnelProtocol: vxlan
-    # the digests of upstream-images.txt
+    # pin quay.io/cilium/cilium
     image: {digest: "sha256:516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37"}
     operator:
       replicas: 1
+      # pin quay.io/cilium/operator-generic
       image: {genericDigest: "sha256:66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652"}
+    # pin quay.io/cilium/cilium-envoy
     envoy: {image: {tag: "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8", digest: "sha256:f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e"}}

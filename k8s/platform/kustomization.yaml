@@ -6,6 +6,7 @@ resources:
   - charts.yaml
   - gateway-api/crds.yaml
   - gateway-api/edge.yaml
+  - cilium
   - cert-manager/helmrelease.yaml
   - cert-manager/policy.yaml
   - cnpg/operator

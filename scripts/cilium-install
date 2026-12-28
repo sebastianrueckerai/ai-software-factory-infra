@@ -18,6 +18,10 @@ ref() {
   }
   echo "$r"
 }
+# from its first round on, Flux moves the release
+! kubectl -n kube-system get helmrelease cilium >/dev/null 2>&1 || {
+  echo "Flux holds Cilium (k8s/platform/cilium): nothing to do here"; exit 0
+}
 cilium=$(ref cilium) operator=$(ref operator-generic) envoy=$(ref cilium-envoy)
 version=${cilium%%@*}
 verb=install
