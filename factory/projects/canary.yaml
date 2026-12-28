@@ -12,3 +12,12 @@ process: spec
 template: ts-go
 work_in_progress: 1
 budget: {month_eur: 20}
+images:
+  default:
+    digest: sha256:7e05b9ccf0a839485909a05feffdf4f5736a81813051b6313006d8b13bf2497e
+    key: k-b83548e9cbfb8c03e1cb3035
+    tools:
+      - go
+      - node
+    egress:
+      - registry.npmjs.org
