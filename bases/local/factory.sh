@@ -744,6 +744,7 @@ card_moves() {
     {
       [ -z "$card" ] || ask_db "SELECT 'card ' || id || ' #' || issue_number || ' ' || status || ' pull request ' || pr_number || ' ' || closing_reason FROM tasks WHERE id = '$card'
         UNION ALL SELECT 'step: ' || (detail->>'step') FROM events WHERE task_id = '$card' AND kind = 'part_step'
+        UNION ALL SELECT 'end ' || (detail->>'state') || ': ' || (detail->>'reason') FROM events WHERE task_id = '$card' AND kind = 'task_ended'
         UNION ALL SELECT 'pause ' || CASE WHEN ended IS NULL THEN 'stands' ELSE 'ended' END FROM factory_pause WHERE card_id = '$card'
         UNION ALL SELECT 'canary ' || t.id || ' ' || t.status || ' ' || COALESCE((SELECT string_agg(DISTINCT e.detail->>'node', ' ') FROM events e WHERE e.task_id = t.id AND e.kind = 'canary_ran'), '-') FROM tasks t WHERE t.source = 'canary' AND t.created_at > '$from'"
       kubectl -n node-update get configmap state -o json 2>/dev/null | jq -r '.data // {} | "job: " + ([to_entries[] | select(.key | test("^(phase|node|goal|stopped|(seen|done|failed)_.*)$")) | "\(.key)=\(.value)"] | join(" "))' || true
@@ -757,9 +758,12 @@ card_moves() {
     if [ "$round" = bad ]; then
       # its canary ends without a merge
       n=$(ask_db "SELECT issue_number FROM tasks WHERE source = 'canary' AND created_at > '$from' AND status IN ('running', 'in-review') AND issue_number > 0")
-      [ -z "$n" ] || fj -o /dev/null -X PATCH "$FJ/api/v1/repos/canary/canary/issues/$n" -d '{"state":"closed"}' || true
+      # by a writer of the project: the factory opens again what another closes
+      [ -z "$n" ] || curl -fsS -o /dev/null -u "sebastian:$(var FORGEJO_ADMIN_PASSWORD)" -H 'Content-Type: application/json' \
+        -X PATCH "$FJ/api/v1/repos/canary/canary/issues/$n" -d '{"state":"closed"}' || true
     fi
-    end=$(ask_db "SELECT status FROM tasks WHERE id = '$card' AND finished_at IS NOT NULL")
+    # a card that failed reads closed right after, once its issue is closed
+    end=$(ask_db "SELECT detail->>'state' FROM events WHERE task_id = '$card' AND kind = 'task_ended' ORDER BY id DESC LIMIT 1")
     [ -z "$end" ] || break
     sleep 10
   done
