@@ -14,7 +14,8 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
   17 GB, its node and a build VM, state in `~/factory-trial`, each port
   11000 higher), or `trial3`,
   three nodes of 4 GB with the node layer only, to rehearse what only
-  several nodes do (each port 15000 higher). Every port is bound on
+  several nodes do (each port 15000 higher), or of 5.5 GB with the factory
+  (`up factory`, "The nodes moved by a card"). Every port is bound on
   127.0.0.1 only.
 - `nodes.sh` (the container's entrypoint) bridges the machines on
   10.0.1.0/24, the Hetzner private network's addresses, hands out
@@ -28,7 +29,8 @@ and patches, Cilium, Flux, every manifest and image, the same three names.
 - `shell` runs a command in the base's network, where the factory's names
   resolve to it: the runbook's commands that reach Forgejo run there.
 - `factory.sh` builds the factory's parts on the trial and runs its card
-  (below); `trial.patch.yaml` and `demo/` belong to it.
+  (below); `trial.patch.yaml` and `demo/` belong to it. `node-tree` and
+  `small-session.yaml` make the `trial3` whose nodes move by a card.
 
 `base NAME up` builds the node layer from nothing at the pins of
 `upstream-images.txt`: the node image of the Talos installer's schematic,
@@ -218,7 +220,8 @@ has a way to go. The versions here are examples:
     UPSTREAM_IMAGES=/tmp/older-images.txt bases/local/base trial3 up
     bases/local/base trial3 node-update v1.15.0 v1.38.0
 
-Until factoryd answers the canary, and always on `trial3`, a human does:
+Where no factoryd answers the canary, as on `trial3` without the factory, a
+human does:
 
     id=$(kubectl -n factory get configmap node-canary-request -o jsonpath='{.data.id}')
     kubectl -n factory create configmap node-canary-result --from-literal=id="$id" \
@@ -263,6 +266,44 @@ On `trial`, the lone node with the factory on it: the run that restarts the
 node dies and the next one goes on; delete the running pod during the wait
 and during the drain, the job must go on the same way; then `card`.
 
+## The nodes moved by a card
+
+`trial3` with the factory proves both sides together: factoryd files the card of
+the part, sets the pause, changes the versions file, waits for the job, answers
+its canary by a real card, and judges the move. Commit the tree first, since the
+trial takes the commit:
+
+    sed -E 's|(installer/[0-9a-f]+):v[^@]*|\1:v1.14.8|; s|(kube-apiserver):v[^@]*|\1:v1.37.4|' \
+      upstream-images.txt > /tmp/older-images.txt
+    UPSTREAM_IMAGES=/tmp/older-images.txt bases/local/base trial3 up factory
+    bases/local/base trial3 nodes stop
+    bases/local/base trial3 nodes bad
+    bases/local/base trial3 nodes good
+    bases/local/base trial3 down
+
+The nodes start at the older versions, and so do the two versions files of the
+trial's main (`node-tree`). Its lists name the versions of this tree. The trial
+holds the project `canary`, made of the demo project, so its sessions ask the
+fake provider. The other parts wait for `kubernetes`, and `config-check`, which
+no runner of the trial takes, is left out. The database has two instances, so a
+drain moves its primary as on the live base. Each round has its own routine
+`update-<round>`, since a dropped version stays dropped for its routine:
+
+- `stop`: sf-1 is cordoned by hand. The job stops, the card ends with its reason,
+  the old version is back, and Talos is not dropped.
+- `bad`: the canary's issue is closed, so its card ends without a merge. The job
+  rolls the first node back, the card fails, the factory drops the version, and
+  the pause ends once the node is free.
+- `good`: Talos on all three nodes, then Kubernetes, a card each.
+
+Every round prints each new line of the card, the pause, the job's state and the
+nodes, checks the end, and fails when it is another one.
+
+The three nodes have 5.5 GB each. For that a session requests 1 GiB instead of 4
+(`small-session.yaml`) and Envoy 128 MiB instead of 512, so this trial does not
+show that a session's real request fits on a node. The build machines are left
+out, and telemetry too, so no alert can fail a move here.
+
 ## The trial's factory
 
 On the trial, `up` goes on past the node layer and builds the smallest
@@ -296,7 +337,8 @@ trial's network:
    `demo/` added as the project `demo` and every project outside org `sf`
    left out (`trial-projects`: the trial holds no other org, and none of
    their environments' images) and without the infra project's `parts` and
-   its routine `update`, whose moves need the project `canary`, and makes the
+   its routine `update`, whose moves need the project `canary` (`trial3` keeps
+   them, see above), and makes the
    accounts and tokens a restore would bring;
 5. seeds the trial's store: every image the renderings name by digest
    and every chart, copied from the live store with its read login
