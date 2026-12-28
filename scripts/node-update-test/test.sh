@@ -59,7 +59,9 @@ run "upgrades past the gate" nodes 0 "sf-2 restarts" '.log == ["drain sf-2 evict
 run "checks, then uncordons" nodes 0 "uncordoned" '.nodes[2] | (.cordoned or .labelled) | not'
 turn '.litellm = 0'
 run "waits for the workloads" nodes 0 "Deployment platform/litellm"
-turn '.litellm = 1'
+turn '.litellm = 1 | .target_primary = "sf-2"'
+run "waits for the database's switchover" nodes 0 "Cluster platform/sf"
+turn '.target_primary = "sf-1"'
 run "asks the canary" nodes 0 "canary v1.15.0-" '.configmaps["node-canary-request"].node == "sf-2"'
 run "waits for the canary" nodes 0 "has no answer yet"
 answer proven

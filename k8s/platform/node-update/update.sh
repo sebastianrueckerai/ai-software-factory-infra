@@ -183,7 +183,9 @@ etcd_whole() { # <node to leave out, or empty>
 
 # bad: every workload of the platform that is not whole. A customer project's
 # own workloads and the agents' namespaces do not count: a broken app of theirs
-# must not hold the nodes back.
+# must not hold the nodes back. A database whose primary is on its way to another
+# instance is not whole. The timelines in its status say nothing: the operator
+# reads them at a switchover and maybe not again for hours.
 look() {
   objects=$(kubectl get namespaces,deployments,statefulsets,daemonsets -A -o json)
   clusters='{"items": []}'
@@ -199,7 +201,7 @@ look() {
         | select(
             if .kind == "DaemonSet" then ($s.numberReady // 0) < ($s.desiredNumberScheduled // 0)
             elif .kind == "Cluster" then ($s.readyInstances // 0) < .spec.instances
-              or ([$s.instancesReportedState[]?.timeLineID] | unique | length) > 1
+              or $s.currentPrimary != $s.targetPrimary
             else ($s.readyReplicas // 0) < (.spec.replicas // 1) end)
         | "\(.kind) \(.metadata.namespace)/\(.metadata.name)"]
     | join(", ")')
