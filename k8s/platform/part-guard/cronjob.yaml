@@ -25,8 +25,8 @@ spec:
             - {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
           containers:
             - name: guard
-              # pin docker.io/alpine/k8s
-              image: docker.io/alpine/k8s:1.36.7@sha256:2df818e1b2979fec6ea70b8e68ab52e07fc2f31ec0968d07b85ac350ed14fbbc
+              # from versions.env, by the replacement in kustomization.yaml
+              image: docker.io/alpine/k8s
               command: [sh, /scripts/guard.sh]
               env:
                 - {name: HOME, value: /tmp}

@@ -11,3 +11,12 @@ configMapGenerator:
   - name: part-guard-script
     namespace: part-guard
     files: [guard.sh, repos.py, aside.sh]
+  - name: part-guard-versions
+    namespace: part-guard
+    envs: [versions.env]
+# versions.env is the one file that a new image changes
+replacements:
+  - source: {kind: ConfigMap, name: part-guard-versions, fieldPath: data.TOOLS}
+    targets:
+      - select: {kind: CronJob, namespace: part-guard}
+        fieldPaths: ["spec.jobTemplate.spec.template.spec.containers.[name=guard].image"]

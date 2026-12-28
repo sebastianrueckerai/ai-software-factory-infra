@@ -74,7 +74,9 @@ extensions() { t "$1" get extensions | awk 'NR > 1 {print $6, $7}'; }
 all=$(seq -s, -f '10.0.1.1%g' 0 $((COUNT - 1)))
 say() { echo "== $(date +%T) $name: $*"; }
 # the factory's steps run inside the instance's network
-factory() { INSTANCE=$name "$here/shell" sh "$here/factory.sh" "$@"; }
+# FACTORY_CONFIG names a commit whose factory/ the trial takes: the trial runs
+# the live factory's code, which refuses a key that only the next release knows
+factory() { INSTANCE=$name "$here/shell" env FACTORY_CONFIG="${FACTORY_CONFIG:-}" sh "$here/factory.sh" "$@"; }
 
 # The container from the node image. With a build VM it gets the agent's
 # token, kept in the state, which cluster-facts writes into the cluster,

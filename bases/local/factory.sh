@@ -217,6 +217,10 @@ repos() {
   idx=$R/index
   rm -f "$idx"
   GIT_INDEX_FILE=$idx git -C "$repo" add -A
+  if [ -n "${FACTORY_CONFIG:-}" ]; then
+    GIT_INDEX_FILE=$idx git -C "$repo" rm -r -q --cached factory
+    GIT_INDEX_FILE=$idx git -C "$repo" read-tree --prefix=factory/ "$FACTORY_CONFIG:factory"
+  fi
   for f in $(cd "$repo" && "$here/trial-projects"); do GIT_INDEX_FILE=$idx git -C "$repo" update-index --force-remove "$f"; done
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
@@ -406,10 +410,13 @@ guard() {
   ! kubectl -n flux-system get kustomization part-guard >/dev/null 2>&1 ||
     kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":true}}' >/dev/null
   kubectl -n factory get configmap part-move >/dev/null 2>&1 || kubectl -n factory create configmap part-move >/dev/null
-  kubectl kustomize "$repo/k8s/platform/part-guard" |
-    sed -E "s|^( *schedule): .*|\1: '* * * * *'|" |
-    kubectl label --local --overwrite -f - -o yaml \
-      kustomize.toolkit.fluxcd.io/name=part-guard kustomize.toolkit.fluxcd.io/namespace=flux-system |
+  mkdir -p "$R/part-guard"
+  kubectl kustomize "$repo/k8s/platform/part-guard" | sed -E "s|^( *schedule): .*|\1: '* * * * *'|" >"$R/part-guard/all.yaml"
+  cat >"$R/part-guard/kustomization.yaml" <<EOF
+resources: [all.yaml]
+labels: [{pairs: {kustomize.toolkit.fluxcd.io/name: part-guard, kustomize.toolkit.fluxcd.io/namespace: flux-system}}]
+EOF
+  kubectl kustomize "$R/part-guard" |
     kubectl apply --server-side --force-conflicts --as system:serviceaccount:flux-system:kustomize-controller -f - >/dev/null
   BAO_TOKEN=$(var OPENBAO_ROOT_TOKEN) bash "$repo/scripts/openbao-config-bootstrap.sh"
 }
@@ -547,12 +554,16 @@ commit_version() {
   push "$repo" sf/ai-software-factory-infra "$(git -C "$repo" commit-tree "$tree" -p "$parent" -m "trial: $part $tag")"
   kubectl -n flux-system annotate gitrepository flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite --field-manager=local-base >/dev/null
 }
+# Flux has brought the part's release to what the HelmRelease wants
+released() {
+  kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
+    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null
+}
 # <tag>: until the part runs it on its own migrated data
 move() {
   commit_version "$1"
   t0=$(date +%s)
-  until runs "$1" && kubectl get helmrelease -A -o json | jq -e --arg p "$part" '.items[] | select(.metadata.name == $p)
-    | .status.observedGeneration == .metadata.generation and any(.status.conditions[]; .type == "Ready" and .status == "True")' >/dev/null; do
+  until runs "$1" && released; do
     # OpenBao's pod keeps its old image until it is deleted
     [ "$part" != openbao ] || [ "$(kubectl -n platform get statefulset openbao -o json | jq -r '.status.currentRevision == .status.updateRevision')" = true ] ||
       kubectl -n platform delete pod openbao-0 >/dev/null
@@ -592,6 +603,7 @@ case $1 in
       ask restore 3600
       answered failed
       ask ended 0
+      kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
       say "the backup of the database cluster stands, and its restore stays a human's"
       exit 0
     fi
@@ -627,8 +639,8 @@ case $1 in
     fi
     ask reverted 0
     t0=$(date +%s)
-    until flux_held false; do
-      [ $(($(date +%s) - t0)) -lt 2400 ] || die "Flux is still held after 40 minutes (platform/$part: $held)"
+    until flux_held false && released; do
+      [ $(($(date +%s) - t0)) -lt 2400 ] || die "Flux did not go on in 40 minutes (held, platform/$part: $held)"
       sleep 5
     done
     kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null

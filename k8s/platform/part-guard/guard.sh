@@ -12,10 +12,13 @@
 # (when the step began), tries and last (of the step: how many, and why the
 # last one failed), round (of an object that failed and is made again), refills
 # (OpenBao's volume emptied again), replicas (the counts before the scale to
-# 0), swapped (the id whose backup took the place of the live data), restored
-# (the id whose restore ended), held, held_part and held_since (the id whose
-# restore suspended Flux), let_go (Flux may go on), fetch (when Flux was asked
-# to read main again), stopped (the last stop reported).
+# 0), swapping (the id whose backup is taking the place of the live data,
+# written before the change: a run that dies in it must not leave a doubt),
+# swapped (the id whose backup is in that place, written after all of it is),
+# restored (the id whose restore ended), held, held_part and held_since (the id
+# whose restore suspended Flux), let_go (Flux may go on), fetch (when Flux was
+# asked to read main again), stopped (the stop that stands, empty when none
+# does: factoryd takes it for a guard that waits for a human).
 set -eu
 now=$(date +%s)
 STALE=86400 HELD=10800 HELM=2100 STOP=1800 READY=1200 FLUX=1800 LONGEST=3900 TRIES=3
@@ -45,6 +48,22 @@ halt() { # <key> <what happened and what comes next>
   [ "$(get stopped)" != "$1" ] || exit 0
   put "stopped=$1"
   exit 1
+}
+# Whether the cause of the stop that is in the state is still there. Every run
+# asks once, before its work, so no path has to remember to take a stop back.
+stands() {
+  stop=$(get stopped)
+  case $stop in
+    state) ! known_job ;;
+    step:*) [ "$stop" = "step:$job:$step" ] ;;
+    ask:*) [ -n "$wrong" ] ;;
+    held_part) [ -n "$held" ] && ! (part=$(get held_part) && facts) ;;
+    held:*:*) [ "$stop:$ask_phase" = "held:$held:$ask_id:ended" ] || [ "$stop:$ask_phase" = "held:$held:$ask_id:reverted" ] ;;
+    held:*) [ "$stop" = "held:$held" ] && [ "$(get let_go)" != yes ] ;;
+    flux:*) [ "$stop" = "flux:$(get fetch)" ] ;;
+    stale:*) [ "$stop:$ask_phase" = "stale:$ask_id:merge" ] && [ "$now" -ge $((until + STALE)) ] ;;
+    *) false ;;
+  esac
 }
 
 # --- the job's course
@@ -90,9 +109,11 @@ wait_for() { # <seconds this step may take> <what it waits for>
   say "$part, step $step, $(($(age) / 60)) minutes so far: $2"
   exit 0
 }
-next() { # <step> <what happened and what comes next>
-  put "step=$1" "since=$(date +%s)" tries=0 round=0 last=
-  say "$part: $2"
+next() { # <step> <what happened and what comes next> [<more of the state>...]
+  to=$1 what=$2
+  shift 2
+  put "step=$to" "since=$(date +%s)" tries=0 round=0 last= "$@"
+  say "$part: $what"
   exit 0
 }
 
@@ -472,7 +493,7 @@ load() {
   attempt
   rm_dumps || trouble "Postgres does not answer"
   # one from an older move, which nobody took back
-  [ "$(get swapped)" = "$work_id" ] || drop_dbs _moved || trouble "an old copy of a database was not deleted"
+  [ "$(get swapping)" = "$work_id" ] || drop_dbs _moved || trouble "an old copy of a database was not deleted"
   drop_dbs _restored || trouble "an earlier load was not deleted"
   # the dump, the loaded rows and their WAL
   room "$(($(jq '[.kib[]] | add' "$dir/backup.json") * 3))"
@@ -555,10 +576,10 @@ swap() {
   attempt
   still_stopped
   find_primary || trouble "sf-cluster names no primary"
-  put "swapped=$work_id"
+  put "swapping=$work_id" swapped=
   swap_dbs || trouble "the loaded databases did not take their places"
   if [ "$part" = forgejo ]; then next repos "the database of the backup is in place, the next run puts the repositories in their place"; fi
-  next start "the databases of the backup are in place, the next run starts the old version"
+  next start "the databases of the backup are in place, the next run starts the old version" "swapped=$work_id"
 }
 swap_repos() {
   name=part-guard-swap-$key-$(num round)
@@ -570,7 +591,7 @@ swap_repos() {
       say "forgejo: the Job $name puts the repositories of the backup in their place"
       ;;
     failed) again repos "the Job forgejo/$name failed (${message:-no reason given})" ;;
-    complete) next start "the repositories of the backup are in place, the next run starts the old version" ;;
+    complete) next start "the repositories of the backup are in place, the next run starts the old version" "swapped=$work_id" ;;
     *) wait_for $LONGEST "the Job forgejo/$name moves the repositories" ;;
   esac
 }
@@ -603,10 +624,8 @@ check() {
   [ -z "$bad" ] || wait_for $READY "not ready: $bad"
   attempt
   if [ "$part" = forgejo ]; then
-    for c in hooks enable-push-options; do
-      kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run $c --fix >/tmp/doctor 2>&1 ||
-        trouble "forgejo doctor --run $c failed: $(tail -1 /tmp/doctor)"
-    done
+    kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run enable-push-options --fix >/tmp/doctor 2>&1 ||
+      trouble "forgejo doctor failed: $(grep -v '^command terminated' /tmp/doctor | tail -1)"
     kubectl -n forgejo exec deploy/forgejo -c forgejo -- sh -c 'rm -rf /data/git/gitea-repositories.moved /data/git/gitea-repositories/.part-guard' ||
       trouble "the repositories of the new version were not deleted"
   fi
@@ -733,7 +752,7 @@ set_aside() {
       image=$(own_image)
       set=$(kubectl -n platform get statefulset openbao -o json) || trouble "the StatefulSet openbao cannot be read"
       [ -n "$image" ] || trouble "the image of this pod was not found"
-      put "swapped=$work_id"
+      put "swapping=$work_id" swapped=
       printf '%s' "$set" | jq --arg name "$name" --arg image "$image" --arg id "$work_id" --rawfile program /scripts/aside.sh '
         {apiVersion: "batch/v1", kind: "Job", metadata: {name: $name, namespace: "platform"},
           spec: {backoffLimit: 0, activeDeadlineSeconds: 900, ttlSecondsAfterFinished: 86400, template: {spec: {
@@ -768,7 +787,7 @@ fill() {
   attempt
   fill_store "$dir/openbao.snap"
   kubectl -n platform delete pod openbao-0 --wait=false >/dev/null || trouble "openbao-0 did not start again"
-  next check "the snapshot is restored, the next run checks that the nodes opened it"
+  next check "the snapshot is restored, the next run checks that the nodes opened it" "swapped=$work_id"
 }
 
 # --- Flux goes on, once main holds what the cluster should run
@@ -855,13 +874,28 @@ begin_restore() {
 }
 # No work is left. Flux goes on when a restore that touched nothing held it.
 idle() { # <what holds>
-  if [ -n "$held" ] && [ "$(get let_go)" = yes ]; then release_flux; else say "$1"; fi
+  if [ -n "$held" ]; then
+    [ "$(get let_go)" != yes ] || {
+      release_flux
+      exit 0
+    }
+    [ $((now - $(num held_since))) -le $HELD ] ||
+      halt "held:$held" "Flux is held for 3 hours since the restore of $(get held_part) and factoryd did not say that main holds the old version: a change of k8s/platform reaches the cluster only when it does (README.md)"
+  fi
+  say "$1"
   exit 0
 }
 
+# the state names no job, or one that this script wrote
+known_job() (
+  case $job in
+    "") return 0 ;;
+    backup | restore) matches "$work_id" "$ID" && matches "$key" '\A[0-9a-f]{12}\z' && facts ;;
+    *) return 1 ;;
+  esac
+)
 work() {
-  { matches "$work_id" "$ID" && matches "$key" '\A[0-9a-f]{12}\z' && facts; } ||
-    halt "state" "ConfigMap state names no job that this script wrote: README.md tells how to clear it"
+  facts
   dir=$BACKUPS/$part/$work_id
   say "$job of $part, step $step, Helm $(helm version --short 2>/dev/null || echo unknown)"
   case $job:$step in
@@ -880,7 +914,7 @@ work() {
     restore:start) start_part ;;
     restore:fill) fill ;;
     restore:check) check ;;
-    *) halt "step" "ConfigMap state names an unknown step: README.md tells how to clear it" ;;
+    *) halt "step:$job:$step" "ConfigMap state names an unknown step: README.md tells how to clear it" ;;
   esac
 }
 
@@ -930,6 +964,9 @@ read_ask || {
 }
 job=$(get job) step=$(get step) part=$(get part) key=$(get key) held=$(get held)
 work_id=$(get work_id) work_deadline=$(get work_deadline) work_phase=$(get work_phase)
+[ -z "$(get stopped)" ] || stands || put stopped=
+# before anything uses the names in it as a path
+known_job || halt "state" "ConfigMap state names no job that this script wrote: README.md tells how to clear it"
 
 if [ -n "$wrong" ] && ! { [ "$job" = restore ] && [ -n "$(get replicas)" ]; }; then
   halt "ask:$(printf '%s' "$ask" | sha256sum | cut -c1-12)" "factory/part-move has fields that this job cannot read ($wrong): nothing is done"
@@ -974,8 +1011,6 @@ facts || {
 }
 
 if [ "$(get id) $(get deadline) $(get answered)" = "$ask_id $ask_deadline $ask_phase" ]; then
-  [ -z "$held" ] || [ "$(get let_go)" = yes ] || [ $((now - $(num held_since))) -le $HELD ] ||
-    halt "held:$held" "Flux is held for 3 hours since the restore of $(get held_part) and factoryd did not say that main holds the old version: a change of k8s/platform reaches the cluster only when it does (README.md)"
   idle "the ask $ask_phase of $ask_id is answered: $(get phase)"
 fi
 
@@ -983,37 +1018,40 @@ case $ask_phase in
   reverted | ended)
     [ -n "$held" ] && [ "$(get let_go)" != yes ] || idle "the move of $ask_part is over ($ask_phase): nothing to do"
     [ "$held" = "$ask_id" ] ||
-      halt "held:$held" "Flux is held for the move $held of $(get held_part), and factoryd ended another move: README.md tells how to let Flux go on"
+      halt "held:$held:$ask_id" "Flux is held for the move $held of $(get held_part), and factoryd ended another move: README.md tells how to let Flux go on"
+    # what was restored, whatever part the ask names
+    part=$(get held_part)
+    facts || halt "held_part" "ConfigMap state names no part whose restore holds Flux: README.md tells how to clear it"
     # Flux goes on only towards the version that fits the data in place.
     if [ "$(get restored)" = "$held" ]; then
       [ "$ask_phase" = reverted ] || {
-        reply failed "the data is the one of the backup, so Flux stays held: say reverted once main holds the old version of $ask_part"
+        reply failed "the data is the one of the backup, so Flux stays held: say reverted once main holds the old version of $part"
         exit 1
       }
     elif [ "$ask_phase" = reverted ]; then
-      reply failed "the restore of $ask_part did not end, so Flux stays held: ask for the restore again"
+      reply failed "the restore of $part did not end, so Flux stays held: ask for the restore again"
       exit 1
     else
-      if [ "$(get swapped)" = "$held" ]; then
+      if [ "$(get swapping)" = "$held" ]; then
         # the flag was written before the change, the databases tell the truth
         moved=""
         if [ -n "$databases" ]; then
-          { find_primary && moved=$(sql "SELECT count(*) FROM pg_database WHERE datname = '${ask_part}_moved'"); } || {
+          { find_primary && moved=$(sql "SELECT count(*) FROM pg_database WHERE datname = '${part}_moved'"); } || {
             say "Postgres does not answer: the next run tries again"; exit 0
           }
         fi
         [ "$moved" = 0 ] || {
-          reply failed "the backup already took the place of the data of $ask_part, so the new version cannot go on with it and Flux stays held: ask for the restore again"
+          reply failed "the backup already took the place of the data of $part, so the new version cannot go on with it and Flux stays held: ask for the restore again"
           exit 1
         }
       fi
       start_workloads "$(get replicas)" || {
-        say "the workloads of $ask_part were not scaled up: the next run tries again"
+        say "the workloads of $part were not scaled up: the next run tries again"
         exit 0
       }
-      say "$ask_part keeps its new version and its data, and its workloads start again"
+      say "$part keeps its new version and its data, and its workloads start again"
     fi
-    put let_go=yes touched= replicas= swapped=
+    put let_go=yes touched= replicas= swapping= swapped= stopped=
     release_flux
     ;;
   backup)
@@ -1022,7 +1060,7 @@ case $ask_phase in
       [ "$(get let_go)" != yes ] || idle ""
       refuse "Flux is still held for the move $held of $(get held_part)"
     fi
-    put restored= touched= replicas= swapped=
+    put restored= touched= replicas= swapping= swapped=
     begin backup dump
     work
     ;;

@@ -181,9 +181,11 @@ holds "$is_old and $state.phase == \"restored\" and $state.deadline == .objects[
 report "the later ask has its answer" $? ""
 turn '.now += 10800'
 run "Flux held for too long" 1 "Flux is held for 3 hours"
-run "said once" 0 "Flux is held for 3 hours"
+run "said once" 0 "Flux is held for 3 hours" "$state.stopped == \"held:m1\""
+ask m2 litellm backup 3600
+run "that stop stands through another card's ask" 0 "Flux is still held" "$state.stopped == \"held:m1\""
 ask m1 litellm reverted 0
-run "goes on" 0 "Flux reads main again"
+run "goes on" 0 "Flux reads main again" "$state.stopped == \"\" and $state.touched == \"\" and $state.let_go == \"yes\" and $state.held == \"m1\""
 
 # factoryd asks while the guard restores by itself
 cluster
@@ -203,9 +205,13 @@ ask m1 litellm backup -60
 run "a stale backup" 0 "stale and ignored" '.log == []'
 ask m1 litellm merge -86500
 run "a stale merge" 1 "more than a day ago" ".dbs.litellm == \"old\" and $suspended == null"
-run "said once" 0 "more than a day ago"
+run "said once" 0 "more than a day ago" "$state.stopped == \"stale:m1\""
+ask m1 litellm ended 0
+run "the stale stop goes when the same card ends" 0 "is over" "$state.stopped == \"\""
+ask m1 litellm merge -86500
+run "stale again" 1 "more than a day ago"
 ask m1 litellm restore -86500
-run "a stale restore" 0 "stale and ignored" "$suspended == null"
+run "a stale restore" 0 "stale and ignored" "$suspended == null and $state.stopped == \"\""
 ask m2 litellm restore 3600
 run "a restore without a backup" 1 "there is no backup of litellm for the move m2" "$state.phase == \"failed\" and $suspended == null"
 run "a refused restore is not done twice" 0 "is answered: failed"
@@ -317,6 +323,7 @@ restore_fails() { # <name> <part> <jq change> <text of why> [<jq that must hold>
   report "$1: stopped, and why" $? "exit $code"
 }
 restore_fails "the pods do not end" litellm '.lingers = true' "these pods still end: litellm-pod" '.dbs.litellm == "new"'
+restore_fails "a swap that did not happen" temporal '.fail = {"RENAME TO": 9}' "did not take their places" "$state.swapping == \"m1\" and $state.swapped == \"\""
 restore_fails "the swap fails" temporal '.fail = {"RENAME TO": 9}' "did not take their places" '.dbs | .temporal == "new" and .temporal_visibility == "new"'
 turn '.fail = {}'
 ask m1 temporal reverted 0
@@ -324,8 +331,8 @@ run "the old version does not meet the new data" 1 "the restore of temporal did 
 ask m1 temporal ended 0
 run "the change is kept" 0 "keeps its new version and its data" '([.objects[] | .spec.replicas? // empty] | all(. == 1)) and .met == []'
 run "Flux goes on with it" 0 "runs again" "$suspended == false"
-restore_fails "the return of the repositories fails" forgejo '.fail = {"repos_swap": 1}' "failed (made to fail), 3 times" '.repos == "new" and .dbs.forgejo_moved == "new"'
-restore_fails "helm rollback fails" litellm '.fail = {"helm -n platform rollback": 9}' "helm rollback to revision 7 failed" '.dbs.litellm == "old"'
+restore_fails "the return of the repositories fails" forgejo '.fail = {"repos_swap": 1}' "failed (made to fail), 3 times" ".repos == \"new\" and .dbs.forgejo_moved == \"new\" and $state.swapped == \"\""
+restore_fails "helm rollback fails" litellm '.fail = {"helm -n platform rollback": 9}' "helm rollback to revision 7 failed" ".dbs.litellm == \"old\" and $state.swapped == \"m1\""
 ask m1 litellm ended 0
 run "the new version does not meet the old data" 1 "already took the place of the data of litellm" "$suspended and $state.phase == \"failed\""
 run "said once" 0 "is answered: failed"
@@ -346,13 +353,22 @@ turn '.starts = false'
 until_answer "it fails twice" failed
 holds '.dbs.litellm_moved == "new" and .dbs.litellm == "old"'
 report "the data of the new version is still there" $? ""
-restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "doctor --run hooks failed"
-restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" '.aside.data == "new"'
+restore_fails "doctor fails" forgejo '.fail = {"-- forgejo doctor": 9}' "forgejo doctor failed: made to fail"
+restore_fails "OpenBao refuses the snapshot" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries" ".aside.data == \"new\" and $state.swapped == \"\""
 turn '.fail = {}'
 ask m1 openbao restore 36001
 until_answer "OpenBao: asked again" restored
 holds "$is_old"
 report "OpenBao: asked again, whole" $? ""
+# the way by hand of the README: a human put the store of the new version back
+restore_fails "OpenBao, the way by hand" openbao '.fail = {"snapshot restore": 99}' "was not restored in 3 tries"
+turn '.bao = .aside | .aside = null | .fail = {}'
+ask m1 openbao ended 0
+run "OpenBao by hand: refused while the state says otherwise" 1 "already took the place of the data of openbao" "$suspended"
+turn "$state.swapping = \"\" | $state.swapped = \"\""
+ask m1 openbao ended 1
+run "OpenBao by hand: the new version starts" 0 "keeps its new version" '.objects["platform/statefulsets/openbao"].spec.replicas == 1 and .bao.data == "new"'
+run "OpenBao by hand: Flux goes on" 0 "runs again" "$suspended == false and $state.held == \"\""
 
 # factoryd writes ended and then reads touched, while a restore begins. The
 # guard reads the ask once at the start of each run (hold, load, stop) and once
@@ -455,6 +471,49 @@ run "a command in the id" 1 "cannot read (id)"
 ask m1 litellm merge 3600
 turn '.objects["factory/configmap/part-move"].data.deadline = "2026-13-45T00:00:00Z"'
 run "a day that does not exist" 1 "cannot read (deadline)"
+run "that stop stands while the ask does" 0 "cannot read (deadline)" "$state.stopped | startswith(\"ask:\")"
+ask m1 litellm merge 3600
+run "and goes when the ask can be read" 0 "without a verdict" "$state.stopped == \"\""
+
+# a state that this script did not write: nothing is touched by its names
+other() { # <key> <value>
+  turn "$state.$1 = \"$2\""
+}
+for key in work_id part key job; do
+  cluster
+  ask m1 litellm backup 3600
+  run "dump" 0 "is dumped"
+  was=$(jq -r "$state.$key" "$STATE/cluster.json")
+  other $key ../..
+  run "a foreign $key" 1 "names no job that this script wrote" "$state.stopped == \"state\""
+  run "a foreign $key stands" 0 "names no job that this script wrote" "$state.stopped == \"state\""
+  other $key "$was"
+  run "the $key is right again" 0 "litellm" "$state.stopped == \"\""
+done
+cluster
+ask m1 litellm backup 3600
+run "dump" 0 "is dumped"
+other step nowhere
+run "an unknown step" 1 "names an unknown step"
+run "an unknown step stands" 0 "names an unknown step" "$state.stopped == \"step:backup:nowhere\""
+turn "$state.job = \"\" | $state.step = \"\""
+run "cleared by hand it begins again" 0 "is dumped" "$state.stopped == \"\""
+
+# Flux held for a part that the state no longer names
+cluster
+ask m1 litellm backup 3600
+until_answer "backup" backed-up
+moves litellm
+ask m1 litellm restore 3600
+until_answer "restore" restored
+other held_part ""
+ask m1 litellm reverted 0
+run "no held part" 1 "names no part whose restore holds Flux"
+run "no held part stands" 0 "names no part whose restore holds Flux" "$state.stopped == \"held_part\" and $suspended"
+other held_part litellm
+# the ask of a human can name another part
+turn '.objects["factory/configmap/part-move"].data.part = "temporal"'
+run "the held part counts, not the one of the ask" 0 "the move of litellm is over" "$state.stopped == \"\""
 
 # a repeated merge restores once, and one phase does not answer another
 cluster
@@ -521,17 +580,21 @@ ask m2 litellm backup 3600
 run "no backup while Flux is held" 0 "Flux is still held for the move m1"
 ask m2 litellm ended 0
 run "another move's end lets nothing go" 1 "Flux is held for the move m1" "$suspended"
+run "that stop stands while its ask does" 0 "Flux is held for the move m1" "$state.stopped == \"held:m1:m2\""
+ask m3 litellm backup 3600
+run "and goes with it" 0 "Flux is still held for the move m1" "$state.stopped == \"\""
 ask m1 litellm reverted 0
 run "asked" 0 "Flux reads main again"
 run "not yet" 0 "Flux has not read main since" "$suspended"
 turn '.now += 1800'
 run "too long" 1 "its HelmRelease stays suspended"
+run "that stop stands while Flux is away" 0 "its HelmRelease stays suspended" "$state.stopped == \"flux:\" + $state.fetch"
 turn '.flux = "works"'
 turn '.objects["flux-system/gitrepository/flux-system"].status = {lastHandledReconcileAt: (.objects["flux-system/gitrepository/flux-system"].metadata.annotations["reconcile.fluxcd.io/requestedAt"]), artifact: {revision: "main@3"}, conditions: [{type: "Ready", status: "True"}]}'
 turn '.objects["flux-system/ocirepository/litellm"] = {metadata: {generation: 3}, status: {observedGeneration: 2, conditions: [{type: "Ready", status: "True"}]}}'
 run "the chart's source is behind" 0 "has not applied main@3" '.objects["platform/helmrelease/litellm"].spec.suspend'
 turn '.objects["flux-system/ocirepository/litellm"].status.observedGeneration = 3'
-run "goes on" 0 "runs again" '.met == [] and .objects["platform/helmrelease/litellm"].spec.suspend == false'
+run "goes on" 0 "runs again" ".met == [] and .objects[\"platform/helmrelease/litellm\"].spec.suspend == false and $state.stopped == \"\" and $state.held == \"\""
 
 # repos.py: a real zip, a hook keeps its mode, runs that died, torn dumps
 git=$STATE/git
@@ -605,6 +668,26 @@ line=$(aside m2) && [ "$(cat "$data/part-guard-old/vault.db")" = later ] && [ ! 
 report "aside.sh after a death between two moves" $? "$line"
 ! line=$(aside "") && ! line=$(DATA=$STATE/nowhere sh "$dir/aside.sh" m1 2>&1)
 report "aside.sh without an id or a volume does nothing" $? "$line"
+
+# the image: versions.env reaches the CronJob, and the admission policy takes
+# the maker's image by version and digest alone
+if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
+  line=$(cd "$dir" && PATH=${PATH#"$here/bin:"} kubectl kustomize . | /usr/bin/python3 -c '
+import re, sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+spec = next(d for d in docs if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+image = spec["containers"][0]["image"]
+rules = " ".join(v["expression"] for d in docs if d["kind"] == "ValidatingAdmissionPolicy" for v in d["spec"]["validations"])
+pattern = re.search(r"c\.image\.matches\(.(\^docker.*?\$).\)", rules).group(1)
+pin = re.search(r"^TOOLS=(.*)$", open("versions.env").read(), re.M).group(1)
+name, digest = pin.split("@")
+bad = [name, "alpine/k8s@" + digest, "docker.io/evil/k8s:1.36.7@" + digest, "evil.example/docker.io/alpine/k8s:1.36.7@" + digest,
+       "docker.io.evil.example/alpine/k8s:1.36.7@" + digest, "docker.io/alpine/k8s:latest@" + digest, pin + "0", pin[:-1], pin + "\nx", ""]
+taken = [b for b in bad if re.fullmatch(pattern[1:-1], b)]
+print(image, taken)
+sys.exit(image != pin or not re.fullmatch(pattern[1:-1], image) or bool(taken) or len(spec["containers"]) != 1)' 2>&1)
+  report "the pinned image is the one that runs, and no other passes" $? "$line"
+fi
 
 # guarded-check
 guarded=$here/../guarded-check

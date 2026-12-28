@@ -179,6 +179,9 @@ def execute(command):
     elif program == "psql":
         sql(command[-1], after("-d") if "-d" in command else "")
     elif program == "forgejo":
+        # Forgejo 17 keeps its hooks outside the repositories
+        if "hooks" in command:
+            sys.exit('Command error: unknown checks: "hooks"')
         wrote("doctor")
     elif program == "sh" and "gitea-repositories.moved" in command[2]:
         wrote("clean repositories")

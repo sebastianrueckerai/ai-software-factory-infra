@@ -50,6 +50,26 @@ When both write at the same moment, factoryd can see a `touched` that the guard
 then takes back. The move counts as failed although it was good, and the guard
 does the restore that factoryd asks for.
 
+What else factoryd may rely on in `part-guard/state`:
+
+- `held` is the id of the move whose restore holds Flux. The guard clears it
+  last: Flux read main and applied that revision, then the HelmRelease was
+  allowed to go on, then `held` was cleared. The release's own upgrade starts
+  only then, so `held` says nothing about its end.
+- When the guard accepts `reverted` or `ended`, one write empties `touched` and
+  sets `let_go` to `yes`. `held` stays until Flux went on.
+- `ended` over restored data is answered `failed`, and Flux stays held until
+  factoryd says `reverted`. The same holds after a failed restore whose backup
+  is already in place, until a new `restore` ends well.
+- Flux has 30 minutes from the moment at which the guard asked it to read main.
+  Then `stopped` becomes `flux:<that moment>`. The guard goes on looking, and
+  the stop goes when Flux has applied main.
+- `stopped` is not empty exactly while a stop stands. The first run after its
+  cause is gone clears it. A restore that failed is an answer and no stop.
+- `swapped` is written after the backup took the place of all the data of the
+  part, Forgejo's repositories and OpenBao's store included. `swapping` is
+  written before the change starts and proves nothing about it.
+
 ## The backup
 
 | Part | Its own backup | What is read before it counts |
@@ -115,8 +135,8 @@ goes on.
    history lies in the cluster and needs no Forgejo.
 6. `fill`, OpenBao only: initialise it with a throwaway key, restore the
    snapshot, start the pod again. The nodes then open it with their parts.
-7. `check`: every workload is ready, Forgejo's hooks are repaired by `forgejo
-   doctor`, OpenBao takes the guard's login. Only then the data of the new
+7. `check`: every workload is ready, `forgejo doctor` sets the push options of
+   the repositories, OpenBao takes the guard's login. Only then the data of the new
    version is deleted.
 
 Flux stays held until factoryd says `reverted`. The guard then makes Flux read
@@ -150,7 +170,8 @@ wide:
 - **Jobs in both namespaces.** A Job can mount every Secret and volume there.
 
 Whoever controls this job controls the platform. So a human approves every
-change of this directory (`factory/policy.yaml`), no file outside it changes
+change of this directory (`factory/policy.yaml`) but the image in
+`versions.env`, which the admission policy holds to its maker, no file outside it changes
 the namespace (`scripts/guarded-check`), the admission policy lets Flux's part
 `part-guard` alone write workloads, rights and claims here, the job reaches only the DNS and the Kubernetes
 API, and nothing reaches the job. In OpenBao its role may only read a
@@ -163,32 +184,54 @@ The log of the last runs:
 
     kubectl -n part-guard logs -l app.kubernetes.io/name=part-guard --prefix --tail=20
 
+`factory/part-move` holds one ask, and a later card may have written its own
+into it. So an ask by hand sets all four fields, with the `id` and the `part`
+from the guard's state. Do it only while no card moves a part. These two
+helpers write it:
+
+    state() { kubectl -n part-guard get configmap state -o jsonpath="{.data.$1}"; }
+    ask() { # <phase> <id> <part> <seconds until the deadline>
+      kubectl -n factory patch configmap part-move --type merge -p "$(jq -nc \
+        --arg phase "$1" --arg id "$2" --arg part "$3" --arg deadline "$(date -u -d "+$4 seconds" +%FT%TZ)" \
+        '{data: {id: $id, part: $part, phase: $phase, deadline: $deadline}}')"
+    }
+
 **After a failed restore**, remove the cause that `why` names. Then ask again,
-by the button on the card or with a new deadline. The data of the new version
-stays through every try:
+by the button on the card or by hand. The data of the new version stays
+through every try:
 
-    kubectl -n factory patch configmap part-move --type merge \
-      -p "{\"data\": {\"phase\": \"restore\", \"deadline\": \"$(date -u -d '+1 hour' +%FT%TZ)\"}}"
+    ask restore "$(state work_id)" "$(state part)" 3600
 
-**When Flux is held and factoryd does not end the move**: after an answer
-`restored`, make sure that main names the old version, then say `reverted`.
-After an answer `failed`, say `ended` to keep the new version. The guard
-refuses the one that does not fit the data in place:
+**When Flux is held and factoryd does not end the move** (`held` is not
+empty): after an answer `restored`, make sure that main names the old version,
+then say `reverted`. After an answer `failed`, say `ended` to keep the new
+version. The guard refuses the one that does not fit the data in place:
 
-    kubectl -n factory patch configmap part-move --type merge \
-      -p "{\"data\": {\"phase\": \"reverted\", \"deadline\": \"$(date -u +%FT%TZ)\"}}"
+    ask reverted "$(state held)" "$(state held_part)" 0
 
-**OpenBao does not open after a failed restore, and the new version should run
-again**: its store lies in `part-guard-old` on the claim `data-openbao-0`.
-Scale the StatefulSet to 0. In a pod that mounts the claim, delete everything
-beside `part-guard-old`, move its content back and delete the directory. Then
-scale to 1. Main must name the new version.
-
-**An unknown step or a wrong state**: only the job may write its state, so act
-as its account:
+**When the state itself is wrong** (`stopped` is `state`, `step:...` or
+`held_part`): only the job may write its state, so act as its account. For
+`state` and `step:...`, clear the job. The next run then reads the ask:
 
     kubectl --as system:serviceaccount:part-guard:part-guard -n part-guard \
       patch configmap state --type merge -p '{"data": {"job": "", "step": ""}}'
+
+For `held_part`, set `held_part` the same way to the part of the move in
+`held`.
+
+**OpenBao does not open after a failed restore, and the new version should run
+again**: its store lies in `part-guard-old` on the claim `data-openbao-0`, and
+the StatefulSet is at 0. Main must name the new version.
+
+1. In a pod that mounts the claim, delete everything beside `part-guard-old`.
+2. Delete `part-guard-old/.whole`, move the rest of that directory back and
+   delete it.
+3. As the job's account, clear `swapping` and `swapped`, which say that the
+   backup took the place of the data. Without that the guard refuses the next
+   step.
+4. Say `ended`. The guard scales OpenBao up and lets Flux go on:
+
+       ask ended "$(state held)" "$(state held_part)" 0
 
 **The database cluster**: no program restores it, because that rolls back
 every database, factoryd's own with its record of the move among them. Follow

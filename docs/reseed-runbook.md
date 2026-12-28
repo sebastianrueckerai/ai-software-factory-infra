@@ -170,7 +170,6 @@ kubectl -n forgejo exec -i deploy/forgejo -c forgejo -- sh -c 'cat > /data/ssh/g
 kubectl -n forgejo exec -i deploy/forgejo -c forgejo -- sh -c 'cat > /data/ssh/gitea.rsa.pub' < <dump>/data/ssh/gitea.rsa.pub
 kubectl -n forgejo exec deploy/forgejo -c forgejo -- chmod 600 /data/ssh/gitea.rsa
 kubectl -n forgejo delete pod -l app.kubernetes.io/instance=forgejo   # serve the old SSH host key
-kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run hooks --fix
 kubectl -n forgejo exec deploy/forgejo -c forgejo -- forgejo doctor check --run enable-push-options --fix
 # never --run fix-push-mirrors-without-git-remote (README step 4)
 ```

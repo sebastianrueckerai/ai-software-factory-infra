@@ -1171,19 +1171,17 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `gitea.rsa.pub` over the new ones in `/data/ssh` (mode 600) and delete
    the pod, so Forgejo serves the old SSH host key and the projects'
    pinned `FACTORY_SSH_HOST_KEY` stays valid. Then `forgejo doctor check
-   --run hooks --fix` and `--run enable-push-options --fix`. Never run
+   --run enable-push-options --fix`. Never run
    `fix-push-mirrors-without-git-remote`: the restored repositories carry
    their mirror remotes, and the mirror rows keep working.
    Without a dump (2026-09-29: the close lost the nodes first), every
    repository row stands with no bare repository behind it, and a push
    fails with "Could not read from remote repository". Forgejo has no
-   command that re-creates one (`doctor`'s checks repair hooks and
-   settings; "adopt" is the reverse case). For each row
+   command that re-creates one (`doctor`'s checks repair settings; "adopt" is the reverse case). For each row
    (`select u.lower_name, r.lower_name from repository r join "user" u
    on u.id = r.owner_id`): `git init --bare --initial-branch=main
    /data/git/gitea-repositories/<owner>/<name>.git` in the forgejo
-   container, then `forgejo doctor check --run hooks --fix` and `--run
-   enable-push-options --fix`. `fix-push-mirrors-without-git-remote --fix`
+   container, then `forgejo doctor check --run enable-push-options --fix`. `fix-push-mirrors-without-git-remote --fix`
    deletes the push mirror rows (none has its remote now); CronJob
    `push-mirrors` makes them anew. The merged pull requests' refs are
    gone too, and factoryd's revert pass fails on their diffs (500):
