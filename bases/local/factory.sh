@@ -9,6 +9,8 @@
 #            LiteLLM with the fake provider, the gateway, factoryd
 #   card     one issue in the demo project, followed to its merge
 #   check    every part healthy, and nothing of the live factory named
+#   nodes stop|bad|good  on trial3, whose tree node-tree made: Talos, and with
+#            good Kubernetes, by the factory's card and the job node-update
 #   part-guard PART [OLD NEW [CHART]]
 #            the job k8s/platform/part-guard on one part: a backup, the part's
 #            data broken, the restore. With two image tags the part first moves
@@ -20,7 +22,7 @@ export PATH="/usr/bin:$PATH"
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 code=$HOME/repos/ai-software-factory-code
-STATE=$HOME/factory-trial
+STATE=$HOME/factory-${INSTANCE:-trial}
 R=$STATE/render
 TOOLS_ENV=$STATE/tools.env SEED_ENV=$STATE/seed.env
 SSL_CERT_FILE=$STATE/ca.crt
@@ -202,6 +204,8 @@ push() {
   g $u "$1" push -q --no-verify "$FJ/$2.git" "$3:refs/heads/main"
 }
 
+moves_nodes() { grep -qsx 'template: demo' "$repo/factory/projects/canary.yaml"; }
+
 # org sf's repositories: the live factory's code at its commit, once, and
 # this tree, where the demo project takes the load test's place, at every
 # run; then the document repository
@@ -226,16 +230,17 @@ repos() {
   add() { GIT_INDEX_FILE=$idx git -C "$repo" update-index --add --cacheinfo "$3,$(git -C "$repo" hash-object -w "$1"),$2"; }
   add "$here/demo/project.yaml" factory/projects/demo.yaml 100644
   # the live factory moves the parts of its cluster by the routine update and
-  # tests each move by a card of the project canary; the trial has none of them
+  # tests each move by a card of the project canary; a trial has both only in the
+  # tree that node-tree made
   f=factory/projects/ai-software-factory-infra.yaml
-  GIT_INDEX_FILE=$idx git -C "$repo" show ":$f" | python3 -c '
+  moves_nodes || GIT_INDEX_FILE=$idx git -C "$repo" show ":$f" | python3 -c '
 import sys, yaml
 schema = sys.stdin.readline()
 p = yaml.safe_load(sys.stdin)
 if p.pop("parts", None):
     p["routines"] = [r for r in p.get("routines", []) if r.get("pass") != "update"]
 print(schema + yaml.safe_dump(p), end="")' >"$R/infra-project.yaml"
-  add "$R/infra-project.yaml" "$f" 100644
+  moves_nodes || add "$R/infra-project.yaml" "$f" 100644
   (cd "$here/demo/template" && find . -type f | sed 's|^\./||') | while read -r f; do
     mode=100644
     [ ! -x "$here/demo/template/$f" ] || mode=100755
@@ -276,10 +281,13 @@ logins() {
       kubectl -n flux-system create secret generic $s --from-literal=username=factory-admin --from-literal=password="$t" >/dev/null
     done
   fi
-  # the trial's build machines are its container's agent, as on the live base
+  # the trial's build machines are its container's agent, as on the live base;
+  # trial3 has none
+  machines=none
+  [ ! -s "$STATE/build-machines.token" ] || machines=local
   kubectl -n factory create configmap cluster-facts --from-literal=node_public_ips=10.0.1.10/32 \
-    --from-literal=build_machines=local --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl -n factory create secret generic local-build-machines --from-file=token="$STATE/build-machines.token" \
+    --from-literal=build_machines=$machines --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  [ $machines = none ] || kubectl -n factory create secret generic local-build-machines --from-file=token="$STATE/build-machines.token" \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
@@ -365,6 +373,9 @@ for doc in yaml.safe_load_all(open(f'{sys.argv[1]}/platform.yaml')):
     if c and c['sourceRef'] == {'kind': 'HelmRepository', 'name': 'upstream', 'namespace': 'flux-system'}:
         print('chart', f"{c['chart']}-{c['version']}.tgz", '-')
 PY
+  # what the nodes are to move to: a card opens only for what the store holds
+  ! moves_nodes || sed -nE 's#^((factory.talos.dev/installer|ghcr.io/siderolabs/talosctl|registry.k8s.io/kube-apiserver)[^:]*):[^@]*@(sha256:[0-9a-f]+) .*#image upstream/\1 \3#p' \
+    "$repo/upstream-images.txt" >>"$R/store.txt"
   store_login
   while read -r kind path digest; do
     out=$STATE/store/$(echo "$path" | tr / _)
@@ -377,6 +388,10 @@ PY
         ;;
     esac
   done <"$R/store.txt"
+  [ -s "$STATE/build-machines.token" ] || {
+    store_logout
+    return 0
+  }
   # the files the build VMs read: buildkit, which a VM's cloud-init
   # installs, and the image the agent boots
   for pkg in buildkit debian-cloud; do
@@ -390,8 +405,7 @@ PY
   store_logout
 }
 
-# OpenBao with its key in one part, since the trial has one node, and the part
-# on the node
+# OpenBao with its key in one part per node, and the parts on the nodes
 unseal() {
   until kubectl -n platform get pod openbao-0 >/dev/null 2>&1; do sleep 5; done
   kubectl -n platform wait --for=jsonpath='{.status.phase}'=Running pod/openbao-0 --timeout=15m >/dev/null
@@ -402,8 +416,10 @@ unseal() {
       jq -r '"OPENBAO_UNSEAL_KEY=" + .unseal_keys_b64[0], "OPENBAO_ROOT_TOKEN=" + .root_token' >>"$SEED_ENV"
   fi
   until kubectl -n openbao-unseal get daemonset unseal >/dev/null 2>&1; do sleep 5; done
-  "$repo/scripts/openbao-parts" place
+  moves_nodes || "$repo/scripts/openbao-parts" place
   "$repo/scripts/openbao-parts" wait
+  # the first key has one part, which opens OpenBao from the seed file alone
+  ! moves_nodes || "$repo/scripts/openbao-parts" split
 }
 
 # The trial's own place for backups: bucket backups of its S3 server, which the
@@ -650,12 +666,135 @@ cronjobs() {
     echo "a run of the CronJob $ns/$cron completed"
   done
 }
+# <cron>: the routine that files the parts' cards, in the trial's main. A card
+# needs its routine until it ends, so between the rounds the routine stays
+# and waits for a day in July. A version that a routine dropped stays dropped for
+# this routine alone, so each round has its own.
+routine() {
+  part=nodes
+  fetch_main
+  f=factory/projects/ai-software-factory-infra.yaml
+  git -C "$repo" show "$parent:$f" | python3 -c '
+import sys, yaml
+schema = sys.stdin.readline()
+p = yaml.safe_load(sys.stdin)
+p["routines"] = [r for r in p["routines"] if r.get("pass") != "update"] + [{
+    "name": sys.argv[1], "title": "Move the nodes", "why": "The trial proves the move of the nodes by a card.",
+    "schedule": [{"cron": sys.argv[2]}], "files": "pull-request", "pass": "update"}]
+print(schema + yaml.safe_dump(p, sort_keys=False), end="")' "update-$round" "$1" >"$R/routine.yaml"
+  rm -f "$R/index"
+  GIT_INDEX_FILE=$R/index git -C "$repo" read-tree "$parent"
+  GIT_INDEX_FILE=$R/index git -C "$repo" update-index --cacheinfo "100644,$(git -C "$repo" hash-object -w "$R/routine.yaml"),$f"
+  tree=$(GIT_INDEX_FILE=$R/index git -C "$repo" write-tree)
+  rm -f "$R/index"
+  commit_tree "$tree"
+}
+# a read of the factory's database, empty while its node restarts
+ask_db() {
+  primary=$(kubectl -n platform get pods -l cnpg.io/cluster=sf-cluster,cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}' 2>/dev/null) &&
+    kubectl -n platform exec "$primary" -c postgres -- psql -qtA -d gateway -c "$1" 2>/dev/null </dev/null || true
+}
+job_state() { kubectl -n node-update get configmap state -o json 2>/dev/null | jq -r --arg k "$1" '.data[$k] // ""' || true; }
+nodes_run() { kubectl get nodes -o json 2>/dev/null | jq -r '[.items[] | "\(.metadata.name) \(.status.nodeInfo.osImage) \(.status.nodeInfo.kubeletVersion)" + (if .spec.unschedulable then " cordoned" else "" end)] | join(", ")' || true; }
+# <part> <end of its card>: the routine files the card, and every new line of the
+# card, the pause, the job and the nodes is printed until the card ends
+card_moves() {
+  # the clock of the database, since the card is the first one after it
+  from=$(ask_db "SELECT now()") card="" printed=$R/nodes-seen.txt t0=$(date +%s)
+  [ -n "$from" ] || die "the factory's database does not answer"
+  : >"$printed"
+  say "round $round: the card of $1"
+  routine "*/5 * * * *"
+  while :; do
+    [ $(($(date +%s) - t0)) -lt 25200 ] || die "the card of $1 did not end in 7 hours"
+    if [ -z "$card" ]; then
+      card=$(ask_db "SELECT t.id FROM tasks t JOIN events e ON e.task_id = t.id AND e.kind = 'bump_filed'
+        WHERE t.source = 'part' AND t.created_at > '$from' AND e.detail->'filed'->'Move'->>'group' = '$1' ORDER BY t.created_at LIMIT 1")
+      [ -z "$card" ] || routine "0 0 1 7 *"
+    fi
+    {
+      [ -z "$card" ] || ask_db "SELECT 'card ' || id || ' #' || issue_number || ' ' || status || ' pull request ' || pr_number || ' ' || closing_reason FROM tasks WHERE id = '$card'
+        UNION ALL SELECT 'step: ' || (detail->>'step') FROM events WHERE task_id = '$card' AND kind = 'part_step'
+        UNION ALL SELECT 'pause ' || CASE WHEN ended IS NULL THEN 'stands' ELSE 'ended' END FROM factory_pause WHERE card_id = '$card'
+        UNION ALL SELECT 'canary ' || t.id || ' ' || t.status || ' ' || COALESCE((SELECT string_agg(DISTINCT e.detail->>'node', ' ') FROM events e WHERE e.task_id = t.id AND e.kind = 'canary_ran'), '-') FROM tasks t WHERE t.source = 'canary' AND t.created_at > '$from'"
+      kubectl -n node-update get configmap state -o json 2>/dev/null | jq -r '.data // {} | "job: " + ([to_entries[] | select(.key | test("^(phase|node|goal|stopped|(seen|done|failed)_.*)$")) | "\(.key)=\(.value)"] | join(" "))' || true
+      echo "nodes: $(nodes_run)"
+    } | while read -r line; do
+      grep -qxF -- "$line" "$printed" || {
+        echo "$line" >>"$printed"
+        echo "$(date +%T) $line"
+      }
+    done
+    if [ "$round" = bad ]; then
+      # its canary ends without a merge
+      n=$(ask_db "SELECT issue_number FROM tasks WHERE source = 'canary' AND created_at > '$from' AND status IN ('running', 'in-review') AND issue_number > 0")
+      [ -z "$n" ] || fj -o /dev/null -X PATCH "$FJ/api/v1/repos/canary/canary/issues/$n" -d '{"state":"closed"}' || true
+    fi
+    end=$(ask_db "SELECT status FROM tasks WHERE id = '$card' AND finished_at IS NOT NULL")
+    [ -z "$end" ] || break
+    sleep 10
+  done
+  [ "$end" = "$2" ] || die "the card of $1 ended $end, not $2"
+  [ "$(ask_db "SELECT count(*) FROM factory_pause WHERE ended IS NULL")" = 0 ] || die "the pause still stands after the card's end"
+}
+# <versions file> <version>: what the trial's main pins
+pinned() {
+  fetch_main
+  git -C "$repo" show "$parent:k8s/platform/node-update/versions-$1.env" | grep -Eq "^(TALOS|KUBERNETES)=(.*:)?$2(@.*)?$" || die "main does not name $1 $2"
+}
+# <Talos> <Kubernetes>: every node runs them, and none is cordoned
+all_run() {
+  kubectl get nodes -o json | jq -e --arg t "Talos ($1)" --arg k "$2" 'all(.items[]; .status.nodeInfo.osImage == $t and .status.nodeInfo.kubeletVersion == $k and (.spec.unschedulable // false | not))' >/dev/null ||
+    die "not every node runs Talos $1 and Kubernetes $2 uncordoned: $(nodes_run)"
+}
 flux_held() { # <true or false>
   held=$(kubectl -n flux-system get kustomization platform -o json | jq '.spec.suspend // false')/$(kubectl get helmrelease -A -o json | jq --arg p "$part" '.items[] | select(.metadata.name == $p) | .spec.suspend // false')
   [ "$held" = "$1/$1" ]
 }
 
 case $1 in
+  nodes)
+    round=${2:-}
+    moves_nodes || die "this tree holds no project canary and no parts of the nodes: base trial3 up factory"
+    # node-tree wrote the old versions into this tree
+    pin_of() { sed -nE "s/^(TALOS|KUBERNETES)=(.*:)?(v[0-9.]+).*/\3/p" "$repo/k8s/platform/node-update/versions-$1.env"; }
+    line_of() { sed -nE "s#^$1[^:]*:(v[0-9.]+)@.*#\1#p" "$repo/upstream-images.txt"; }
+    old_talos=$(pin_of talos) old_k8s=$(pin_of kubernetes)
+    talos=$(line_of factory.talos.dev/installer) k8s=$(line_of registry.k8s.io/kube-apiserver)
+    case $round in
+      stop)
+        # a stop of the job is no fault of the version: the pin goes back, and
+        # the next run tries it again
+        kubectl cordon sf-1
+        card_moves talos failed
+        [ "$(job_state stopped)" = "" ] || say "the job's state still names the stop: $(job_state stopped)"
+        kubectl uncordon sf-1
+        pinned talos "$old_talos"
+        all_run "$old_talos" "$old_k8s"
+        [ "$(ask_db "SELECT count(*) FROM bump_drops WHERE routine = 'update-stop'")" = 0 ] || die "the factory dropped Talos $talos for a stop of the job"
+        ;;
+      bad)
+        card_moves talos failed
+        pinned talos "$old_talos"
+        all_run "$old_talos" "$old_k8s"
+        [ "$(job_state failed_talos)" = "$talos" ] || die "the job did not mark Talos $talos as failed"
+        [ "$(ask_db "SELECT count(*) FROM bump_drops WHERE routine = 'update-bad' AND grp = 'talos'")" = 1 ] || die "the factory did not drop Talos $talos"
+        # as talos/README.md tells for one more try
+        kubectl --as system:serviceaccount:flux-system:kustomize-controller -n node-update patch configmap state --type merge \
+          -p '{"data":{"failed_talos":null,"stopped":null}}' >/dev/null
+        ;;
+      good)
+        card_moves talos "done"
+        pinned talos "$talos"
+        all_run "$talos" "$old_k8s"
+        card_moves kubernetes "done"
+        pinned kubernetes "$k8s"
+        all_run "$talos" "$k8s"
+        ;;
+      *) die "usage: nodes stop|bad|good" ;;
+    esac
+    say "round $round: as expected. $(nodes_run)"
+    ;;
   part-guard)
     part=${2:-} old=${3:-} new=${4:-} chart=${5:-}
     usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin"
