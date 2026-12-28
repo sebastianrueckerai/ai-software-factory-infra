@@ -751,11 +751,15 @@ EOF
     kubectl apply -f "$repo/k8s/platform/priority-classes.yaml" -f "$repo/k8s/platform/namespaces.yaml" \
       -f "$repo/k8s/platform/shared-maps.yaml" >/dev/null
     kubectl apply --server-side --force-conflicts -k "$repo/k8s/platform/local-path" >/dev/null
+    # the nodes alone have no store, and the job wants one: Cilium's operator
+    # stands in for it
+    store=forgejo
+    [ -n "$(kubectl get pods -A -l app.kubernetes.io/name=forgejo -o name)" ] || store=cilium-operator
     # as Flux and with the mark of its part, which the admission policy asks for
     mkdir -p "$STATE/node-update"
     kubectl kustomize "$repo/k8s/platform/node-update" |
       sed -E "s|(installer/$schematic):v[^ ]*|\\1:$talos@$installer|; s|(siderolabs/talosctl):v[0-9][^ ]*|\\1:$talos@$client|; s|^( *KUBERNETES): .*|\\1: $k8s|
-        s|^( *suspend): true|\\1: false|" >"$STATE/node-update/all.yaml"
+        /name: STORE/{n; s|forgejo|$store|}; s|^( *suspend): true|\\1: false|" >"$STATE/node-update/all.yaml"
     cat >"$STATE/node-update/kustomization.yaml" <<EOF
 resources: [all.yaml]
 labels: [{pairs: {kustomize.toolkit.fluxcd.io/name: node-update, kustomize.toolkit.fluxcd.io/namespace: flux-system}}]

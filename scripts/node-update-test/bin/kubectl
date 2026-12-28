@@ -114,6 +114,10 @@ def image(held, verb, ref):
 
 
 def get(what, ns):
+    if what == "pods" and "-l" in args:
+        if after("-l") == "app.kubernetes.io/name=" + c["store_label"]:
+            out("pod/forgejo-0")
+        return
     if what == "nodes":
         items(
             {

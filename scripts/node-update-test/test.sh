@@ -23,7 +23,7 @@ cluster() { # <nodes> [<jq change>]
   jq -n --argjson count "$1" --arg hex "$hex" '{
     now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
     upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
-    rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [], moved: [], store: "sha256:\($hex)",
+    rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [], moved: [], store_label: "forgejo", store: "sha256:\($hex)",
     pods: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
     nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.], memory: "9000000Ki", asks: [], images: {}}]}' >"$STATE/cluster.json"
@@ -198,6 +198,12 @@ run "another etcd than Talos starts" nodes 1 "does not start with registry.k8s.i
 run "said once" nodes 0 "does not start with"
 pins
 run "goes on" nodes 0 "sf-2 is cordoned" '.configmaps.state.stopped == ""'
+
+# the store's pods have another label than the job knows
+cluster 3 '.store_label = "forge"'
+run "no pod of the store" nodes 1 "Set STORE in k8s/platform/node-update/cronjob.yaml" '.log == [] and (any(.nodes[]; .cordoned) | not) and .configmaps.state.stopped == "store:forgejo"'
+run "said once" nodes 0 "app.kubernetes.io/name=forgejo"
+STORE=forge run "goes on with the right one" nodes 0 "sf-2 is cordoned" '.configmaps.state.stopped == ""'
 
 # the store goes once the others are ready elsewhere: 12:20 plus 30 seconds
 cluster 3 '.moved = [{name: "history", created: "2026-12-27T12:20:01Z", ready_at: 1798374030}, {name: "old", created: "2026-12-27T12:19:59Z", ready_at: 1800000000},

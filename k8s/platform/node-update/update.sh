@@ -122,7 +122,7 @@ settled() { # <talos or kubernetes> <wanted> <the versions that differ from it, 
 # here too, or factoryd would take it for this move's; its failed mark stays.
 fresh() { # <wanted>
   case $(get stopped) in
-    cordoned:* | schematic:* | "images:$1:"* | "gaveup:"*":$1:"* | "snapshot:$1") mine || put stopped= ;;
+    cordoned:* | schematic:* | store:* | "images:$1:"* | "gaveup:"*":$1:"* | "snapshot:$1") mine || put stopped= ;;
     *) past '?*' ;;
   esac
 }
@@ -209,6 +209,10 @@ look() {
     | join(", ")')
 }
 
+# The pods that leave a node last exist. Without them the drain would take the
+# store away together with those that pull from it, and say nothing.
+stored() { [ -n "$(kubectl get pods -A -l "app.kubernetes.io/name=$STORE" -o name)" ]; }
+
 # other: the first image that the wanted Talos does not start with
 fits() {
   starts=$(/tmp/talosctl image k8s-bundle)
@@ -233,6 +237,7 @@ ready_to_start() {
       tools
       [ "$stop" = "schematic:$n:$schematic" ] && [ "$(schematic_of "$n")" != "$schematic" ] || past 'schematic:*'
       ;;
+    store:*) [ "$stop" = "store:$STORE" ] && ! stored || past 'store:*' ;;
     images:*)
       tools
       ! fits || past 'images:*'
@@ -313,6 +318,8 @@ start_node() {
   for v in $(echo "$behind" | awk '{print $2}' | sort -u); do refuse talos "$v" "$wanted"; done
   fresh "$wanted"
   ready_to_start
+  stored ||
+    halt "store:$STORE" "no pod of the cluster has the label app.kubernetes.io/name=$STORE, so the job cannot tell the pods of the store that the nodes pull from. Set STORE in k8s/platform/node-update/cronjob.yaml to the label they have now: nothing was started"
   fits ||
     halt "images:$wanted:$other" "Talos $wanted does not start with ${other%@*}, which versions-job.env names: it must name the etcd and the pause of 'talosctl image k8s-bundle', nothing was started"
   for n in $(names); do

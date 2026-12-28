@@ -185,7 +185,8 @@ the one with the database's primary:
 4. It drains the node without OpenBao. The pods of the store (`STORE` in
    `cronjob.yaml`) stay until every other pod that has a place elsewhere is
    ready there, 10 minutes at most, since those pods pull from the store. Then
-   the store's pods go, and `talosctl upgrade` runs. A pod that is tied to the
+   the store's pods go, and `talosctl upgrade` runs. Where no pod of the cluster
+   has that label, the job stops before it cordons a node. A pod that is tied to the
    node by its volume or finds no room elsewhere is down until the node is back
    (Forgejo is), so a drain that does not end is tried for one hour at most.
 5. It checks the version, the extensions, Ready, the pods of kube-system on
