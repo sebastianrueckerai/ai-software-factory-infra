@@ -13,7 +13,9 @@ script+=$(cat <<'SH'
 # Pinned to config.sh's exact values: with free parameters this identity
 # could rewrite factory-gateway-ssh or factoryd-forgejo-admin to "path *"
 # and bind role factory-gateway or factoryd to itself. A change to those
-# values (a new audience, say) changes both files.
+# values (a new audience, say) changes both files. OpenBao compares each value
+# in its canonical form: a list, sorted, for a list field, and seconds for a
+# duration. A string for either one matches nothing.
 bao policy write openbao-config - >/dev/null <<HCL
 path "sys/auth" { capabilities = ["read"] }
 path "sys/mounts" { capabilities = ["read"] }
@@ -34,23 +36,23 @@ path "auth/kubernetes/config" {
 path "auth/kubernetes/role/factory-gateway" {
   capabilities = ["read", "create", "update"]
   allowed_parameters = {
-    "bound_service_account_names" = ["factory-gateway"]
-    "bound_service_account_namespaces" = ["factory"]
+    "bound_service_account_names" = [["factory-gateway"]]
+    "bound_service_account_namespaces" = [["factory"]]
     "audience" = ["openbao"]
-    "token_policies" = ["factory-gateway-ssh"]
-    "token_ttl" = ["1h"]
-    "token_max_ttl" = ["1h"]
+    "token_policies" = [["factory-gateway-ssh"]]
+    "token_ttl" = [3600]
+    "token_max_ttl" = [3600]
   }
 }
 path "auth/kubernetes/role/factoryd" {
   capabilities = ["read", "create", "update"]
   allowed_parameters = {
-    "bound_service_account_names" = ["factoryd,factoryd-remove"]
-    "bound_service_account_namespaces" = ["factory"]
+    "bound_service_account_names" = [["factoryd", "factoryd-remove"]]
+    "bound_service_account_namespaces" = [["factory"]]
     "audience" = ["openbao"]
-    "token_policies" = ["factoryd-forgejo-admin"]
-    "token_ttl" = ["1h"]
-    "token_max_ttl" = ["1h"]
+    "token_policies" = [["factoryd-forgejo-admin"]]
+    "token_ttl" = [3600]
+    "token_max_ttl" = [3600]
   }
 }
 HCL
