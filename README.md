@@ -53,9 +53,8 @@ sync path `clusters/sf`:
   platform changes ship as commits to this tree and Flux applies them;
   nothing is applied by hand.
 - `k8s/platform/node-update/` — the job that moves the nodes to the Talos
-  and Kubernetes of its versions files, suspended until its proofs on the
-  trials have passed (`talos/README.md`, "The job that updates the nodes";
-  tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
+  and Kubernetes of its versions files, which the factory's cards change
+  (`talos/README.md`, "The job that updates the nodes"; tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
   (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
   other file out of its namespace. Its Talos ServiceAccount needs the nodes'
   KubeTalosAPIAccessConfig document first.
@@ -544,7 +543,8 @@ references here each night, a card for each part. The parts are `parts:` in
   the list in the same change. The list holds such a line with the word
   `hold`, and the update's text names the newer version.
 - `node_job: true`: the job `node-update` carries the move to the nodes, and
-  the factory waits for its `done_<part>` or `failed_<part>`.
+  the factory waits for its `done_<part>` or `failed_<part>`. These parts are
+  `talos` and `kubernetes`, and Kubernetes waits while Talos is behind.
 
 `factoryd follow .` prints what is behind, and `factoryd follow check .`
 is the check of the markers that `config-check` runs.
