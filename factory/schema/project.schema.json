@@ -254,11 +254,11 @@
         },
         "actions": {
           "type": "string",
-          "description": "Actions lists the Actions jobs and registers the runners; agents coder only.",
+          "description": "Actions lists the Actions jobs, runs a red one again and registers the runners of agents coder.",
           "enum": [
             "forgejo-ci-registrar",
             "forgejo-merge",
-            "forgejo-config"
+            "forgejo-chat"
           ]
         },
         "merge": {
@@ -728,12 +728,11 @@
           },
           "pass": {
             "type": "string",
-            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, the project's own list and apply commands of factory/update.yaml in a pod with no model, whose pull request's card no agent works on, or follow, a program's move of one part of the project's parts to the upstream lists, whose pull request no agent answers; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
+            "description": "Pass names the pass a pull-request routine runs: template, policy.yaml's over every project, or update, a card for each move: of a unit of the project's own list and apply commands of factory/update.yaml, which run in a pod with no model, or, in a project with parts, of each part that is behind the upstream lists; or the work a report routine reports: long-waits, its list, agentdoc, the regeneration of the agent context map and the card flow from the code and the live configuration, committed into the document repository when they lag, or scan, policy.yaml's daily vulnerability scan of every project's main, or code-review, a project's review of its own code, stage by stage (Stages), whose numbers stage stores the file changes of main's history.",
             "enum": [
               "template",
               "long-waits",
               "update",
-              "follow",
               "agentdoc",
               "scan",
               "code-review"
@@ -766,11 +765,7 @@
           },
           "budget_eur": {
             "type": "number",
-            "description": "BudgetEUR bounds the spend of one run of an update routine, in EUR: the sum of what the run's cards spent. Once it is passed, the run files no further card that tries a group alone. 0, the default, sets no bound beyond each card's own budget and the run's day."
-          },
-          "adapt_cards": {
-            "type": "integer",
-            "description": "AdaptCards bounds the adapt cards of one run of an update routine: a group that a trial dropped becomes an ordinary card, with the move on its branch, while the run has filed fewer than this many. 0, the default, files none: a dropped group stays dropped."
+            "description": "BudgetEUR bounds what the project's update cards spend in a rolling day, in EUR. An update card is one unit's move to one version, which an update routine files. Once the cards that started in the last 24 hours spent it, no further one starts. 0, the default, sets no bound beyond each card's own budget."
           },
           "stages": {
             "type": "array",
@@ -945,40 +940,47 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name is the part's name, which its branch and its card carry."
-          },
-          "lane": {
-            "type": "string",
-            "description": "Lane is how the part's pull request lands: alone, human or hand."
+            "description": "Name is the part's name, which its card carries."
           },
           "paths": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Paths are files or directories of the repository; every marker under them belongs to the part. A hand part may have none."
+            "description": "Paths are files or directories of the repository; every marker under them belongs to the part. A part with by_hand may have none."
           },
           "notes": {
             "type": "string",
-            "description": "Notes is the https address of the maker's release notes, which the part's pull request and card link."
-          },
-          "after": {
-            "type": "string",
-            "description": "After is what a human does once the part's move merged, in words for the card."
+            "description": "Notes is the https address of the maker's release notes, which the part's card links."
           },
           "needs": {
             "type": "string",
             "description": "Needs names an earlier part of the project that moves first: while it is behind the lists, this part waits."
+          },
+          "data": {
+            "type": "string",
+            "description": "Data is the smallest version step that can change the data the part stores, minor or major. Such a move runs only with restore: proven, while no session runs and after a backup. Absent: the part stores no data that a version changes."
+          },
+          "restore": {
+            "type": "string",
+            "description": "Restore is proven once a restore of the part's data was proven on a trial cluster. Absent: the factory lists the part's data moves and makes none."
+          },
+          "node_job": {
+            "type": "boolean",
+            "description": "NodeJob says that the job node-update carries the part's move to the nodes, so its judgment reads the job's state too. The part's name is the job's name of it, talos or kubernetes."
+          },
+          "by_hand": {
+            "type": "boolean",
+            "description": "ByHand says that a human moves the part by the runbook: the factory never moves it, and its paths may hold digests without a marker."
           }
         },
         "description": "Part is a group of files of the project's repository that moves as one pull request.",
         "required": [
-          "name",
-          "lane"
+          "name"
         ],
         "additionalProperties": false
       },
-      "description": "Parts are the groups of files the follow pass moves, one pull request each, in the order of their moves. Absent: none."
+      "description": "Parts are the groups of files the update moves, one pull request each, in the order of their moves. Absent: none."
     },
     "steps": {
       "type": "object",
