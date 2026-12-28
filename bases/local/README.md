@@ -311,7 +311,13 @@ drain moves its primary as on the live base. Each round has its own routine
 - `good`: Talos on all three nodes, then Kubernetes, a card each.
 
 Every round prints each new line of the card, the pause, the job's state and the
-nodes, checks the end, and fails when it is another one.
+nodes, checks the end, and fails when it is another one. A canary's merge asks the
+project agent, which the fake provider cannot play, so `good` merges it by the
+account `sebastian`.
+
+Measured on 28 December 2026: `up factory` 21.5 minutes, `stop` 21, `bad` 30,
+`good` 99, of which Talos 48 and Kubernetes 10 on the nodes. The job starts
+nothing between 01:30 and 03:30 UTC, so begin four hours before.
 
 The three nodes have 5.5 GB each. For that a session requests 1 GiB instead of 4
 (`small-session.yaml`) and Envoy 128 MiB instead of 512, so this trial does not
