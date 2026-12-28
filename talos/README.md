@@ -175,7 +175,8 @@ not healthy after 15 minutes, or whose canary failed, gets `talosctl
 rollback`, once its agent pods have ended. Either way the version is marked as failed and no other node gets
 it. The nodes done before stay on the new version.
 
-Kubernetes moves one minor at a time, once every node runs the wanted Talos:
+Kubernetes moves one minor at a time, once every node runs the wanted Talos and
+that version is not marked as failed:
 an etcd snapshot into the claim `etcd-snapshots` (the newest three stay),
 `talosctl upgrade-k8s`, Flux's CoreDNS file put back, since `upgrade-k8s` writes
 Talos's own over it, a canary.
@@ -185,14 +186,23 @@ From then on no node may go back to the old Talos minor either: on the trial of
 rolled back by hand to Talos v1.14.8 answered a ping and nothing else, after a
 power cycle too. The job rolls a node back only before Kubernetes moves.
 
-A run that stops for a human fails once, and the alert "Job failed" files its
-card. The same stop does not fail the next runs. On a lone node the run that
-restarts the node dies with it and counts as failed too.
+A run that stops for a human writes the reason into `stopped` in its state and
+fails once. The same stop does not fail the next runs. `stopped` is empty again
+from the first run that finds the reason gone.
+
+- Inside a move, the move's card ends with the job's reason from `stopped`, and
+  no second card is filed.
+- Outside a move, the alert "Job failed" files its card. The card stands as long
+  as `stopped` is not empty: factoryd reads the state, not the later run that
+  ends well.
+
+On a lone node the run that restarts the node dies with it and counts as failed
+too.
 
     kubectl -n node-update logs -l app.kubernetes.io/name=node-update --prefix --tail=5
     kubectl -n node-update get configmap state -o json | jq .data
 
-factoryd reads four keys of that state: `done_talos` and `done_kubernetes` hold
+Beside `stopped` and `phase`, factoryd reads four keys of that state: `done_talos` and `done_kubernetes` hold
 the version that everything runs with its canary passed, `failed_talos` and
 `failed_kubernetes` the one that failed or that the job refused. A failed mark
 stays until the next target starts. When the pin goes back to the version that
