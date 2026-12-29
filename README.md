@@ -447,6 +447,34 @@ The cache is disposable and nothing restores it: after a rebuild it is
 empty, PR builds log "no cache" and build cold until the next main CI
 run fills it. To empty it by hand, delete the PVC and the pod.
 
+## The network of the trusted runner
+
+The trusted runner is the pod `forgejo-runner` in namespace `forgejo`. It
+takes each job with the label `ubuntu-latest` of `sf`'s three repositories.
+The CiliumNetworkPolicy `forgejo-runner`
+(`k8s/platform/forgejo/runner-policy.yaml`) lists all that the pod reaches:
+
+- the store and Forgejo, through the edge gateway,
+- the build cache and the module proxy,
+- `data.forgejo.org`, where the actions of a workflow come from,
+- `snapshot.debian.org` and `apt-archive.postgresql.org`, for the packages
+  of the image builds,
+- the outside registries and file hosts that the copy into the store dials,
+- the cluster's DNS, for exactly these names.
+
+The pod does not reach the cluster's API, another pod or a node. Nothing
+connects to it, and it mounts no ServiceAccount token.
+
+A job that dials another host fails at the lookup of the name. Add the host
+to the policy here before a list of the code repository, or the
+`factory/images.yaml` of a project, names a file on it.
+
+The policy does not bound three things. The docker daemon in the pod has
+full rights on its node, so code that takes the node is past the policy. All
+containers of all jobs share the pod's network, so one job reaches what any
+job reaches. And some hosts on the list, such as `github.com` and the
+registries, take uploads, so a job can send data out through them.
+
 ## The module proxy
 
 `k8s/platform/athens/` is the factory's own Go module proxy: an Athens
