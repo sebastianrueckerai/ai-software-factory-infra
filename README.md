@@ -312,17 +312,21 @@ random hex characters, never printed).
 
 ### The logins of CI's jobs
 
-No workflow of `sf`'s repositories names a secret, and these repositories hold
-none. factoryd makes a pod for each job. A job that needs a login gets it from
+No workflow of `sf`'s repositories or of the project template names a secret, and
+`sf`'s repositories hold none. factoryd makes a pod for each job. A job that needs a login gets it from
 factoryd for its one run, and factoryd revokes it when the pod ends:
 
 | login | account | rights of the account | who holds it |
 |---|---|---|---|
 | a token of the store, `write:package` | `factory-package-push`, member of the team of the same name in `sf` | writes the packages of `sf` | the pods of the code repository's jobs `images` and `project-image` |
 | a token of OpenBao | made by the role `main-images` or `project-images` | signatures with one key ("Image signing") | the same two pods, each its own |
+| a token of the store, `write:package` | `ci-<project>`, member of the team `ci` in the project's organisation | writes the packages of that project | the pod of the project's job `image` |
+| a token of factoryd | none; it lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
+| the lines of staging's secrets | none | the project's own values, for its smoke test | the pod of the project's job `smoke` |
 | a token of the store, `write:package` | `factory-upstream-copy`, member of the team `upstream-copy` in `upstream` | writes the packages of `upstream` | factoryd's copy pod, which no workflow starts |
 
-Every other job holds only the token that Forgejo makes for each job and ends
+A project's row goes only to a job of its `ci.yml` in a run that a push to its
+`main` started. Every other job holds only the token that Forgejo makes for each job and ends
 with it. factoryd puts the files of this repository that the job `check` of the
 code repository reads into its pod.
 
@@ -1283,13 +1287,10 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `push-mirrors` makes them anew. The merged pull requests' refs are
    gone too, and factoryd's revert pass fails on their diffs (500):
    `git update-ref refs/pull/<index>/head <merged_commit_id>^2` in the
-   bare repository for each merged row of `pull_request`. A protected
-   `deploy` branch refuses every push but the deploy key's: the project's
-   own main CI starts it again (`roll.sh`: "no deploy branch yet").
-   Forgejo's SSH host key is new with the volume; factoryd's reconcile of
-   such a project stops at "branch deploy" (500) before it sets
-   `FACTORY_SSH_HOST_KEY`, so PUT that Actions secret from
-   `/data/ssh/gitea.rsa.pub` by hand before the staging job runs.
+   bare repository for each merged row of `pull_request`. A project's
+   `deploy` branch needs no hand: factoryd makes it again, without an environment,
+   so what runs stays. A re-run of the project's newest main run rolls staging,
+   and prod after it, again.
 5. Fast-forward push every repository from the local clones to `origin`
    NOW, before Flux's first sync. [Pushes made while Forgejo was down
    reached GitHub only; Flux otherwise converges to the dump's stale
