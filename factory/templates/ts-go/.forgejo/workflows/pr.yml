@@ -51,17 +51,24 @@ jobs:
           exit "$bad"
       - name: migration names
         # a new .sql file under a migrations/ directory is named by UTC
-        # timestamp; files added before this rule keep their names
+        # timestamp, and is newer than each one that the base holds in that
+        # directory; files added before this rule keep their names
         run: |
           set -euo pipefail
           bad=0
           for f in $(git diff --name-only --diff-filter=A "$MERGE_BASE" HEAD); do
             case "/$f" in */migrations/*.sql) ;; *) continue ;; esac
+            # a card of a plan's stage may merge main into its branch: main's own file is no change of it
+            if [ "$(git rev-parse -q --verify "refs/remotes/origin/main:$f")" = "$(git rev-parse "HEAD:$f")" ]; then continue; fi
             if ! basename "$f" | grep -qxE '[0-9]{14}_[a-z0-9_]+\.sql'; then
               echo "$f: a new migration is named <UTC yyyymmddhhmmss>_<slug>.sql, never by the next number"; bad=1
             fi
+            newest=$(git ls-tree --name-only "$BASE" "$(dirname "$f")/" | grep '\.sql$' | LC_ALL=C sort | tail -n 1) || true
+            if [ "$newest" != "$f" ] && [ -n "$newest" ] && [ "$(printf '%s\n' "$f" "$newest" | LC_ALL=C sort | head -n 1)" = "$f" ]; then
+              echo "$f: this migration is older than $newest, which the branch it merges into holds. Rename the file so that its time is newer: <UTC yyyymmddhhmmss>_<slug>.sql"; bad=1
+            fi
           done
-          if [ "$bad" = 0 ]; then echo "every added migration is named by timestamp"; fi
+          if [ "$bad" = 0 ]; then echo "every added migration is named by timestamp and is newer than the base's"; fi
           exit "$bad"
   job-env-audit:
     runs-on: pr-untrusted

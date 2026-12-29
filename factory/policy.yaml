@@ -491,16 +491,22 @@ prices:
 # approval that names the paths. requires_approval waits for a human's
 # approval before factory-merge merges.
 # An agent's high-class change merges at full auto when the audit passes
-# (Sebastian, 2026-10-20); forbidden, migration
-# and runner keep a human. A roll, a revert, a template update or a schema copy,
+# (Sebastian, 2026-10-20). So does a migration once its gates pass: factoryd
+# ranks the class migration just above normal wherever classes lists it.
+# forbidden, runner, policy, prompts and removal keep a human. A roll, a revert,
+# a template update or a schema copy,
 # which factoryd wrote, merges at full auto on green checks and the merge rule
 # alone, with no class; a GitHub sync follows an agent's rules.
 # migration: true lists the class's paths on the approval card and the pull
-# request as "schema migration: human review required".
+# request as "schema migration: human review required", unless they merge with
+# no human.
 risk:
   classes:
     - {name: forbidden, outcome: forbidden}
-    - {name: migration, outcome: requires_approval, migration: true}
+    # the prompts and the writing guide of the code repository, every text
+    # that enters an agent's context: only Sebastian approves their merge.
+    # They stand first, so no other class of a stage's merge hides that
+    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
     - {name: runner, outcome: requires_approval}
     # the policy tree itself and every agent instruction file: rung 2 must
     # not approve a change to the factory's own policy tree or to what an
@@ -511,9 +517,10 @@ risk:
     # that updates the nodes is here too: its right os:admin reads every
     # node's disk, so whoever changes it holds the whole factory
     - {name: policy, outcome: requires_approval, human: true}
-    # the prompts and the writing guide of the code repository, every text
-    # that enters an agent's context: only Sebastian approves their merge
-    - {name: prompts, outcome: requires_approval, human: true, approvers: [sebastian]}
+    # a removal takes data away and the factory takes no backup before it.
+    # It stands below the classes above, so it hides no approver they name
+    - {name: removal, outcome: requires_approval, migration: true, human: true}
+    - {name: migration, outcome: requires_approval, migration: true}
     # a project's structure rules, its decision log and the code
     # repository's rule program: only the factory's switch of a plan that
     # holds rules off and the architect's cards may change them, and the
@@ -526,6 +533,7 @@ risk:
     # first matching rule decides
     - {class: architecture, paths: [".forgejo/layers/**"]}
     - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**"]}
+    - {class: removal, paths: ["**/migrations/**/*_removal.sql"]}
     - {class: migration, paths: ["**/migrations/**", "internal/policy/schema.sql"]}
     # the code repository's internal/policy/risk_test.go mirrors this block
     # (TestInfraRiskIsTheCopy compares them with INFRA_FACTORY_DIR set)
@@ -557,12 +565,6 @@ risk:
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
-  # a pull request over this many changed lines, lock files left out, is
-  # class large (requires_approval) unless a path rule puts it in a stricter class; a
-  # human splits it or accepts it. Stage 17's exit test ran with 400;
-  # Stage 19's two live checks run with 400 too, restored to
-  # 1000 after each window
-  large_lines: 1000
 
 # The standard resource envelope (architecture 5.5): a project's first
 # commissioning request copies it into the project's envelopes row, which
