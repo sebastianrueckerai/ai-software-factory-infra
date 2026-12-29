@@ -892,6 +892,14 @@ checkout's `Dockerfile.runner`; `scripts/cosign-keygen-test/test.sh
     set -a; . ~/repos/ai-software-factory/.env.seed; set +a
     BAO_TOKEN="$OPENBAO_ROOT_TOKEN" scripts/cosign-keygen.sh ~/repos/ai-software-factory-code
 
+The build reads cosign from the store. While the local base is on, the store's
+name answers only in that base's network. So both the script and its test need a
+builder there:
+
+    docker buildx create --name keygen --driver docker-container --driver-opt network=container:factory-local
+    BUILDX_BUILDER=keygen scripts/cosign-keygen-test/test.sh ~/repos/ai-software-factory-code
+    docker buildx rm keygen
+
 Then run `scripts/seed-secrets.sh` and only then push `k8s/images-cosign.pub`
 to the code repository: Flux applies it and factoryd restarts on it. A
 rotation is the same with `--rotate`. A fresh OpenBao (Rebuild step 7 without a

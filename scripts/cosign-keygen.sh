@@ -7,9 +7,10 @@
 # second such container reads them back by pipe and checks they make the
 # public half, the one file written: <code checkout>/k8s/images-cosign.pub.
 # Refuses over an existing pair unless --rotate. cosign comes from the
-# checkout's Dockerfile.runner (stage cosign), jq and the shell from a
-# line of its upstream-images.txt, at the upstream: the store may not
-# serve yet, and a workstation holds no login to it. Reads BAO_TOKEN (the root
+# checkout's Dockerfile.runner (stage cosign), which reads the factory's store:
+# on the local base set BUILDX_BUILDER to a builder in its network (README "The
+# images key"). jq and the shell come from a line of its upstream-images.txt, at
+# the upstream, since a workstation holds no login to the store. Reads BAO_TOKEN (the root
 # token) from the environment; it goes over stdin, never into an argument,
 # and nothing prints it.
 #   set -a; . ~/repos/ai-software-factory/.env.seed; set +a
@@ -49,15 +50,11 @@ case $state in
     echo "cosign-keygen: cannot read factory/$name (OpenBao sealed, the token refused, or no mount factory)"; exit 1
     ;;
 esac
-img=factory-cosign-keygen
-docker build -q -f "$code/Dockerfile.runner" --target cosign -t $img:cosign "$code" >/dev/null
-docker build -q -t $img - >/dev/null <<DOCKERFILE
+docker build -q -f "$code/Dockerfile.runner" --target cosign -o "$out" "$code" >/dev/null
 # pin docker.io/alpine/k8s
-FROM docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2
-COPY --from=$img:cosign /cosign /usr/local/bin/cosign
-DOCKERFILE
+img=docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2
 run=(docker run --rm --read-only --network none --log-driver none --user "$(id -u):$(id -g)"
-  --tmpfs /work:mode=1777 -e HOME=/work -w /work)
+  --tmpfs /work:mode=1777 -e HOME=/work -w /work -v "$out/cosign:/usr/local/bin/cosign:ro")
 "${run[@]}" -v "$out:/out" $img sh -ec '
   COSIGN_PASSWORD=$(od -An -tx1 -N32 /dev/urandom | tr -d " \n"); export COSIGN_PASSWORD
   cosign generate-key-pair --output-key-prefix cosign >/dev/null 2>&1
