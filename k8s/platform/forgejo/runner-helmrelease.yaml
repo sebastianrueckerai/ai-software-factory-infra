@@ -44,6 +44,11 @@ spec:
               namespaces: [factory]
               labelSelector: {matchLabels: {app: factoryd}}
     imagePullSecrets: [{name: forgejo-registry}]
+    # Nothing in the pod calls the cluster's API.
+    serviceAccount: {automount: false}
+    # Names resolve as they are written first: the pod's policy refuses any
+    # name it does not list, and a resolver stops at the first refusal.
+    dnsConfig: {options: [{name: ndots, value: "1"}]}
     kubectl:
       image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: alpine/kubectl, tag: "1.36.1@sha256:2d03606ac3a584cc425218e563f4d1ea109eeccd9229c24e9f2eedaeda8f5c23"}
     # The runner holds 31 MiB, at most 52 over the 10 days to 2026-12-03.
