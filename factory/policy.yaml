@@ -265,6 +265,9 @@ classes:
       # the close: the card asks the check-in to close it when it needs no
       # change; free
       request_close: {}
+      # the repair card of a red main takes the card that broke main off
+      # main: the factory makes the revert; free
+      revert_card: {}
       # the session's reproduction for the reproduction gate: the command of
       # a card an alert filed, or the fault fixed without one; free
       file_repro: {}

@@ -122,9 +122,9 @@
       "properties": {
         "wait_until": {
           "type": "string",
-          "description": "WaitUntil: done starts a card once every card it depends on is done.",
+          "description": "WaitUntil: merged starts a card once the work of every card it depends on is in main.",
           "enum": [
-            "done"
+            "merged"
           ]
         },
         "on_failed": {

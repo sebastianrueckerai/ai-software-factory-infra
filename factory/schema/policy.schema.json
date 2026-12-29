@@ -346,6 +346,7 @@
                 "request_tool",
                 "request_cut",
                 "request_close",
+                "revert_card",
                 "file_spec",
                 "file_criteria",
                 "file_cards",
