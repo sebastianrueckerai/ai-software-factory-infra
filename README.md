@@ -434,8 +434,11 @@ it to its build VM, which never reaches the cache itself. No credential
 exists: the CiliumNetworkPolicy `build-cache-ingress` lets the
 `forgejo-runner` pods use any method and pods in namespaces labelled
 `factory.ai/ci=true` (factoryd's CI namespaces) only GET and HEAD, so a
-write from a PR job answers 403; nothing else connects, and the registry
-itself has no egress. The API's DELETE is off.
+write from a PR job answers 403. The pod of main's check of the code
+repository, in a namespace that factoryd also labels
+`factory.ai/ci-main=true`, writes `cache/go-build` and nothing else.
+Nothing else connects, and the registry itself has no egress. The API's
+DELETE is off.
 
 Each main run moves the tags and orphans the old cache's blobs. On
 2026-12-03 that was 24 GB in 17 hours beside 4.8 GB of live caches (five
