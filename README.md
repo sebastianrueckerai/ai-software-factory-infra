@@ -637,8 +637,7 @@ rows in Forgejo's database, so a rebuild that restores both keeps them
 rebuild without them starts from an empty store: copy into it from a
 workstation before Flux's first platform sync (Rebuild step 6), since
 the trusted runner itself runs from the store. The factory's own images
-(org `sf`) are gone with it, and the same step builds the two that main CI
-needs to start.
+(org `sf`) are gone with it, and the same step builds them.
 
 Every push of a project writes several versions of its images into the
 store, one tag per digest spelling, and nothing removed them: the two
@@ -1280,11 +1279,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    git.aisoftwarefactory.world -u factory-admin` (the password from the
    seed env on stdin), then the code repository's `scripts/upstream-copy`
    and `scripts/upstream-files`. Such a store also lacks the factory's own
-   images, and main CI cannot start without two of them: its job `upstream`
-   runs in the CI runner's image, and factoryd makes the pod of its job
-   `check`. So the code repository's `scripts/bootstrap-images` builds and
-   pushes both here and writes their digests into `k8s/`. Commit that and
-   push it to `main` before Flux starts (runbook, section 6).
+   images, and main CI cannot build them: its job `upstream` runs in the CI
+   runner's image, and factoryd makes the pod of its job `check`. So the code
+   repository's `scripts/bootstrap-images` builds and pushes every image that
+   `k8s/` pins and writes their digests there. Commit that and push it to
+   `main` before Flux starts (runbook, section 6).
    Mint `runner-init`, start Flux (runbook, section 6), let the cascade
    converge. `runner-init` is always an organisation registration token
    of `sf` (`GET /api/v1/orgs/sf/actions/runners/registration-token`, as
@@ -1528,8 +1527,8 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
 9. Gate: every restored repository's HEAD matches the last pushed commit
    on both Forgejo and GitHub, the Stage 2 exit tests pass, CI on `main`
    is green (a dump that already holds the code repository's `main`
-   starts no run: push an empty commit on `main` for it; its new images
-   open the gate's roll), and one task through the authenticated intake runs to a
+   starts no run: push a commit that changes a file outside `k8s/`, since an
+   empty commit starts none either; runbook, section 9), and one task through the authenticated intake runs to a
    fork PR whose checks run on the untrusted runner: the workflow
    completes with `job-env-audit` green (the job token's push refused).
    [The CI, build and sandbox egress allowlists must admit the Athens
