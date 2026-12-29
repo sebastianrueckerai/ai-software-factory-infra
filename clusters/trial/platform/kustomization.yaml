@@ -53,6 +53,10 @@ patches:
   - target: {kind: HelmRelease, name: litellm}
     patch: |-
       - {op: replace, path: /spec/values/resources/requests/memory, value: 768Mi}
+  # as bases/local/base installs it
+  - target: {kind: HelmRelease, name: cilium}
+    patch: |-
+      - {op: add, path: /spec/values/envoy/resources, value: {requests: {memory: 128Mi}}}
   - target: {kind: HelmRelease, name: openbao}
     patch: |-
       - {op: replace, path: /spec/values/server/resources/requests/memory, value: 64Mi}

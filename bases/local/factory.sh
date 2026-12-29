@@ -373,9 +373,9 @@ for doc in yaml.safe_load_all(open(f'{sys.argv[1]}/platform.yaml')):
     if c and c['sourceRef'] == {'kind': 'HelmRepository', 'name': 'upstream', 'namespace': 'flux-system'}:
         print('chart', f"{c['chart']}-{c['version']}.tgz", '-')
 PY
-  # what the nodes are to move to: a card opens only for what the store holds, and
+  # what the nodes and Cilium are to move to: a card opens only for what the store holds, and
   # the nodes pull by tag
-  ! moves_nodes || sed -nE 's#^((factory.talos.dev/installer|ghcr.io/siderolabs|registry.k8s.io)/?[^:]*):([^@]*)@(sha256:[0-9a-f]+) .*#image upstream/\1 \4 \3#p' \
+  ! moves_nodes || sed -nE 's#^((factory.talos.dev/installer|ghcr.io/siderolabs|registry.k8s.io|quay.io/cilium)/?[^:]*):([^@]*)@(sha256:[0-9a-f]+) .*#image upstream/\1 \4 \3#p' \
     "$repo/upstream-images.txt" >>"$R/store.txt"
   store_login
   while read -r kind path digest tag; do

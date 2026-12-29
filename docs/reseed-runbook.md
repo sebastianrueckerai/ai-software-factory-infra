@@ -81,9 +81,9 @@ peak): without one it was the largest unlimited Burstable pod of sf-1, and
 the controller killed it every 30 seconds for an hour on 2026-12-11 while a
 CI job sat at its own pod's limit.
 
-On a running cluster the same script upgrades Cilium to the pinned version
-and sets every value again; the upgrade restarts cilium-envoy one node at
-a time, and each node's port 443 refuses connections for those seconds.
+From its first round on, Flux holds the release (README.md, "Cilium"), and the
+script does nothing any more. An upgrade restarts cilium-envoy, and each node's
+port 443 refuses connections for those seconds.
 
 Expected: cilium 3/3, cilium-envoy 3/3, operator 1/1, no kube-proxy
 DaemonSet, GatewayClass `cilium` accepted. k8sServiceHost is the KubePrism

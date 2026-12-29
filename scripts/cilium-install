@@ -9,7 +9,7 @@
 # changes comes as arguments (--set ...). Run after the
 # Gateway API CRDs.
 set -eu
-list=$(dirname "$0")/../upstream-images.txt
+list=${UPSTREAM_IMAGES:-$(dirname "$0")/../upstream-images.txt}
 values=$(dirname "$0")/../k8s/platform/cilium/values.yaml
 ref() {
   r=$(sed -n "s|^quay.io/cilium/$1:\([^ ]*\) .*|\1|p" "$list")
@@ -17,6 +17,10 @@ ref() {
     echo "upstream-images.txt holds no quay.io/cilium/$1" >&2; exit 1
   }
   echo "$r"
+}
+# from its first round on, Flux moves the release
+! kubectl -n kube-system get helmrelease cilium >/dev/null 2>&1 || {
+  echo "Flux holds Cilium (k8s/platform/cilium): nothing to do here"; exit 0
 }
 cilium=$(ref cilium) operator=$(ref operator-generic) envoy=$(ref cilium-envoy)
 version=${cilium%%@*}

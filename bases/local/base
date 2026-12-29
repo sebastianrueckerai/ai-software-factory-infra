@@ -361,13 +361,11 @@ case $cmd in
     until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
     say "Cilium"
     kubectl apply --server-side -f "$repo/k8s/platform/gateway-api/crds.yaml" >/dev/null
-    if [ "$name$PARTS" = trial3yes ]; then
-      # Envoy uses a fraction of its 512Mi on a trial
-      "$repo/scripts/cilium-install" --set envoy.resources.requests.memory=128Mi
-      kubectl apply -f "$here/small-session.yaml" >/dev/null
-    else
-      "$repo/scripts/cilium-install"
-    fi
+    set --
+    # Envoy uses a fraction of its 512Mi on a trial (clusters/trial/platform)
+    [ -z "$PARTS" ] || set -- --set envoy.resources.requests.memory=128Mi
+    "$repo/scripts/cilium-install" "$@"
+    [ "$name$PARTS" != trial3yes ] || kubectl apply -f "$here/small-session.yaml" >/dev/null
     say "Flux controllers"
     kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
     kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
@@ -654,9 +652,7 @@ EOF
       t 0 upgrade-k8s --to "${k8s#v}" --endpoint "https://127.0.0.1:$((6443 + OFFSET))" --with-docs=false --with-examples=false
       check
     fi
-    # the script moves the version and the values: a change of a value
-    # alone reaches the cluster here too, and with neither changed the
-    # agents stay as they are
+    # a trial of the nodes alone has no Flux that holds the release
     step="Cilium"
     say "$step"
     "$repo/scripts/cilium-install"
