@@ -31,7 +31,7 @@ companions: [{repository: sf/ai-software-factory-infra, sandbox: true}]
 # CPU.
 ci:
   jobs:
-    check: {memory: 4400Mi, cpu: "2"}
+    check: {memory: 4400Mi, cpu: "4"}
     test-race: {memory: 4400Mi, cpu: "2"}
     job-env-audit: {memory: 256Mi, cpu: "1"}
     changes: {memory: 256Mi, cpu: "1"}
