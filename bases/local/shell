@@ -19,5 +19,6 @@ exec docker run --rm -i $tty --network "container:factory-$name" \
   -v "$HOME:$HOME" -v /usr/local/bin/kubectl:/usr/local/bin/kubectl:ro -v /usr/bin/helm:/usr/local/bin/helm:ro \
   -v /usr/local/go:/usr/local/go:ro -v /etc/localtime:/etc/localtime:ro \
   -v /var/run/docker.sock:/var/run/docker.sock -v /usr/bin/docker:/usr/local/bin/docker:ro \
+  -v /usr/libexec/docker/cli-plugins:/usr/libexec/docker/cli-plugins:ro \
   --group-add "$(stat -c %g /var/run/docker.sock)" \
   factory-local-tools:2 "${@:-bash}"

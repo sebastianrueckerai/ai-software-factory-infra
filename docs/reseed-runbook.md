@@ -212,7 +212,32 @@ curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" \
 printf %s "$FORGEJO_FACTORY_ADMIN_PASSWORD" | crane auth login git.aisoftwarefactory.world -u factory-admin --password-stdin
 REGISTRY_USER=factory-admin REGISTRY_PASSWORD="$FORGEJO_FACTORY_ADMIN_PASSWORD" \
   ~/repos/ai-software-factory-code/scripts/upstream-copy ~/repos/ai-software-factory-code/upstream-images.txt
+(cd ~/repos/ai-software-factory-code && REGISTRY_USER=factory-admin REGISTRY_PASSWORD="$FORGEJO_FACTORY_ADMIN_PASSWORD" scripts/upstream-files)
 ```
+
+Then the factory's own images. Main's CI cannot build them into an empty store:
+its job `upstream` runs in the CI runner's image, and factoryd makes the pod of
+its job `check`. Check whether the store holds what `k8s/` pins. When a line
+says `MISSING`, build them all:
+
+```sh
+cd <a clean checkout of the code repository's main>
+held() { for ref in $(grep -rhoE 'git\.aisoftwarefactory\.world/sf/[a-z-]+@sha256:[0-9a-f]{64}' k8s | sort -u); do
+  if crane manifest "$ref" >/dev/null 2>&1; then echo "held: $ref"; else echo "MISSING: $ref"; fi
+done; }
+held
+scripts/bootstrap-images      # prints six digests
+# on the local base the store's name resolves only in the base's network:
+#   <infra>/bases/local/shell env BUILD_NETWORK=container:factory-local scripts/bootstrap-images --add-host git.aisoftwarefactory.world=10.0.1.10
+held                          # six lines, none MISSING
+git commit -am "k8s: the images of the rebuild" && git push origin HEAD:main   # as controller
+```
+
+The new digests always differ from the old ones, since each build stores its
+time beside the image, so `k8s/` must reach `main` before Flux applies it. A
+push under `k8s/` alone starts no CI run. The images carry no signature. The
+kubelet asks for none, and the roller asks for one only on an image that it
+rolls. Images that a project builds for itself are not among the six.
 
 ```sh
 set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a
@@ -323,16 +348,18 @@ close them with a note once the jobs converge.
 
 ## 9. Gate, and the image pin
 
-The first code-main CI run builds and pushes the factory images to the
-fresh registry; the roll monitor then opens a roll card whose pull request
-re-pins the code repo's own `k8s/*.yaml` digests. That pull request waits
+Start the first run of the code repository's main once factoryd runs: push a
+commit that changes a file outside `k8s/`. An empty commit and a push under
+`k8s/` start none. The run builds, signs and pushes the factory's images. When
+none differs from the one that `k8s/` pins, the roll monitor notes the run as
+skipped and rolls nothing, which is as good. Else it opens a roll card whose
+pull request writes the new digests into `k8s/`. That pull request waits
 on a merge approval (the repo's merge rule is human): approve it as
 controller (`scripts/console-as.sh login && console-as.sh approve <id>`,
 the approval request id is in the gateway DB) or every later card of the
-repo queues behind the roll and stalls. A bootstrap image pushed from a
-local docker cache (what the pods boot on before the first CI build) makes
-the roll real, not empty: the pins move from the cache artifact to the CI
-build. The infra workflow pin is not rolled by anything: edit
+repo queues behind the roll and stalls. The end check: main's run is green, a roll that opened is merged, and `held` of
+section 6, on the new main, prints six lines and none `MISSING`.
+The infra workflow pin is not rolled by anything: edit
 `.forgejo/workflows/config-check.yml` `FACTORYD_IMAGE` to the new
 `factory-gateway` digest (the one the factoryd pod runs,
 `kubectl -n factory get deploy factoryd -o jsonpath='{.spec.template.spec.containers[0].image}'`),
