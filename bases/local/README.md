@@ -299,7 +299,7 @@ The nodes start at the older versions, and so do the two versions files of the
 trial's main (`node-tree`). Its lists name the versions of this tree. The trial
 holds the project `canary`, made of the demo project, so its sessions ask the
 fake provider. The other parts wait for `kubernetes`, and `config-check`, which
-no runner of the trial takes, is left out. The database has two instances, so a
+reads copies that the trial's store lacks, is left out. The database has two instances, so a
 drain moves its primary as on the live base. Each round has its own routine
 `update-<round>`, since a dropped version stays dropped for its routine:
 
@@ -355,7 +355,7 @@ Temporal, LiteLLM with the fake provider, the gateway and factoryd, one
 small copy of each. Flux reads `clusters/trial`: `clusters/sf` with its
 paths moved, and `clusters/trial/platform`, which is `k8s/platform` with
 patches that say what differs. It leaves out telemetry, the backups, the
-push mirrors, Athens, the build cache and the trusted runner; Postgres
+push mirrors, Athens and the build cache; Postgres
 starts empty (`initdb`) and archives nowhere, Forgejo keeps its data on
 the node, factoryd's session records go to an S3 server of the trial's
 own (`clusters/trial/platform/s3.yaml`), the certificates come from the

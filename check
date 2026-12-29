@@ -87,10 +87,10 @@ if [ "$mode" = fix ]; then
   exit 0
 fi
 
-# the own manifests: the makers' copies and the Helm chart are left out
+# the own manifests: the makers' copies are left out
 own_manifests() {
   printf '%s\n' "${files[@]}" | grep -E '^k8s/.*\.yaml$' |
-    grep -vE '/kustomization\.yaml$|/runner-chart/|/cnpg/(operator|barman)/manifest\.yaml$|/local-path-storage\.yaml$|/gateway-api/crds\.yaml$' || true
+    grep -vE '/kustomization\.yaml$|/cnpg/(operator|barman)/manifest\.yaml$|/local-path-storage\.yaml$|/gateway-api/crds\.yaml$' || true
 }
 kube_linter_check() {
   local list

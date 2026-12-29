@@ -134,10 +134,6 @@ parts:
     restore: proven
     paths: [clusters/sf/flux-system, k8s/platform/flux-probe]
     notes: https://github.com/fluxcd/flux2/releases
-  - name: runner
-    by_hand: true
-    paths: [k8s/platform/forgejo/runner-helmrelease.yaml, k8s/platform/forgejo/runner-chart, scripts/docker-prune-test]
-    notes: https://code.forgejo.org/forgejo/runner/releases
   - name: gateway-api
     by_hand: true
     paths: [k8s/platform/gateway-api]

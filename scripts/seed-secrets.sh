@@ -605,6 +605,13 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     IMAGES_COSIGN_PRIVATE_KEY IMAGES_COSIGN_PASSWORD REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD \
     COSIGN_PRIVATE_KEY COSIGN_PASSWORD FACTORYD_INTAKE_TOKEN
   drop_secrets $IR REGISTRY_USER REGISTRY_PASSWORD
+  # The standing runner that ran these jobs: its registration in org sf, which a
+  # restored database can bring back, its identity, which its chart kept, and
+  # the token that registered it.
+  for id in $(fj "$FJ/orgs/sf/actions/runners?limit=50" | jq -r '.[] | select(.name == "sf-runner") | .id'); do
+    fj -o /dev/null -w "org sf runner sf-runner $id removed: %{http_code}\n" -X DELETE "$FJ/orgs/sf/actions/runners/$id"
+  done
+  kubectl -n $F delete secret runner-init forgejo-runner-config --ignore-not-found
   # The document repository's one workflow publishes a page on GitHub. Forgejo
   # would queue it for a runner that does not exist.
   fj -o /dev/null -w "sf/ai-software-factory Actions off: %{http_code}\n" -X PATCH "$FJ/repos/sf/ai-software-factory" -d '{"has_actions":false}'
@@ -628,5 +635,5 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     unset tok
   fi
 fi
-# forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; runner-init and forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
+# forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
 for n in $P $F $A; do echo "$n: $(kubectl -n "$n" get secret -o name | wc -l) secrets"; done

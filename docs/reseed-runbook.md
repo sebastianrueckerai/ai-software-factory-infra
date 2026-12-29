@@ -192,13 +192,13 @@ git rev-list --left-right --count origin/main...main && git push origin main
 The code repo is the known case: its local main sits on the GitHub push
 made during the teardown window, ahead of the dump's tree.
 
-## 6. runner-init, Flux, coredns, seed pass 2
+## 6. Flux, coredns, seed pass 2
 
 The store of outside images and charts (org `upstream`) comes back with
 the packages bucket and the CNPG recovery. The seed's Forgejo pass writes
 its pull secrets, flux-system's among them, before Flux's first sync.
 Check the store; if it is empty, fill it before that sync, since the
-platform, its charts and the trusted runner come from it:
+platform and its charts come from it:
 
 ```sh
 set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a
@@ -216,8 +216,7 @@ REGISTRY_USER=factory-admin REGISTRY_PASSWORD="$FORGEJO_FACTORY_ADMIN_PASSWORD" 
 ```
 
 Then the factory's own images. Main's CI cannot build them into an empty store:
-its job `upstream` runs in the CI runner's image, and factoryd makes the pod of
-its job `check`. Check whether the store holds what `k8s/` pins. When a line
+factoryd makes the pod of each job, on the CI runner's image. Check whether the store holds what `k8s/` pins. When a line
 says `MISSING`, build them all:
 
 ```sh
@@ -238,18 +237,6 @@ time beside the image, so `k8s/` must reach `main` before Flux applies it. A
 push under `k8s/` alone starts no CI run. The images carry no signature. The
 kubelet asks for none, and the roller asks for one only on an image that it
 rolls. Images that a project builds for itself are not among the six.
-
-```sh
-set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a
-curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" \
-  'https://git.aisoftwarefactory.world/api/v1/orgs/sf/actions/runners/registration-token' | jq -r .token > /tmp/rt
-kubectl -n forgejo create secret generic runner-init \
-  --from-literal=CONFIG_NAME=sf-runner \
-  --from-literal=CONFIG_INSTANCE=https://git.aisoftwarefactory.world \
-  --from-literal=CONFIG_TOKEN="$(cat /tmp/rt)"
-# [trap] org registration token of sf, never an instance token (README step 6)
-kubectl -n forgejo rollout restart deploy/forgejo-runner
-```
 
 Flux PAT (factory-admin, `read:misc` + `write:repository`):
 

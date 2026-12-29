@@ -84,7 +84,7 @@ provisioning:
     match: disk.size > 100000000000u
   # uncapped, EPHEMERAL grows to fill the whole disk; volumes grow only,
   # never shrink, so the user volume below could never provision. 200 GB:
-  # the runner's dind volume, the factory caches, the images and the
+  # the factory caches, the images and the
   # sandbox pods outgrew 100 GB; the user volume held under 8 GB
   maxSize: 200GB
 ---
