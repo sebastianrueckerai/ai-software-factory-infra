@@ -959,7 +959,7 @@
           },
           "data": {
             "type": "string",
-            "description": "Data is the smallest version step that can change the data the part stores, minor or major. Such a move runs only with restore: proven, while no session runs and after a backup. Absent: the part stores no data that a version changes."
+            "description": "Data is the smallest version step that needs the guard's way back, patch, minor or major: it can change the data the part stores, or a broken part cannot apply its own revert. Such a move runs only with restore: proven, while no session runs and after a backup. Absent: a revert undoes every move."
           },
           "restore": {
             "type": "string",
