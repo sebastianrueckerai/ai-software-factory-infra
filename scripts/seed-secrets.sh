@@ -262,38 +262,12 @@ else
     echo "$1 Actions secret $2: $code"
     [ "$code" = 201 ] || [ "$code" = 204 ]
   }
-  revoke() { # factory-admin's tokens named $1
-    for id in $(fj "$FJ/users/factory-admin/tokens" | jq -r --arg n "$1" '.[] | select(.name == $n) | .id'); do
-      fj -o /dev/null -w "factory-admin revoke token $1 $id: %{http_code}\n" -X DELETE "$FJ/users/factory-admin/tokens/$id"
+  revoke() { # <user> <token name>
+    for id in $(fj "$FJ/users/$1/tokens?sudo=$1&limit=50" | jq -r --arg n "$2" '.[] | select(.name == $n) | .id'); do
+      fj -o /dev/null -w "$1 revoke token $2 $id: %{http_code}\n" -X DELETE "$FJ/users/$1/tokens/$id?sudo=$1"
     done
   }
-  # The code repository's main CI pushes its images with factory-admin's
-  # token factory-registry in the Actions secrets REGISTRY_USER and
-  # REGISTRY_PASSWORD. It carries write:package for the images and
-  # read:repository for the one repository main's check reads besides its
-  # own, the infra repository's factory tree at its head: git over
-  # HTTPS answers 403 to a token without it. No copy is kept, so it is
-  # minted and PUT only when it, one of its two scopes or one of the two
-  # secrets is missing (after a SECRET_KEY change: delete one, run again);
-  # a failed PUT revokes it, so the next run mints again.
   CR=sf/ai-software-factory-code
-  have=$(fj "$FJ/repos/$CR/actions/secrets?limit=50" | jq -r '.[].name')
-  if fj "$FJ/users/factory-admin/tokens" |
-    jq -e 'any(.[]; .name == "factory-registry" and (.scopes | index("write:package")) and (.scopes | index("read:repository")))' >/dev/null &&
-    grep -qx REGISTRY_USER <<<"$have" && grep -qx REGISTRY_PASSWORD <<<"$have"; then
-    echo "$CR registry Actions secrets: exist"
-  else
-    revoke factory-registry
-    tok=$(fj -X POST "$FJ/users/factory-admin/tokens" -d '{"name":"factory-registry","scopes":["write:package","read:repository"]}' | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || {
-      echo "$CR registry Actions secrets: mint failed, nothing written"; exit 1
-    }
-    if ! { put_secret $CR REGISTRY_USER factory-admin && put_secret $CR REGISTRY_PASSWORD "$tok"; }; then
-      revoke factory-registry
-      exit 1
-    fi
-  fi
-  unset have tok
   # main CI signs every image it pushes with the factory's cosign key
   # (roadmap 46). OpenBao keeps the pair's private half as factory/cosign
   # (private_key, the encrypted PEM cosign generate-key-pair writes, and
@@ -484,8 +458,10 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # from the store; forgejo-charts there is the same login as the username
   # and password the store's Helm repository takes) and the config check's
   # registry login (this repository's REGISTRY_USER and REGISTRY_PASSWORD)
-  # only read: sf's images and upstream's copies. They take the same
-  # read:package token, and follow it when it is minted again.
+  # and the image pull of main CI's copy job (the code
+  # repository's STORE_READ_USER and STORE_READ_PASSWORD) only read: sf's
+  # images and upstream's copies. They take the same read:package token, and
+  # follow it when it is minted again.
   rtok=$(kubectl -n $A get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d)
   # before flux bootstrap makes it, so Flux's first sync reads the charts
   kubectl get namespace flux-system >/dev/null 2>&1 || kubectl create namespace flux-system >/dev/null
@@ -580,6 +556,8 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
       fi
     done
   fi
+  put_secret $CR STORE_READ_USER factory-registry-read || exit 1
+  put_secret $CR STORE_READ_PASSWORD "$rtok" || exit 1
   put_secret $IR REGISTRY_USER factory-registry-read || exit 1
   put_secret $IR REGISTRY_PASSWORD "$rtok" || exit 1
   [ -z "$minted" ] || echo "factory-registry-read: minted anew; the nodes still hold the old login, run: sh talos/registry-mirrors.sh <node address>..."
@@ -587,8 +565,8 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # Org upstream is the store of the outside images (the code repository's
   # upstream-images.txt, roadmap 203): public, since a build's ADD and wget
   # carry no login (Sebastian, 2026-10-16); its copies hold only
-  # digest-pinned public bytes. The code repository's main CI copies into
-  # it as factory-admin, its owner.
+  # digest-pinned public bytes. The code repository's main CI and factoryd's
+  # copy pod write it as factory-upstream-copy.
   if [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/orgs/upstream")" != 200 ]; then
     fj -o /dev/null -w 'org upstream: %{http_code}\n' -X POST "$FJ/orgs" \
       -d '{"username":"upstream","visibility":"public","description":"Copies of the outside images the factory uses (upstream-images.txt of the code repository)"}'
@@ -599,6 +577,77 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   }
   echo "org upstream: public"
   unset vis
+  # Main CI's other logins, one narrow account for each use, so a job's
+  # secret opens that use alone. The store takes a deleted token for up to 24
+  # hours more, so the account's rights are the bound.
+  # <user> <org> <team>: the user is as factoryd's AdminEnsureUser makes one, no
+  # admin, and in no team but this one; anyone else of that name is not adopted
+  robot_ok() {
+    local user teams
+    user=$(fj "$FJ/users/$1") teams=$(fj "$FJ/user/teams?sudo=$1&limit=50")
+    jq -ne --argjson u "$user" --argjson t "$teams" --arg n "$1" --arg want "$2/$3" \
+      '$u.is_admin == false and $u.email == $n + "@factory.local" and all($t[]; .organization.name + "/" + .name == $want)' >/dev/null || {
+      echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not used, look at it by hand"
+      return 1
+    }
+  }
+  # <user> <org> <team>: user, made when missing, is in team, which writes org's
+  # packages and nothing else, on no repository; set again and read back on every run
+  package_writer() {
+    local id team
+    [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/users/$1")" = 200 ] ||
+      fj -o /dev/null -w "$1 user: %{http_code}\n" -X POST "$FJ/admin/users" \
+        -d "{\"username\":\"$1\",\"email\":\"$1@factory.local\",\"password\":\"$(openssl rand -hex 24)\",\"must_change_password\":false,\"visibility\":\"private\"}"
+    robot_ok "$@" || return 1
+    team=$(jq -nc --arg n "$3" '{name: $n, permission: "write", includes_all_repositories: false, can_create_org_repo: false,
+      units: ["repo.packages"], units_map: {"repo.packages": "write"}}')
+    id=$(fj "$FJ/orgs/$2/teams?limit=50" | jq -r --arg n "$3" '.[] | select(.name == $n) | .id')
+    [ -n "$id" ] || id=$(fj -X POST "$FJ/orgs/$2/teams" -d "$team" | jq -r '.id // empty')
+    [ -n "$id" ] || {
+      echo "team $3 of $2: create failed"; return 1
+    }
+    fj -o /dev/null -w "team $3 of $2 units: %{http_code}\n" -X PATCH "$FJ/teams/$id" -d "$team"
+    fj -o /dev/null -w "team $3 of $2 member $1: %{http_code}\n" -X PUT "$FJ/teams/$id/members/$1"
+    if ! fj "$FJ/teams/$id" | jq -e '(.units_map | with_entries(select(.value != "none"))) == {"repo.packages": "write"} and (.includes_all_repositories | not)' >/dev/null ||
+      ! fj "$FJ/teams/$id/members?limit=50" | jq -e --arg u "$1" 'any(.[]; .login == $u)' >/dev/null; then
+      echo "team $3 of $2: want repo.packages write only, on no repository, with member $1"
+      return 1
+    fi
+    robot_ok "$@"
+  }
+  # <pair> <user> <scope> [<repository of sf>]: the code repository's Actions
+  # secrets <pair>_USER and <pair>_PASSWORD hold user and its token main-ci of
+  # that one scope, limited to the repository when one is named. No copy is
+  # kept, so the token is minted and PUT only when one of the two secrets or a
+  # token of exactly that scope and limit is missing (to replace it, or after a
+  # SECRET_KEY change: delete one secret, run again); a failed PUT revokes it,
+  # so the next run mints again.
+  ci_login() {
+    local body tok
+    if fj "$FJ/users/$2/tokens?sudo=$2&limit=50" | jq -e --arg s "$3" --arg r "${4:+sf/$4}" \
+      'any(.[]; .name == "main-ci" and .scopes == [$s] and ([.repositories[]?.full_name] | join(" ")) == $r)' >/dev/null &&
+      grep -qx "$1_USER" <<<"$have" && grep -qx "$1_PASSWORD" <<<"$have"; then
+      echo "$CR Actions secrets $1: exist"
+      return
+    fi
+    revoke "$2" main-ci
+    body=$(jq -nc --arg s "$3" --arg r "${4:-}" '{name: "main-ci", scopes: [$s]} + if $r == "" then {} else {repositories: [{owner: "sf", name: $r}]} end')
+    tok=$(fj -X POST "$FJ/users/$2/tokens?sudo=$2" -d "$body" | jq -r '.sha1 // empty' || true)
+    [ -n "$tok" ] || {
+      echo "$CR Actions secrets $1: mint failed, nothing written"; return 1
+    }
+    if ! { put_secret $CR "$1_USER" "$2" && put_secret $CR "$1_PASSWORD" "$tok"; }; then
+      revoke "$2" main-ci
+      return 1
+    fi
+  }
+  have=$(fj "$FJ/repos/$CR/actions/secrets?limit=50" | jq -r '.[].name')
+  package_writer factory-package-push sf factory-package-push || exit 1
+  ci_login STORE_PUSH factory-package-push write:package || exit 1
+  package_writer factory-upstream-copy upstream upstream-copy || exit 1
+  ci_login UPSTREAM_COPY factory-upstream-copy write:package || exit 1
+  ci_login INFRA_READ factory-config read:repository "${IR#sf/}" || exit 1
+  unset have
   # forgejo-commit-status (flux-system): Flux posts its Kustomizations'
   # results on this repository's commits with it (clusters/sf/notifications.yaml),
   # the statuses the infra project's chain requires. The controller's
