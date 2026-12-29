@@ -437,7 +437,8 @@ namespace `forgejo`, plain HTTP, on a 20Gi `local-path` volume. Main CI
 an untrusted PR runner pod copies it into a local OCI layout and streams
 it to its build VM, which never reaches the cache itself. No credential
 exists: the CiliumNetworkPolicy `build-cache-ingress` lets the
-`forgejo-runner` pods use any method and pods in namespaces labelled
+`forgejo-runner` pods read every cache and write only those of the project
+images, `cache/sandbox-<project>.<image>`, and pods in namespaces labelled
 `factory.ai/ci=true` (factoryd's CI namespaces) only GET and HEAD, so a
 write from a PR job answers 403. The pod of main's check of the code
 repository, in a namespace that factoryd also labels
