@@ -1,4 +1,4 @@
-# On trial3 with the factory a session requests 1 GiB, not 4: its model is the
+# On trial3 with the factory a session requests 768 MiB, not 4 GiB: its model is the
 # fake provider, whose session writes one line, and the three nodes have 5.5 GiB
 # each. Its limit stays.
 apiVersion: admissionregistration.k8s.io/v1
@@ -18,9 +18,9 @@ spec:
       jsonPatch:
         # the scheduler counts the largest init container too
         expression: >-
-          [JSONPatch{op: 'replace', path: '/spec/containers/0/resources/requests/memory', value: '1Gi'}] +
+          [JSONPatch{op: 'replace', path: '/spec/containers/0/resources/requests/memory', value: '768Mi'}] +
           [0, 1].filter(i, has(object.spec.initContainers) && i < size(object.spec.initContainers))
-          .map(i, JSONPatch{op: 'replace', path: '/spec/initContainers/' + string(i) + '/resources/requests/memory', value: '1Gi'})
+          .map(i, JSONPatch{op: 'replace', path: '/spec/initContainers/' + string(i) + '/resources/requests/memory', value: '768Mi'})
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding

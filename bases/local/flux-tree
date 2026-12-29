@@ -1,0 +1,15 @@
+#!/bin/sh
+# Turns a copy of this tree into the one that FLUX=<version> gives trial3's
+# factory: it runs an older Flux than the lists name.
+# flux-tree TREE VERSION
+set -eu
+crane=$(go env GOPATH)/bin/crane
+dir=$1/clusters/sf/flux-system
+curl -fsSL -o "$dir/gotk-components.yaml" "https://github.com/fluxcd/flux2/releases/download/$2/install.yaml"
+for c in source kustomize helm notification; do
+  image=$(sed -n "s|^ *image: \(ghcr.io/fluxcd/$c-controller:.*\)|\1|p" "$dir/gotk-components.yaml")
+  digest=$("$crane" digest --platform linux/amd64 "$image")
+  sed -i "s|\(fluxcd/$c-controller, digest: \"\)[^\"]*|\1$digest|" "$dir/kustomization.yaml"
+  grep -q "$digest" "$dir/kustomization.yaml"
+done
+sed -i "s|^\( *flux2:\) .*|\1 $2|" "$1/k8s/platform/flux-probe/helmrelease.yaml"

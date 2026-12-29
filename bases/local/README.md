@@ -319,10 +319,33 @@ Measured on 28 December 2026: `up factory` 21.5 minutes, `stop` 21, `bad` 30,
 `good` 88, of which Talos 32 and Kubernetes 7 on the nodes. The job starts
 nothing between 01:30 and 03:30 UTC, so begin four hours before.
 
-The three nodes have 5.5 GB each. For that a session requests 1 GiB instead of 4
+The three nodes have 5.5 GB each. For that a session requests 768 MiB instead of 4 GiB
 (`small-session.yaml`) and Envoy 128 MiB instead of 512, so this trial does not
 show that a session's real request fits on a node. The build machines are left
 out, and telemetry too, so no alert can fail a move here.
+
+## Flux moved by a card
+
+The same trial with an older Flux proves the part `flux`: the lists name the
+version of this tree, and the nodes are at theirs already (`flux-tree`). It needs
+a live factory that knows `data: patch`, since the trial runs the live factory's
+code.
+
+    FLUX=v2.9.4 bases/local/base trial3 up factory
+    bases/local/base trial3 flux kustomize
+    bases/local/base trial3 flux helm
+    bases/local/base trial3 flux good
+    bases/local/base trial3 flux kinds
+    bases/local/base trial3 down
+
+- `kustomize` and `helm`: the list names a copy of the maker's image whose
+  entrypoint makes the controller watch no object. It is ready and reconciles
+  nothing. The chain must not turn green, and part-guard takes all four back.
+- `good`: the maker's images, a card with its canary.
+- `kinds`: Flux v2.10.2, which stores Alert and Provider in a new version, with a
+  helm-controller that crashes. The guard takes the controllers back, Kubernetes
+  refuses the older kinds, and the card asks a human. The round prints its words,
+  then does what part-guard's README tells under "By hand".
 
 ## The trial's factory
 
