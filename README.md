@@ -822,8 +822,39 @@ no file holds a copy.
   version that OpenBao lists. To refuse the old ones, set
   `min_decryption_version` in `transit/keys/factory-images/config`.
 - **A change of config.sh or of the pinned values** needs one run of the
-  bootstrap ("OpenBao SSH CA" above). Run it at once: until then each run of
-  `openbao-config` fails with a 403.
+  bootstrap ("OpenBao SSH CA" above) from the change's checkout. A change that
+  only adds objects gets it before the merge, and no run of `openbao-config`
+  fails. Any other change gets it right after the merge: until then each run
+  fails with a 403.
+
+### What OpenBao records
+
+OpenBao writes one JSON line for each request and one for its answer to the
+stdout of pod `openbao-0` (the `audit` stanza in
+`k8s/platform/openbao/helmrelease.yaml`), also for a request that it refuses.
+SigNoz keeps the lines for 30 days, as every log. The two lines of one
+signature:
+
+- `type` is `request` or `response`, with `time`, and `request.id` joins the two.
+- `request.path` is `transit/sign/factory-images/sha2-256`, and
+  `request.remote_address` is the address of the pod that asked.
+- `auth.policies` is `main-images-sign`, and `auth.accessor` names the token. It
+  stands as an HMAC, the same one in `response.auth.accessor` of the line in
+  which factoryd made that token (`auth/token/create/main-images`).
+- `request.data.input`, the digest to sign, and `response.data.signature` are
+  HMACs too.
+
+Tokens, secrets and every other string of a request's or an answer's body stand
+as HMACs, with a salt that OpenBao keeps. Names of fields and policies, paths,
+numbers and true or false stand in plain. So a line holds no secret. To find a
+known value, ask OpenBao for its HMAC with the root token:
+`bao write sys/audit-hash/stdout input=<value>`.
+
+    kubectl -n platform logs openbao-0 | grep '"path":"transit/sign/factory-images/sha2-256"'
+
+OpenBao answers no request that it cannot record, and this is its only audit
+device. containerd reads the pod's stdout and goes on reading when the node's
+disk is full: lines are lost then, and OpenBao answers on.
 
 ### The key pairs of cosign
 
