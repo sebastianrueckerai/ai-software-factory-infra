@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../schema/project.schema.json
+# Filed from the console by controller on 2026-12-29.
+repository: whiteboard10/whiteboard10
+merge_rule: human
+autonomy: autonomous
+objects: factory
+agents: coder
+process: spec
+template: ts-go
+namespaces: [whiteboard10-staging]
+environments:
+  - {namespace: whiteboard10-staging, path: deploy/staging}
+routines:
+  - name: update
+    title: Update the dependencies
+    why: A dependency held at one version misses its makers' fixes, so each night the factory moves each one that has a newer version.
+    schedule:
+      - cron: "0 1 * * *"
+    files: pull-request
+    pass: update
+    budget_eur: 5
