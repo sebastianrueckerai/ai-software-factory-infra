@@ -19,3 +19,12 @@ routines:
     files: pull-request
     pass: update
     budget_eur: 5
+images:
+  default:
+    digest: sha256:0c82c6590069ca5b7cb8a26e87f2b16a99662d6ce5bf518ec72b59df9371a4ee
+    key: k-b83548e9cbfb8c03e1cb3035
+    tools:
+      - go
+      - node
+    egress:
+      - registry.npmjs.org
