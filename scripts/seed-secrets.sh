@@ -585,9 +585,9 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     user=$(fj "$FJ/users/$1") teams=$(fj "$FJ/user/teams?sudo=$1&limit=50")
     jq -ne --argjson u "$user" --argjson t "$teams" --arg n "$1" --arg want "$2/$3" \
       '$u.is_admin == false and $u.email == $n + "@factory.local" and all($t[]; .organization.name + "/" + .name == $want)' >/dev/null || {
-      echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not used, look at it by hand"
-      return 1
-    }
+        echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not used, look at it by hand"
+        return 1
+      }
   }
   # <user> <org> <team>: user, made when missing, is in team, which writes org's
   # packages and nothing else, on no repository; set again and read back on every run
