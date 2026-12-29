@@ -298,7 +298,6 @@ pair of its own use:
 | `STORE_READ` | `factory-registry-read` | reads the packages of `sf` | `read:package`, the one in `factory/forgejo-registry-read` | the image pull of the job `upstream` |
 | `STORE_PUSH` | `factory-package-push`, member of the team of the same name in `sf` | writes the packages of `sf` | `main-ci`, `write:package` | the five image jobs and `project-image.yml`, for pulls, pushes and signatures |
 | `UPSTREAM_COPY` | `factory-upstream-copy`, member of the team `upstream-copy` in `upstream` | writes the packages of `upstream` | `main-ci`, `write:package` | the job `upstream` and the file copy of `project-image.yml` |
-| `INFRA_READ` | `factory-config`, a read collaborator on this repository | reads this repository | `main-ci`, `read:repository`, limited to this repository | the step of `check` that fetches the `factory/` tree |
 
 `scripts/seed-secrets.sh` makes the accounts, the teams, the tokens and the
 secrets. A second run mints nothing. factoryd's copy pod also uses
@@ -313,9 +312,15 @@ reaches the cluster at the next fetch of the chart. The charts of SigNoz,
 Temporal and `k8s-infra` come this way. A manifest names an image by its
 digest, so a replaced image does not reach it.
 
-The script also removes the site admin's token
-`factory-registry` and its secrets `REGISTRY_USER` and `REGISTRY_PASSWORD`
-from the code repository: a restored database can bring them back.
+The job `check` has no pair. It runs the repository's code and names no
+workflow secret: it holds only the token that Forgejo makes for each job and
+ends with it. factoryd puts the files of this repository that its tests read
+into its pod.
+
+The script also removes what main CI held before: the site admin's token
+`factory-registry`, the token `main-ci` of `factory-config`, and the secrets
+`REGISTRY_*` and `INFRA_READ_*` of the code repository. A restored database
+can bring them back.
 
 To replace a token by hand, delete one secret of its pair in the code
 repository's Actions settings and run the script. It revokes the old
@@ -1558,9 +1563,8 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    (commissioned servers' firewalls, the agent collector's interlock),
    which read it only at boot; `scripts/cluster-facts` restarts both
    when it changes the value. After a `SECRET_KEY` change delete the Actions secrets
-   `STORE_PUSH_PASSWORD`, `UPSTREAM_COPY_PASSWORD` and
-   `INFRA_READ_PASSWORD` of the code repository and run
-   `scripts/seed-secrets.sh`: it mints a new token for each missing one
+   `STORE_PUSH_PASSWORD` and `UPSTREAM_COPY_PASSWORD` of the code
+   repository and run `scripts/seed-secrets.sh`: it mints a new token for each missing one
    (`STORE_READ` and infra's two are PUT on every run). Check what the database restore should have
    brought back, and create it only if missing: the `gateway` role and the
    read-only `factory_reader` role (the seed env's `SF_PG_GATEWAY_PASSWORD`

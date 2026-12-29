@@ -615,23 +615,22 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     fi
     robot_ok "$@"
   }
-  # <pair> <user> <scope> [<repository of sf>]: the code repository's Actions
-  # secrets <pair>_USER and <pair>_PASSWORD hold user and its token main-ci of
-  # that one scope, limited to the repository when one is named. No copy is
-  # kept, so the token is minted and PUT only when one of the two secrets or a
-  # token of exactly that scope and limit is missing (to replace it, or after a
-  # SECRET_KEY change: delete one secret, run again); a failed PUT revokes it,
-  # so the next run mints again.
+  # <pair> <user> <scope>: the code repository's Actions secrets <pair>_USER
+  # and <pair>_PASSWORD hold user and its token main-ci of that one scope. No
+  # copy is kept, so the token is minted and PUT only when one of the two
+  # secrets or a token of exactly that scope is missing (to replace it, or
+  # after a SECRET_KEY change: delete one secret, run again); a failed PUT
+  # revokes it, so the next run mints again.
   ci_login() {
     local body tok
-    if fj "$FJ/users/$2/tokens?sudo=$2&limit=50" | jq -e --arg s "$3" --arg r "${4:+sf/$4}" \
-      'any(.[]; .name == "main-ci" and .scopes == [$s] and ([.repositories[]?.full_name] | join(" ")) == $r)' >/dev/null &&
+    if fj "$FJ/users/$2/tokens?sudo=$2&limit=50" | jq -e --arg s "$3" \
+      'any(.[]; .name == "main-ci" and .scopes == [$s])' >/dev/null &&
       grep -qx "$1_USER" <<<"$have" && grep -qx "$1_PASSWORD" <<<"$have"; then
       echo "$CR Actions secrets $1: exist"
       return
     fi
     revoke "$2" main-ci
-    body=$(jq -nc --arg s "$3" --arg r "${4:-}" '{name: "main-ci", scopes: [$s]} + if $r == "" then {} else {repositories: [{owner: "sf", name: $r}]} end')
+    body=$(jq -nc --arg s "$3" '{name: "main-ci", scopes: [$s]}')
     tok=$(fj -X POST "$FJ/users/$2/tokens?sudo=$2" -d "$body" | jq -r '.sha1 // empty' || true)
     [ -n "$tok" ] || {
       echo "$CR Actions secrets $1: mint failed, nothing written"; return 1
@@ -646,11 +645,12 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   ci_login STORE_PUSH factory-package-push write:package || exit 1
   package_writer factory-upstream-copy upstream upstream-copy || exit 1
   ci_login UPSTREAM_COPY factory-upstream-copy write:package || exit 1
-  ci_login INFRA_READ factory-config read:repository "${IR#sf/}" || exit 1
-  # The site admin's token that these logins replaced, and its two secrets: a
-  # restored database can bring them back.
+  # What main's CI held before: the site admin's token that these logins
+  # replaced, and the login that read this repository for the job check, which
+  # needs none now. A restored database can bring them back.
   revoke factory-admin factory-registry
-  for name in REGISTRY_USER REGISTRY_PASSWORD; do
+  revoke factory-config main-ci
+  for name in REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD; do
     ! grep -qx $name <<<"$have" ||
       fj -o /dev/null -w "$CR Actions secret $name removed: %{http_code}\n" -X DELETE "$FJ/repos/$CR/actions/secrets/$name"
   done
