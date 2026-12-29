@@ -748,8 +748,8 @@ printed:
 Run it once on a new OpenBao (Rebuild step 7 has the fresh init); after
 that the raft snapshot carries the role; run it again when its pinned
 values change (the role `factoryd` of 2026-09-30 is one) or it gets a new role (`part-guard`). The CronJob's policy only reads `sys/mounts`, `sys/auth`,
-`ssh-client-signer/config/ca` and `transit/keys/factory-images`, so enabling
-an engine or the auth method, and generating the CA or that key, is the
+`ssh-client-signer/config/ca` and the two keys under `transit/keys/`, so enabling
+an engine or the auth method, and generating the CA or a key, is the
 bootstrap's job.
 
 The kv-v2 secret `factory/forgejo-admin` (`username`, `password`) is the
@@ -800,38 +800,47 @@ All of it lives in the raft storage, so the snapshot carries it.
 
 ## Image signing
 
-### The key in OpenBao
+### The keys in OpenBao
 
-The key `factory-images` of OpenBao's transit engine signs the images that
-the job `images` of main's CI pushes. OpenBao made the key and signs with it.
-It gives out only the public half, so nobody can carry the key away and sign
-later. `k8s/platform/openbao/config.sh` sets up:
+Two keys of OpenBao's transit engine sign images, so no signature of one kind
+can pass for the other:
+
+| key | signs | in the code repository's job | verified by |
+|---|---|---|---|
+| `factory-images` | the factory's own images | `images` of `ci.yml` | factoryd's roller, before a roll |
+| `project-images` | the projects' sandbox images, `sf/sandbox-<project>.<image>` | `project-image` of `project-image.yml` | factoryd's imager, before a pin and before each session's pod |
+
+OpenBao made the keys and signs with them. It gives out only the public halves,
+so nobody can carry a key away and sign later. `k8s/platform/openbao/config.sh`
+sets up:
 
 | object | what it is |
 |---|---|
-| `transit/keys/factory-images` | the key, ECDSA on P-256, not exportable |
-| policy `main-images-sign` | one signature path of that key, its public half, and the end of the token itself |
-| token role `main-images` | makes tokens with that policy alone: 13 uses, at most 75 minutes, no renewal, and no parent whose end would end them |
-| policy `factoryd-images` | makes a token by that role, and reads the public half |
+| `transit/keys/<key>` | the key, ECDSA on P-256, not exportable |
+| policies `main-images-sign` and `project-images-sign` | the signature path of the one key, its public half, and the end of the token itself |
+| token roles `main-images` and `project-images` | make tokens with that policy alone: 13 or 3 uses, at most 75 minutes, no renewal, and no parent whose end would end them |
+| policy `factoryd-images` | makes tokens by the two roles, and reads the public halves |
 | Kubernetes auth role `factoryd-images` | gives that policy to the ServiceAccount `factoryd` alone |
 
 factoryd makes one such token for each run of the job, puts it into the job's
-pod and ends it when the pod ends. The 13 uses are what one run needs: cosign
-reads the key and signs once for each of the six images, and factoryd ends the
-token. A job that needs a second try of a signature fails, and its re-run gets
-a new token.
+pod and ends it when the pod ends. The uses are what one run needs: cosign
+reads the key and signs once for each image, six in `images` and one in
+`project-image`, and factoryd ends the token. A job that needs a second try of a
+signature fails, and its re-run gets a new token.
 
-The verifier is factoryd's roller. It reads the public half from OpenBao, so
-no file holds a copy.
+factoryd reads the public halves from OpenBao, so no file holds a copy. While
+OpenBao is sealed, factoryd rolls no image and starts no session on a project
+image that it did not verify within the last hour.
 
-- **A rebuild with a snapshot** keeps the key: the raft snapshot holds it.
-- **A rebuild with a fresh OpenBao** gets a new key from the bootstrap. Nothing
-  else has to change. Nothing verifies an image again after its roll, so the
-  images that run stay.
-- **A new version of the key**: `bao write -f transit/keys/factory-images/rotate`
-  with the root token. The next run signs with it, and the roller accepts every
+- **A rebuild with a snapshot** keeps the keys: the raft snapshot holds them.
+- **A rebuild with a fresh OpenBao** gets new keys from the bootstrap. Nothing
+  else has to change. Nothing verifies an image of the factory again after its
+  roll, so the images that run stay. factoryd builds each project image again,
+  since the new key did not sign the pinned one.
+- **A new version of a key**: `bao write -f transit/keys/<key>/rotate`
+  with the root token. The next run signs with it, and factoryd accepts every
   version that OpenBao lists. To refuse the old ones, set
-  `min_decryption_version` in `transit/keys/factory-images/config`.
+  `min_decryption_version` in `transit/keys/<key>/config`.
 - **A change of config.sh or of the pinned values** needs one run of the
   bootstrap ("OpenBao SSH CA" above) from the change's checkout. A change that
   only adds objects gets it before the merge, and no run of `openbao-config`
@@ -847,11 +856,11 @@ SigNoz keeps the lines for 30 days, as every log. The two lines of one
 signature:
 
 - `type` is `request` or `response`, with `time`, and `request.id` joins the two.
-- `request.path` is `transit/sign/factory-images/sha2-256`, and
+- `request.path` is `transit/sign/<key>/sha2-256`, and
   `request.remote_address` is the address of the pod that asked.
-- `auth.policies` is `main-images-sign`, and `auth.accessor` names the token. It
+- `auth.policies` is `main-images-sign` or `project-images-sign`, and `auth.accessor` names the token. It
   stands as an HMAC, the same one in `response.auth.accessor` of the line in
-  which factoryd made that token (`auth/token/create/main-images`).
+  which factoryd made that token (`auth/token/create/<role>`).
 - `request.data.input`, the digest to sign, and `response.data.signature` are
   HMACs too.
 

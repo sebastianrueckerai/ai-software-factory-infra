@@ -124,8 +124,9 @@ spec:
 # Ingress of OpenBao. sys/unseal takes no login, and whoever reaches it can
 # send a reset that throws the parts sent so far away: so the port answers
 # only the DaemonSet above, OpenBao's three clients in factory, the config job
-# and, for the two requests of a signature, the pod of main's job images. The
-# probes and kubectl exec run inside the pod.
+# and, for the two requests of a signature, the pods of the code repository's
+# jobs images and project-image, each with its own key. The probes and kubectl
+# exec run inside the pod.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata: {name: openbao, namespace: platform}
@@ -142,7 +143,7 @@ spec:
       toPorts:
         - ports: [{port: "8200", protocol: TCP}]
     # factoryd sets both labels, and ci-main only after it read from Forgejo
-    # that the job's run is a push to main. The HTTP rule keeps the pod off
+    # that the job's run is one of main. The HTTP rule keeps the pod off
     # sys/unseal and every other path.
     - fromEndpoints:
         - matchLabels:
@@ -154,3 +155,13 @@ spec:
             http:
               - {method: GET, path: /v1/transit/keys/factory-images}
               - {method: PUT, path: /v1/transit/sign/factory-images/sha2-256}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.cilium.k8s.namespace.labels.factory.ai/ci-main: "true"
+            k8s:factory.ai/job: project-image
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
+          rules:
+            http:
+              - {method: GET, path: /v1/transit/keys/project-images}
+              - {method: PUT, path: /v1/transit/sign/project-images/sha2-256}
