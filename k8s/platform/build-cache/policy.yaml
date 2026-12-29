@@ -1,10 +1,12 @@
 # Who may use the cache, enforced by Cilium's L7 proxy: the trusted main
 # runner (namespace forgejo) reads and writes; the untrusted PR runner pods
 # (factoryd's CI namespaces, label factory.ai/ci=true) only GET and HEAD, so
-# a PUT, PATCH, POST or DELETE from them answers 403. One of these pods also
-# writes the Go build cache, and nothing else: main's check of the code
-# repository. factoryd sets its namespace's label factory.ai/ci-main=true, and
-# only after it read from Forgejo that the job's run is a push to main.
+# a PUT, PATCH, POST or DELETE from them answers 403. Two of these pods also
+# write: main's check of the code repository the Go build cache, and main's
+# job images the image caches. That job may push and sign the images
+# themselves, so its rule names no single cache. factoryd sets the pod's label
+# factory.ai/job, and its namespace's label factory.ai/ci-main=true only after
+# it read from Forgejo that the job's run is a push to main.
 # Nothing else connects, and the registry itself connects nowhere.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -31,6 +33,7 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.cilium.k8s.namespace.labels.factory.ai/ci-main: "true"
+            k8s:factory.ai/job: check
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
           rules:
@@ -38,5 +41,16 @@ spec:
               - {method: POST, path: "/v2/cache/go-build/.*"}
               - {method: PATCH, path: "/v2/cache/go-build/.*"}
               - {method: PUT, path: "/v2/cache/go-build/.*"}
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.cilium.k8s.namespace.labels.factory.ai/ci-main: "true"
+            k8s:factory.ai/job: images
+      toPorts:
+        - ports: [{port: "5000", protocol: TCP}]
+          rules:
+            http:
+              - {method: POST, path: "/v2/cache/.*"}
+              - {method: PATCH, path: "/v2/cache/.*"}
+              - {method: PUT, path: "/v2/cache/.*"}
   egress:
     - {}

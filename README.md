@@ -436,7 +436,8 @@ exists: the CiliumNetworkPolicy `build-cache-ingress` lets the
 `factory.ai/ci=true` (factoryd's CI namespaces) only GET and HEAD, so a
 write from a PR job answers 403. The pod of main's check of the code
 repository, in a namespace that factoryd also labels
-`factory.ai/ci-main=true`, writes `cache/go-build` and nothing else.
+`factory.ai/ci-main=true`, writes `cache/go-build` and nothing else. The pod
+of main's job `images`, in such a namespace too, writes every cache.
 Nothing else connects, and the registry itself has no egress. The API's
 DELETE is off.
 
@@ -690,7 +691,8 @@ the snapshot (Rebuild step 7). Rules:
   there the split protects nothing against that machine.
 
 Port 8200 answers only the DaemonSet, factoryd, its removal Job, the
-gateway and CronJob `openbao-config`. A new client needs a line
+gateway, CronJob `openbao-config` and, for the two requests of a signature,
+the pod of main's job `images`. A new client needs a line
 in policy `openbao` of the same file.
 
 ## OpenBao SSH CA
@@ -705,7 +707,7 @@ role `factory-agent`, policy `factory-gateway-ssh`, the kv-v2 engine
 `factory/data/forgejo-admin` only), `auth/kubernetes/config`, role
 `factory-gateway` and role `factoryd` (ServiceAccounts `factoryd` and
 `factoryd-remove`, the project removal's Job, in `factory`, audience `openbao`, policy `factoryd-forgejo-admin`, tokens of
-1h). CronJob `openbao-config` in `platform` runs it
+1h), and what signs the factory's images ("Image signing" below). CronJob `openbao-config` in `platform` runs it
 every 10 minutes and logs one line, `openbao-config: wrote <paths>` or
 `openbao-config: no change`; a run while OpenBao is sealed fails and the
 next one succeeds. It logs in as Kubernetes auth role `openbao-config`
@@ -714,9 +716,9 @@ policy reaches only the paths the script writes: reads of `sys/auth`,
 `sys/mounts` and `ssh-client-signer/config/ca`, read and write on
 `ssh-client-signer/roles/factory-agent`, and read and write on
 `sys/policies/acl/factory-gateway-ssh`, `sys/policies/acl/factoryd-forgejo-admin`,
-`auth/kubernetes/config`, `auth/kubernetes/role/factory-gateway` and
-`auth/kubernetes/role/factoryd` with every parameter pinned by
-`allowed_parameters` to the value config.sh writes. Anything else answers
+`auth/kubernetes/config`, `auth/kubernetes/role/factory-gateway`,
+`auth/kubernetes/role/factoryd` and the objects of "Image signing", with
+every parameter pinned by `allowed_parameters` to the value config.sh writes. Anything else answers
 403: another policy text, another ServiceAccount, audience or policy on
 the gateway role, another `kubernetes_host`, a new CA, its own role and
 policy. Unpinned, the identity could rewrite either policy to
@@ -734,9 +736,10 @@ printed:
 
 Run it once on a new OpenBao (Rebuild step 7 has the fresh init); after
 that the raft snapshot carries the role; run it again when its pinned
-values change (the role `factoryd` of 2026-09-30 is one) or it gets a new role (`part-guard`). The CronJob's policy only reads `sys/mounts`, `sys/auth` and
-`ssh-client-signer/config/ca`, so enabling an engine or the auth method,
-and generating the CA, is the bootstrap's job.
+values change (the role `factoryd` of 2026-09-30 is one) or it gets a new role (`part-guard`). The CronJob's policy only reads `sys/mounts`, `sys/auth`,
+`ssh-client-signer/config/ca` and `transit/keys/factory-images`, so enabling
+an engine or the auth method, and generating the CA or that key, is the
+bootstrap's job.
 
 The kv-v2 secret `factory/forgejo-admin` (`username`, `password`) is the
 Forgejo site admin factory-admin's login, written by
@@ -785,6 +788,44 @@ encrypts pod traffic between nodes.
 All of it lives in the raft storage, so the snapshot carries it.
 
 ## Image signing
+
+### The key in OpenBao
+
+The key `factory-images` of OpenBao's transit engine signs the images that
+the job `images` of main's CI pushes. OpenBao made the key and signs with it.
+It gives out only the public half, so nobody can carry the key away and sign
+later. `k8s/platform/openbao/config.sh` sets up:
+
+| object | what it is |
+|---|---|
+| `transit/keys/factory-images` | the key, ECDSA on P-256, not exportable |
+| policy `main-images-sign` | one signature path of that key, its public half, and the end of the token itself |
+| token role `main-images` | makes tokens with that policy alone: 13 uses, at most 75 minutes, no renewal, and no parent whose end would end them |
+| policy `factoryd-images` | makes a token by that role, and reads the public half |
+| Kubernetes auth role `factoryd-images` | gives that policy to the ServiceAccount `factoryd` alone |
+
+factoryd makes one such token for each run of the job, puts it into the job's
+pod and ends it when the pod ends. The 13 uses are what one run needs: cosign
+reads the key and signs once for each of the six images, and factoryd ends the
+token. A job that needs a second try of a signature fails, and its re-run gets
+a new token.
+
+The verifier is factoryd's roller. It reads the public half from OpenBao, so
+no file holds a copy.
+
+- **A rebuild with a snapshot** keeps the key: the raft snapshot holds it.
+- **A rebuild with a fresh OpenBao** gets a new key from the bootstrap. Nothing
+  else has to change. Nothing verifies an image again after its roll, so the
+  images that run stay.
+- **A new version of the key**: `bao write -f transit/keys/factory-images/rotate`
+  with the root token. The next run signs with it, and the roller accepts every
+  version that OpenBao lists. To refuse the old ones, set
+  `min_decryption_version` in `transit/keys/factory-images/config`.
+- **A change of config.sh or of the pinned values** needs one run of the
+  bootstrap ("OpenBao SSH CA" above). Run it at once: until then each run of
+  `openbao-config` fails with a 403.
+
+### The key pairs of cosign
 
 Main CI signs every image it pushes (`factory-gateway`,
 `opencode-worker`, `ci-runner`) by digest with the factory's cosign key
