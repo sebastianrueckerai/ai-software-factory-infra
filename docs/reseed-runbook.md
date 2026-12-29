@@ -359,11 +359,6 @@ controller (`scripts/console-as.sh login && console-as.sh approve <id>`,
 the approval request id is in the gateway DB) or every later card of the
 repo queues behind the roll and stalls. The end check: main's run is green, a roll that opened is merged, and `held` of
 section 6, on the new main, prints six lines and none `MISSING`.
-The infra workflow pin is not rolled by anything: edit
-`.forgejo/workflows/config-check.yml` `FACTORYD_IMAGE` to the new
-`factory-gateway` digest (the one the factoryd pod runs,
-`kubectl -n factory get deploy factoryd -o jsonpath='{.spec.template.spec.containers[0].image}'`),
-or config-check fails at `docker create` with a manifest-unknown pull.
 Then the README step 9 gate: repo HEADs match both remotes, Stage 2 exit
 tests, CI green on main, one task through authenticated intake to a fork
 PR with checks on the untrusted runner and job-env-audit green, ledger

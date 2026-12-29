@@ -231,17 +231,18 @@ Forgejo unreachable; about five minutes) raise one `config_rejected`
 alert of source `read`, without an issue. The workflow
 `.forgejo/workflows/config-check.yml` runs the same check on every push
 to main and is red for such a commit; it also fails when `schema/`
-differs from what the pinned factoryd generates. It runs on the org
-runner (`ubuntu-latest`): no coding agent writes this repository, so the
-privileged runner only ever runs what a human pushed to `main` or what the
-factory's own routines merged there, the same trust as the code
-repository's main CI. Its `FACTORYD_IMAGE`
-digest follows factoryd: every factoryd roll updates it (and
-`factory/schema/` when the types changed). Flux applies a push to main
-before that verdict, so the workflow's steps are one script,
+differs from what the live factoryd generates. factoryd makes a pod for this
+job (label `main-config-check`) and deletes it after. The pod holds no login:
+it reads the store with the token that Forgejo makes for each job, and an init
+container gives it the program of the live factoryd. The runner image holds the
+other tools: kubectl, helm and Python with PyYAML. factoryd registers the
+runner with a token of `factory-ci` for this repository alone, which it makes at
+its start and keeps in memory. Flux applies a push to main
+before that verdict, so the workflow's check is one script,
 `scripts/config-check`, and `.githooks/pre-push` runs it on the pushed
 commit first (`git config core.hooksPath .githooks`; it needs docker and
-a login at the forge's registry). The hook leaves out the one step that
+a login at the forge's registry, see `scripts/config-check-docker`). The hook
+leaves out the one step that
 reads the store. After it the hook runs `bash check static`, the checks
 of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
 the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,

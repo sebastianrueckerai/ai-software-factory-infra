@@ -47,7 +47,7 @@ parts:
       - k8s/platform/forgejo/push-mirrors.yaml
       - k8s/platform/forgejo/console-oauth.yaml
       - k8s/platform/signoz/objects.yaml
-      - .forgejo/workflows/config-check.yml
+      - scripts/config-check-docker
       - scripts/cosign-keygen.sh
       - scripts/collector-namespace-test
       - scripts/kmsg-receiver-test
