@@ -36,6 +36,8 @@ patches:
     patch: |-
       - {op: replace, path: /spec/values/gitea/config/storage, value: {STORAGE_TYPE: local}}
       - {op: replace, path: /spec/values/gitea/config/packages, value: {STORAGE_TYPE: local}}
+      # a push mirror's target is a second repository of this Forgejo
+      - {op: add, path: /spec/values/gitea/config/migrations, value: {ALLOW_LOCALNETWORKS: true}}
       - op: replace
         path: /spec/values/gitea/additionalConfigFromEnvs
         value:
