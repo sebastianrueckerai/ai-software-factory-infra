@@ -8,6 +8,11 @@
 #   UPSTREAM_IMAGES=LIST bases/local/base trial3 up factory
 #                                               three larger nodes at the older
 #                                               versions of LIST, and the factory
+#   FLUX=VERSION bases/local/base trial3 up factory
+#                                               the same at this tree's versions,
+#                                               with this older Flux
+#   bases/local/base trial3 flux kustomize|helm|good|kinds
+#                                               moves Flux by the factory's card
 #   bases/local/base trial3 nodes stop|bad|good moves the nodes to this tree's
 #                                               lists by the factory's cards
 #   bases/local/base NAME check                 nodes, Cilium, gVisor, versions,
@@ -39,7 +44,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$here/../..
 name=${1:?instance}
-cmd=${2:?up, check, upgrade, save, restore, round, node-update, nodes, forget, recreate, card, part-guard, openbao or down}
+cmd=${2:?up, check, upgrade, save, restore, round, node-update, nodes, flux, forget, recreate, card, part-guard, openbao or down}
 # OFFSET moves the published ports; every port is bound on 127.0.0.1 only.
 # VM is the memory in MiB of the one build VM at a time (build-machines.py),
 # 0 for none; the trial's container holds it beside its node
@@ -276,8 +281,8 @@ case $cmd in
       # the versions files take a release by its digest only
       crane=$(go env GOPATH)/bin/crane
       old=${installer#* } k8s=$(pin registry.k8s.io/kube-apiserver)
-      ! grep -q "^factory.talos.dev/installer/$schematic:$old@" "$repo/upstream-images.txt" || {
-        echo "up factory needs UPSTREAM_IMAGES, a list of older versions than upstream-images.txt names, or the nodes have no way to go" >&2; exit 1
+      [ -n "${FLUX:-}" ] || ! grep -q "^factory.talos.dev/installer/$schematic:$old@" "$repo/upstream-images.txt" || {
+        echo "up factory needs FLUX, or UPSTREAM_IMAGES, a list of older versions than upstream-images.txt names, or the nodes have no way to go" >&2; exit 1
       }
       installer_digest=$("$crane" digest --platform linux/amd64 "factory.talos.dev/installer/$schematic:$old")
       client_digest=$("$crane" digest --platform linux/amd64 "ghcr.io/siderolabs/talosctl:$old")
@@ -334,6 +339,7 @@ case $cmd in
     if [ "$name$PARTS" = trial3yes ]; then
       git clone -q --shared "$repo" "$STATE/tree"
       /usr/bin/python3 "$here/node-tree" "$STATE/tree" "$old" "$installer_digest" "$client_digest" "${k8s% *}"
+      [ -z "${FLUX:-}" ] || "$here/flux-tree" "$STATE/tree" "$FLUX"
     fi
     say "Talos configs"
     talosctl gen secrets -o "$STATE/talos/secrets.yaml"
@@ -367,7 +373,13 @@ case $cmd in
     "$repo/scripts/cilium-install" "$@"
     [ "$name$PARTS" != trial3yes ] || kubectl apply -f "$here/small-session.yaml" >/dev/null
     say "Flux controllers"
-    kubectl apply -f "$repo/clusters/sf/flux-system/gotk-components.yaml" >/dev/null
+    flux=$repo
+    [ ! -e "$STATE/tree" ] || flux=$STATE/tree
+    # the kinds first, since kubectl reads the sync, then all but the sync, which
+    # has no label
+    kubectl kustomize "$flux/clusters/sf/flux-system" | awk 'BEGIN {RS = ORS = "---\n"} /\nkind: CustomResourceDefinition\n/' | kubectl apply -f - >/dev/null
+    kubectl wait --for=condition=Established crd -l app.kubernetes.io/part-of=flux --timeout=1m >/dev/null
+    kubectl apply -k "$flux/clusters/sf/flux-system" -l app.kubernetes.io/part-of=flux >/dev/null
     kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
     [ -z "$PARTS" ] || factory factory
     check
@@ -377,12 +389,12 @@ case $cmd in
     check
     [ -z "$PARTS" ] || [ ! -e "$STATE/seed.env" ] || factory check
     ;;
-  nodes)
+  nodes | flux)
     [ -e "$STATE/tree" ] || {
-      echo "the move of the nodes by a card runs on trial3 after \"up factory\" only" >&2; exit 1
+      echo "the move of the nodes or of Flux by a card runs on trial3 after \"up factory\" only" >&2; exit 1
     }
     shift 2
-    factory nodes "$@"
+    factory "$cmd" "$@"
     ;;
   card)
     [ "$name" = trial ] || {

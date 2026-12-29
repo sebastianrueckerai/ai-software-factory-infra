@@ -192,7 +192,7 @@ git rev-list --left-right --count origin/main...main && git push origin main
 The code repo is the known case: its local main sits on the GitHub push
 made during the teardown window, ahead of the dump's tree.
 
-## 6. runner-init, flux bootstrap, coredns, seed pass 2
+## 6. runner-init, Flux, coredns, seed pass 2
 
 The store of outside images and charts (org `upstream`) comes back with
 the packages bucket and the CNPG recovery. The seed's Forgejo pass writes
@@ -242,9 +242,14 @@ chmod 600 /tmp/flux-token
 ```
 
 ```sh
-export GITEA_TOKEN="$(cat /tmp/flux-token)"
-flux bootstrap gitea --url=https://git.aisoftwarefactory.world/sf/ai-software-factory-infra \
-  --branch=main --path=clusters/sf --token-auth
+# the kinds, the controllers, their login, then the sync
+kubectl kustomize clusters/sf/flux-system | awk 'BEGIN {RS = ORS = "---\n"} /\nkind: CustomResourceDefinition\n/' | kubectl apply -f -
+kubectl wait --for=condition=Established crd -l app.kubernetes.io/part-of=flux --timeout=1m
+kubectl apply -k clusters/sf/flux-system -l app.kubernetes.io/part-of=flux
+kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
+kubectl -n flux-system create secret generic flux-system --from-literal=username=factory-admin \
+  --from-literal=password="$(cat /tmp/flux-token)"
+kubectl apply -k clusters/sf/flux-system
 # Flux's first platform sync rolls the Forgejo release (503 for ~1 min): retry
 # [trap] if the source stays suspended on a TLS handshake timeout in-cluster:
 kubectl apply -f k8s/platform/coredns.yaml

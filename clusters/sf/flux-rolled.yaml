@@ -1,0 +1,24 @@
+# Ready once Flux's own controllers are rolled out. The part platform waits for
+# it, so the new controllers apply platform and post its status: a move of Flux
+# is not green by the work of the old ones. platform's release flux-probe does
+# the same for helm-controller.
+# It is a part of its own that notifications.yaml leaves out: the old
+# kustomize-controller ends in the middle of these checks and reports them as
+# failed. In a part with a commit status that would make every move red.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: flux-rolled, namespace: flux-system}
+spec:
+  serviceAccountName: kustomize-controller
+  dependsOn: [{name: flux-system}]
+  interval: 10m
+  retryInterval: 1m
+  timeout: 5m
+  path: ./k8s/flux-rolled
+  prune: true
+  sourceRef: {kind: GitRepository, name: flux-system}
+  healthChecks:
+    - {apiVersion: apps/v1, kind: Deployment, namespace: flux-system, name: source-controller}
+    - {apiVersion: apps/v1, kind: Deployment, namespace: flux-system, name: kustomize-controller}
+    - {apiVersion: apps/v1, kind: Deployment, namespace: flux-system, name: helm-controller}
+    - {apiVersion: apps/v1, kind: Deployment, namespace: flux-system, name: notification-controller}

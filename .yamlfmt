@@ -6,13 +6,15 @@ formatter:
 exclude:
   # a Helm chart: its files are Go templates
   - k8s/platform/forgejo/runner-chart/**
+  - k8s/platform/flux-probe/chart/**
   # the project template: [[ ]] and ${{ }} placeholders
   - factory/templates/**
   # ${{ }} expressions and a {{ }} path pattern
   - .forgejo/workflows/config-check.yml
   - k8s/platform/local-path/factory-cache.yaml
-  # written by flux bootstrap
+  # the maker's file
   - clusters/sf/flux-system/gotk-components.yaml
+  # written by flux bootstrap once
   - clusters/sf/flux-system/gotk-sync.yaml
   # the makers' files, copied unedited under the pin copy lines of their kustomizations
   - k8s/platform/gateway-api/crds.yaml

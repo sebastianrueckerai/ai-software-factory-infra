@@ -4,6 +4,7 @@ resources:
   - namespaces.yaml
   - coredns.yaml
   - charts.yaml
+  - flux-probe/helmrelease.yaml
   - gateway-api/crds.yaml
   - gateway-api/edge.yaml
   - cilium

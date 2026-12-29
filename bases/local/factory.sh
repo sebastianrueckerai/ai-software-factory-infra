@@ -11,6 +11,10 @@
 #   check    every part healthy, and nothing of the live factory named
 #   nodes stop|bad|good  on trial3, whose tree node-tree made: Talos, and with
 #            good Kubernetes, by the factory's card and the job node-update
+#   flux kustomize|helm|good|kinds  on trial3, which runs an older Flux: a move
+#            to the lists' one by the factory's card. kustomize and helm: that
+#            controller is ready and reconciles nothing. kinds: to a Flux that
+#            stores its kinds in a new version, and that crashes
 #   part-guard PART [OLD NEW [CHART]]
 #            the job k8s/platform/part-guard on one part: a backup, the part's
 #            data broken, the restore. With two image tags the part first moves
@@ -708,7 +712,7 @@ import sys, yaml
 schema = sys.stdin.readline()
 p = yaml.safe_load(sys.stdin)
 p["routines"] = [r for r in p["routines"] if r.get("pass") != "update"] + [{
-    "name": sys.argv[1], "title": "Move the nodes", "why": "The trial proves the move of the nodes by a card.",
+    "name": sys.argv[1], "title": "Move a part", "why": "The trial proves the move of a part by a card.",
     "schedule": [{"cron": sys.argv[2]}], "files": "pull-request", "pass": "update"}]
 print(schema + yaml.safe_dump(p, sort_keys=False), end="")' "update-$round" "$1" >"$R/routine.yaml"
   rm -f "$R/index"
@@ -725,7 +729,56 @@ ask_db() {
 }
 job_state() { kubectl -n node-update get configmap state -o json 2>/dev/null | jq -r --arg k "$1" '.data[$k] // ""' || true; }
 nodes_run() { kubectl get nodes -o json 2>/dev/null | jq -r '[.items[] | "\(.metadata.name) \(.status.nodeInfo.osImage) \(.status.nodeInfo.kubeletVersion)" + (if .spec.unschedulable then " cordoned" else "" end)] | join(", ")' || true; }
-# <part> <end of its card>: the routine files the card, and every new line of the
+guard_state() { kubectl -n part-guard get configmap state -o json 2>/dev/null | jq -r --arg k "$1" '.data[$k] // ""' || true; }
+flux_runs() {
+  kubectl -n flux-system get deployments -o json 2>/dev/null |
+    jq -r '[.items[] | "\(.metadata.name) \(.spec.template.spec.containers[0].image | split("@")[1])"] | sort | join(", ")' || true
+}
+# <version> [<controller> <flag>]: the lists on the trial's main name this Flux,
+# and the store holds it. listed: its digests. The controller that is named gets
+# the flag at its entrypoint, under a digest of its own: the maker's file stays.
+flux_list() {
+  part=flux listed=""
+  work=$(mktemp -d) && [ -d "$work" ] || die "no directory for the change"
+  fetch_main
+  store_login
+  url=https://github.com/fluxcd/flux2/releases/download/$1/install.yaml
+  live curl -fsSL "$url" >"$work/install.yaml"
+  file=$FJ/api/packages/upstream/generic/flux2/$1/install.yaml
+  [ "$(status "$file")" = 200 ] || fj -o /dev/null -X PUT --upload-file "$work/install.yaml" "$file"
+  # factoryd copies its own lists to main once at its start, so the line may be gone
+  { git -C "$repo" show "$parent:upstream-files.txt" | grep -v '^flux2 '
+    echo "flux2 $1 install.yaml $url $(sha256sum "$work/install.yaml" | cut -d' ' -f1)"; } >"$work/files"
+  git -C "$repo" show "$parent:upstream-images.txt" >"$work/images"
+  for c in source-controller kustomize-controller helm-controller notification-controller; do
+    name=ghcr.io/fluxcd/$c
+    tag=$(sed -n "s|^ *image: $name:||p" "$work/install.yaml")
+    digest=$(live crane digest --platform linux/amd64 "$name:$tag")
+    copy_image "upstream/$name" "$digest"
+    if [ "$c" = "${2:-}" ]; then
+      copy=git.aisoftwarefactory.world/upstream/$name
+      entry=$("$crane" config "$copy@$digest" | jq -r --arg flag "$3" '.config.Entrypoint + [$flag] | join(",")')
+      "$crane" mutate "$copy@$digest" --entrypoint "$entry" -t "$copy:trial-$round" >/dev/null 2>>"$R/crane.log"
+      digest=$("$crane" digest "$copy:trial-$round")
+      echo "$name $tag starts as $entry: $digest"
+    fi
+    sed -i "s|^$name:[^ ]*|$name:$tag@$digest|" "$work/images"
+    grep -q "^$name:$tag@$digest " "$work/images" || die "upstream-images.txt has no line $name"
+    listed="$listed $digest"
+  done
+  store_logout
+  rm -f "$R/index"
+  GIT_INDEX_FILE=$R/index git -C "$repo" read-tree "$parent"
+  for f in files images; do
+    GIT_INDEX_FILE=$R/index git -C "$repo" update-index --cacheinfo "100644,$(git -C "$repo" hash-object -w "$work/$f"),upstream-$f.txt"
+  done
+  tree=$(GIT_INDEX_FILE=$R/index git -C "$repo" write-tree)
+  rm -f "$R/index"
+  rm -r "$work"
+  commit_tree "$tree"
+  say "the trial's lists name Flux $1"
+}
+# <part> <end of its card, or asks for one that asks a human>: the routine files the card, and every new line of the
 # card, the pause, the job and the nodes is printed until the card ends
 card_moves() {
   # the clock of the database, since the card is the first one after it
@@ -745,10 +798,14 @@ card_moves() {
       [ -z "$card" ] || ask_db "SELECT 'card ' || id || ' #' || issue_number || ' ' || status || ' pull request ' || pr_number || ' ' || closing_reason FROM tasks WHERE id = '$card'
         UNION ALL SELECT 'step: ' || (detail->>'step') FROM events WHERE task_id = '$card' AND kind = 'part_step'
         UNION ALL SELECT 'end ' || (detail->>'state') || ': ' || (detail->>'reason') FROM events WHERE task_id = '$card' AND kind = 'task_ended'
-        UNION ALL SELECT 'pause ' || CASE WHEN ended IS NULL THEN 'stands' ELSE 'ended' END FROM factory_pause WHERE card_id = '$card'
+        UNION ALL SELECT 'pause ' || CASE WHEN p.ended IS NULL AND t.finished_at IS NULL THEN 'stands' ELSE 'ended' END FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE card_id = '$card'
         UNION ALL SELECT 'canary ' || t.id || ' ' || t.status || ' ' || COALESCE((SELECT string_agg(DISTINCT e.detail->>'node', ' ') FROM events e WHERE e.task_id = t.id AND e.kind = 'canary_ran'), '-') FROM tasks t WHERE t.source = 'canary' AND t.created_at > '$from'"
       kubectl -n node-update get configmap state -o json 2>/dev/null | jq -r '.data // {} | "job: " + ([to_entries[] | select(.key | test("^(phase|node|goal|stopped|(seen|done|failed)_.*)$")) | "\(.key)=\(.value)"] | join(" "))' || true
       echo "nodes: $(nodes_run)"
+      [ "$1" != flux ] || {
+        echo "flux: $(flux_runs)"
+        echo "guard: $(guard_state job) $(guard_state step) answer=$(guard_state phase) touched=$(guard_state touched) held=$(guard_state held) $(guard_state stopped)"
+      }
     } | while read -r line; do
       grep -qxF -- "$line" "$printed" || {
         echo "$line" >>"$printed"
@@ -770,11 +827,19 @@ card_moves() {
     fi
     # a card that failed reads closed right after, once its issue is closed
     end=$(ask_db "SELECT detail->>'state' FROM events WHERE task_id = '$card' AND kind = 'task_ended' ORDER BY id DESC LIMIT 1")
+    if [ -z "$end" ] && [ "$2" = asks ]; then
+      asked=$(ask_db "SELECT problem FROM cases WHERE task_id = '$card' AND status = 'at_human' ORDER BY id DESC LIMIT 1")
+      [ -z "$asked" ] || {
+        say "the card asks a human: $asked"
+        return 0
+      }
+    fi
     [ -z "$end" ] || break
     sleep 10
   done
   [ "$end" = "$2" ] || die "the card of $1 ended $end, not $2"
-  [ "$(ask_db "SELECT count(*) FROM factory_pause WHERE ended IS NULL")" = 0 ] || die "the pause still stands after the card's end"
+  # as factoryd reads it: the card's end ends the pause of a guarded move too
+  [ "$(ask_db "SELECT count(*) FROM factory_pause p JOIN tasks t ON t.id = p.card_id WHERE p.ended IS NULL AND t.status NOT IN ('done', 'closed', 'failed')")" = 0 ] || die "the pause still stands after the card's end"
 }
 # <versions file> <version>: what the trial's main pins
 pinned() {
@@ -886,6 +951,46 @@ case $1 in
       *) die "usage: nodes stop|bad|good" ;;
     esac
     say "round $round: as expected. $(nodes_run)"
+    ;;
+  flux)
+    round=${2:-}
+    [ -s "$repo/k8s/platform/flux-probe/helmrelease.yaml" ] && moves_nodes || die "this tree is not the one of FLUX=VERSION base trial3 up factory"
+    to=$(awk '$1 == "flux2" {print $2}' "$repo/upstream-files.txt")
+    [ -n "$to" ] || die "upstream-files.txt has no line flux2"
+    before=$(flux_runs)
+    idle=--watch-label-selector=trial/none=none
+    case $round in
+      kustomize | helm)
+        flux_list "$to" "$round-controller" $idle
+        card_moves flux failed
+        [ "$(flux_runs)" = "$before" ] || die "Flux does not run what it ran before: $(flux_runs)"
+        ;;
+      good)
+        flux_list "$to"
+        card_moves flux "done"
+        for d in $listed; do case $(flux_runs) in *"$d"*) ;; *) die "Flux does not run $d: $(flux_runs)" ;; esac; done
+        ;;
+      kinds)
+        # v1 of Alert and Provider: Kubernetes takes no definition back that
+        # lacks a stored version
+        flux_list v2.10.2 helm-controller --no-such-flag
+        card_moves flux asks
+        [ "$(flux_runs)" = "$before" ] || die "Flux does not run what it ran before: $(flux_runs)"
+        kubectl -n flux-system get kustomization flux-system -o json | jq -r '.status.conditions[] | select(.type == "Ready") | .message'
+        say "part-guard/README.md, By hand: the kinds store the old version again"
+        for kind in alerts providers; do
+          crd=$kind.notification.toolkit.fluxcd.io
+          kubectl get crd $crd -o json | jq '.spec.versions[] |= (.storage = (.name == "v1beta3"))' | kubectl replace -f -
+          kubectl get $kind.v1beta3.notification.toolkit.fluxcd.io -A -o json | kubectl replace -f -
+          kubectl patch crd $crd --subresource status --type merge -p '{"status": {"storedVersions": ["v1beta3"]}}'
+        done
+        kubectl -n flux-system annotate kustomization flux-system reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite
+        ;;
+      *) die "usage: flux kustomize|helm|good|kinds" ;;
+    esac
+    kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=15m
+    [ "$(guard_state held)$(guard_state stopped)" = "" ] || die "part-guard still holds Flux or stopped"
+    say "round $round: as expected. $(flux_runs)"
     ;;
   part-guard)
     part=${2:-} old=${3:-} new=${4:-} chart=${5:-}

@@ -8,12 +8,19 @@ and the moves that follow the upstream lists).
 
 ## Flux layout
 
-Flux v2.9.5 is bootstrapped against
+Flux reads
 `https://git.aisoftwarefactory.world/sf/ai-software-factory-infra`,
 sync path `clusters/sf`:
 
-- `clusters/sf/flux-system/` — Flux components and the flux-system sync,
-  written by `flux bootstrap`.
+- `clusters/sf/flux-system/` — Flux's controllers and the flux-system sync.
+  `gotk-components.yaml` is `install.yaml` of the flux2 release, unedited, and
+  its kustomization leaves out the controllers that the factory does not run.
+  `flux bootstrap` writes that file in another form, so nothing runs it any more.
+  The part `flux-rolled` is Ready once the four controllers are rolled out, and
+  `platform` waits for it, so each push reaches `platform` up to a minute later.
+  `k8s/platform/flux-probe` is a release of one ConfigMap that holds Flux's
+  version: each move of Flux changes it, so `platform` is Ready only once the new
+  helm-controller has upgraded it.
 - `clusters/sf/platform.yaml` — the Kustomization that owns the platform
   tree; `clusters/sf/kustomization.yaml` is the sync build root. `platform`
   and `factory` set `wait: true`: each is Ready, and `platform` posts its
@@ -1196,7 +1203,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    Forgejo pass makes org `upstream`), `crane auth login
    git.aisoftwarefactory.world -u factory-admin` (the password from the
    seed env on stdin), then the code repository's `scripts/upstream-copy`.
-   Mint `runner-init`, `flux bootstrap` (pinned v2.9.5), let the cascade
+   Mint `runner-init`, start Flux (runbook, section 6), let the cascade
    converge. `runner-init` is always an organisation registration token
    of `sf` (`GET /api/v1/orgs/sf/actions/runners/registration-token`, as
    factory-admin with `FORGEJO_FACTORY_ADMIN_PASSWORD`),
@@ -1207,7 +1214,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    readable because the `SECRET_KEY` is pinned; after any key change,
    PUT them again. `runner-init` keys: `CONFIG_NAME=sf-runner`,
    `CONFIG_INSTANCE=https://git.aisoftwarefactory.world`, `CONFIG_TOKEN`.
-   `flux bootstrap gitea --token-auth` takes a token in `GITEA_TOKEN`,
+   Flux's Secret `flux-system` takes a token,
    not a password, and no copy of the first one is kept
    (`~/.git-credentials` holds the controller's password): mint one for
    factory-admin with its own basic auth, `POST
@@ -1215,15 +1222,7 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    `read:misc` and `write:repository`, piped through `jq -r .sha1` into a
    mode-600 file, and revoke the previous Flux token (Flux's first
    platform sync rolls the Forgejo release, which answers 503 for about a
-   minute: retry then). [flux prints the
-   value it was given in its "access token does not exist" error: never
-   hand it a password.] `flux bootstrap` pushes to infra `main` only when
-   the manifests it generates differ from `clusters/sf/flux-system/` there
-   (a Flux upgrade); factory-admin may not push infra `main`, so then the
-   bootstrap fails at its push: generate the manifests (`flux install
-   --export > clusters/sf/flux-system/gotk-components.yaml`, pinned
-   version), commit and push them as the controller, and run the bootstrap
-   again, which then finds nothing to push. Then run
+   minute: retry then). Then run
    `scripts/seed-secrets.sh` again (the `factory` pods, and the
    platform's that run the store's copies, pull their images once their
    namespace's `forgejo-registry` exists):

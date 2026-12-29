@@ -43,6 +43,10 @@ def after(flag):
     return args[args.index(flag) + 1]
 
 
+def after_equals(flag):
+    return next(a.split("=")[1] for a in args if a.startswith(flag + "="))
+
+
 def merge(old, new):
     for k, v in new.items():
         if isinstance(v, dict):
@@ -67,6 +71,36 @@ def selected(ns, kinds):
         for k in found(ns, kind)
         if objects[k]["metadata"].get(field) == part
     ]
+
+
+REVISION = "deployment.kubernetes.io/revision"
+FLUX = [f"{n}-controller" for n in ("source", "kustomize", "helm", "notification")]
+
+
+# a controller of Flux runs this version, in the ReplicaSet it had before
+def roll(controller, version):
+    d = objects[f"flux-system/deployments/{controller}"]
+    sets = [
+        o["metadata"]["annotations"]
+        for k in found("flux-system", "replicasets")
+        if (o := objects[k])["metadata"]["ownerReferences"][0]["uid"] == controller
+    ]
+    newest = str(1 + max(int(a[REVISION]) for a in sets))
+    rs = objects[f"flux-system/replicasets/{controller}-{version}"]
+    rs["metadata"]["annotations"][REVISION] = newest
+    d["metadata"]["annotations"][REVISION] = newest
+    d["spec"]["template"] = rs["spec"]["template"]
+    d["status"]["readyReplicas"] = int(c["starts"])
+
+
+def flux_works():
+    old = all(
+        objects[f"flux-system/deployments/{n}"]["spec"]["template"]["spec"][
+            "containers"
+        ][0]["image"].startswith("old")
+        for n in FLUX
+    )
+    return c["flux"] == "works" or c["flux"] == "new is broken" and old
 
 
 # the pods of a part follow its replicas
@@ -334,6 +368,27 @@ def kubectl():
     verb, what = args[0], args[1] if len(args) > 1 else ""
     if verb == "get" and "-l" in args:
         out({"items": [objects[k] for k in selected(ns, what)]})
+    elif verb == "get" and what == "replicasets":
+        out({"items": [objects[k] for k in found(ns, what)]})
+    elif verb == "patch" and "--dry-run=server" in args:
+        if not c["admits"]:
+            sys.exit("denied by part-guard-flux")
+        out(objects[f"{ns}/{what}s/{args[2]}"])
+    elif verb == "rollout":
+        controller = args[2].split("/")[1]
+        roll(
+            controller,
+            next(
+                k.rsplit("-", 1)[1]
+                for k in found(ns, "replicasets")
+                if k.startswith(f"{ns}/replicasets/{controller}-")
+                and objects[k]["metadata"]["annotations"][REVISION]
+                == after_equals("--to-revision")
+            ),
+        )
+        if c["seen"] == "":
+            c["met"].append("Flux went back after factoryd lifted the pause")
+        wrote(f"undo {controller}")
     elif verb == "get" and what == "pods":
         out(
             {
@@ -407,23 +462,32 @@ def kubectl():
 def flux(key):
     git = objects["flux-system/gitrepository/flux-system"]
     at = git["metadata"].get("annotations", {}).get("reconcile.fluxcd.io/requestedAt")
-    if at and c["flux"] == "works":
+    if at and flux_works():
         git["status"] = {
             "lastHandledReconcileAt": at,
             "artifact": {"revision": c["main"]},
             "conditions": [{"type": "Ready", "status": "True"}],
         }
-    platform = objects["flux-system/kustomization/platform"]
+    if "/kustomization/" not in key and "helmrelease" not in key:
+        return
+    root = objects[key]
+    at = (
+        root.get("metadata", {})
+        .get("annotations", {})
+        .get("reconcile.fluxcd.io/requestedAt")
+    )
+    if at and flux_works():
+        root.setdefault("status", {})["lastHandledReconcileAt"] = at
     if (
-        key.endswith("kustomization/platform")
-        and not platform["spec"]["suspend"]
-        and c["flux"] == "works"
+        "/kustomization/" in key
+        and root["spec"].get("suspend") is False
+        and flux_works()
     ):
         c["applied"] = c["main"]
         message = (
             f"Running health checks for revision {c['main']} with a timeout of 20m0s"
         )
-        platform["status"] = {
+        root["status"] = {
             "lastAppliedRevision": "before",
             "conditions": [{"type": "Reconciling", "message": message}],
         }

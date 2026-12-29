@@ -18,7 +18,9 @@
 # restored (the id whose restore ended), held, held_part and held_since (the id
 # whose restore suspended Flux), let_go (Flux may go on), fetch (when Flux was
 # asked to read main again), stopped (the stop that stands, empty when none
-# does: factoryd takes it for a guard that waits for a human).
+# does: factoryd takes it for a guard that waits for a human). For the part flux
+# replicas is [] once its controllers go back, and asked is when the old ones
+# were told to reconcile.
 set -eu
 now=$(date +%s)
 STALE=86400 HELD=10800 HELM=2100 STOP=1800 READY=1200 FLUX=1800 LONGEST=3900 TRIES=3
@@ -27,6 +29,7 @@ BACKUPS=/backups
 PGROOT=/var/lib/postgresql/data # the volume, beside the database's own directory
 SNAP=/tmp/part-guard.snap
 STORE=git.aisoftwarefactory.world/upstream/
+CONTROLLERS="source-controller kustomize-controller helm-controller notification-controller"
 ID='\A[A-Za-z0-9][A-Za-z0-9-]{0,62}\z'
 
 say() { echo "$*"; }
@@ -88,6 +91,10 @@ fail() { # <why>
     answer failed "$1. The restore touched nothing: $part runs on as it is" touched= let_go=yes
     exit 1
   fi
+  [ "$part" != flux ] || {
+    answer failed "$1. Flux's part flux-system is held and its controllers stay as they are: k8s/platform/part-guard/README.md tells the way by hand"
+    exit 1
+  }
   halt_part || say "the workloads of $part could not all be scaled to 0"
   answer failed "$1. The part $part is stopped and Flux is held: k8s/platform/part-guard/README.md tells the way by hand"
   exit 1
@@ -300,6 +307,7 @@ prepare() {
 seal_backup() { (cd "${dir:?}.new" && rm -f SHA256SUMS && sha256sum ./* >/tmp/sums && cp /tmp/sums SHA256SUMS); }
 dump() {
   attempt
+  [ "$part" != flux ] || save_flux
   prepare
   if [ "$part" = openbao ]; then
     save_openbao || trouble "OpenBao gave no sound snapshot"
@@ -420,6 +428,18 @@ test_repos() {
   esac
 }
 
+# The backup counts from here on, with the one before it.
+keep() {
+  # a run that died after the move finds no new one
+  if [ -d "$dir.new" ]; then
+    rm -rf "${dir:?}"
+    mv "$dir.new" "$dir"
+    touch "$dir"
+  fi
+  # shellcheck disable=SC2012 # the names are ids that this script checked
+  ls -1t "$BACKUPS/${part:?}" | tail -n +3 | while read -r old; do rm -rf "$BACKUPS/${part:?}/${old:?}"; done
+}
+
 # The last resort beside the part's own backup, which a human restores.
 base_backup() {
   name=part-guard-$key-$(num round)
@@ -455,14 +475,7 @@ YAML
     [ $waited -lt 30 ] || trouble "the WAL file $wal is not in the archive after 5 minutes"
     sleep 10
   done
-  # a run that died after the move finds no new one
-  if [ -d "$dir.new" ]; then
-    rm -rf "${dir:?}"
-    mv "$dir.new" "$dir"
-    touch "$dir"
-  fi
-  # shellcheck disable=SC2012 # the names are ids that this script checked
-  ls -1t "$BACKUPS/${part:?}" | tail -n +3 | while read -r old; do rm -rf "$BACKUPS/${part:?}/${old:?}"; done
+  keep
   answer backed-up "the backup of $part stands, and so does the base backup $name of the database cluster with its WAL up to $wal"
 }
 
@@ -476,9 +489,10 @@ suspended() { # <kind> <namespace> <name> <true or false>
 # the backup, Helm's revision and, for OpenBao, the key.
 hold_flux() {
   put "held=$work_id" "held_part=$part" "held_since=$now" fetch= let_go=
-  suspended kustomization flux-system platform true || trouble "Flux's part platform was not suspended"
-  suspended helmrelease "$ns" "$part" true || trouble "the HelmRelease $part was not suspended"
+  suspended kustomization flux-system "$root" true || trouble "Flux's part $root was not suspended"
+  [ -z "$ns" ] || suspended helmrelease "$ns" "$part" true || trouble "the HelmRelease $part was not suspended"
   sound || fail "the backup on the volume is damaged"
+  [ "$part" != flux ] || next undo "its part flux-system is held, the next run takes its controllers back"
   find_revision || trouble "Helm does not answer"
   [ -n "$revision" ] || fail "Helm's history of $part holds no revision like the one of the backup"
   settled
@@ -790,15 +804,104 @@ fill() {
   next check "the snapshot is restored, the next run checks that the nodes opened it" "swapped=$work_id"
 }
 
+# --- Flux itself: it stores nothing, but a broken Flux applies no revert, so its
+# way back is the rollout before of its controllers
+
+# live: a controller's Deployment
+look_controller() { live=$(kubectl -n flux-system get deployment "$1" -o json) || trouble "the Deployment $1 cannot be read"; }
+find_sets() { sets=$(kubectl -n flux-system get replicasets -o json) || trouble "Flux's ReplicaSets cannot be read"; }
+revision_is='.metadata.annotations["deployment.kubernetes.io/revision"]'
+running_set() {
+  printf '%s\n%s' "$live" "$sets" | jq -rs ".[0] as \$d | [.[1].items[]
+    | select(any(.metadata.ownerReferences[]?; .uid == \$d.metadata.uid) and $revision_is == (\$d | $revision_is)) | .metadata.name][0] // \"\""
+}
+rolled_out() {
+  printf '%s' "$live" | jq -e '.spec.replicas as $n | .metadata.generation as $g | .status | .observedGeneration >= $g and ([.replicas, .updatedReplicas, .readyReplicas] | all(. == $n))' >/dev/null
+}
+# A set keeps its name for as long as its template is the same, and gets a new
+# revision each time it runs again: so the name is what the backup holds.
+save_flux() {
+  ready=$(kubectl -n flux-system get kustomization flux-system -o json) || trouble "Flux's part flux-system cannot be read"
+  printf '%s' "$ready" | jq -e '(.spec.suspend // false | not) and any(.status.conditions[]?; .type == "Ready" and .status == "True")' >/dev/null ||
+    fail "Flux's part flux-system is not ready: repair it before Flux moves"
+  find_sets
+  rm -rf "${dir:?}.new"
+  mkdir -p "$dir.new"
+  list='[]'
+  for name in $CONTROLLERS; do
+    look_controller "$name"
+    set=$(running_set)
+    [ -n "$set" ] && rolled_out || fail "$name is not rolled out: repair it before Flux moves"
+    # a way back that the admission refuses would show only when it is needed
+    refused=$(kubectl -n flux-system patch deployment "$name" --type json --dry-run=server \
+      -p "$(printf '%s' "$live" | jq -c '[{op: "replace", path: "/spec/template", value: .spec.template}]')" 2>&1 >/dev/null) ||
+      fail "the cluster does not let this job take $name back ($refused): bring the policy part-guard-flux up to date first (admission.yaml)"
+    list=$(printf '%s' "$live" | jq -c --argjson list "$list" --arg name "$name" --arg set "$set" '$list + [{name: $name, set: $set, image: .spec.template.spec.containers[0].image}]')
+  done
+  jq -n --arg id "$work_id" --argjson list "$list" '{id: $id, part: "flux", controllers: $list}' >"$dir.new/backup.json"
+  seal_backup
+  keep
+  answer backed-up "the controllers that Flux runs now are on record: $(printf '%s' "$list" | jq -r '[.[] | "\(.name) \(.image | sub("^[^@]*@"; "") | .[:19])"] | join(", ")')"
+  exit 0
+}
+controllers() { jq -r '.controllers[] | "\(.name) \(.set)"' "$dir/backup.json"; }
+
+undo_flux() {
+  # as in stop_part: written first, read after
+  if [ -z "$(get replicas)" ]; then
+    put "touched=$work_id"
+    read_ask || trouble "factoryd's ask cannot be read"
+    asks_restore || cancel
+    put 'replicas=[]' "swapping=$work_id" swapped=
+  fi
+  attempt
+  find_sets
+  controllers >/tmp/controllers
+  while read -r name set; do
+    look_controller "$name"
+    [ "$(running_set)" != "$set" ] || continue
+    to=$(printf '%s' "$sets" | jq -r --arg set "$set" ".items[] | select(.metadata.name == \$set) | $revision_is")
+    [ -n "$to" ] || fail "the ReplicaSet $set, which ran before the move, is gone"
+    kubectl -n flux-system rollout undo "deployment/$name" --to-revision="$to" </dev/null || trouble "$name was not taken back"
+  done </tmp/controllers
+  next back "its controllers go back, the next run looks whether they are there"
+}
+check_flux() {
+  find_sets
+  controllers >/tmp/controllers
+  bad=""
+  while read -r name set; do
+    look_controller "$name"
+    # what the new Flux still had in hand came after the undo
+    [ "$(running_set)" = "$set" ] || again undo "$name runs its new version again"
+    rolled_out || bad="$bad $name"
+  done </tmp/controllers
+  [ -z "$bad" ] || wait_for $READY "not ready:$bad"
+  reconcile gitrepository flux-system && reconcile kustomization platform || trouble "Flux was not asked to reconcile"
+  next answers "its old controllers are ready, the next run looks whether they reconcile" "asked=$now"
+}
+# A platform that is not healthy is no fault of Flux: that it took the request
+# is enough.
+flux_answers() {
+  asked=$(num asked)
+  git=$(kubectl -n flux-system get gitrepository flux-system -o json) && platform=$(kubectl -n flux-system get kustomization platform -o json) || trouble "Flux's objects cannot be read"
+  printf '%s\n%s' "$git" "$platform" | jq -es --arg at "$asked" 'all(.[]; .status.lastHandledReconcileAt == $at)
+    and any(.[0].status.conditions[]?; .type == "Ready" and .status == "True")' >/dev/null || wait_for $FLUX "the old controllers have not read main and reconciled the part platform"
+  answer restored "the controllers from before the move run and reconcile, and Flux's part flux-system is held until main holds the old version" "restored=$work_id" "swapped=$work_id" replicas=
+}
+
 # --- Flux goes on, once main holds what the cluster should run
 
+reconcile() { # <kind> <name>
+  kubectl -n flux-system patch "$1" "$2" --type merge --field-manager=part-guard \
+    -p "$(jq -nc --arg at "$now" '{metadata: {annotations: {"reconcile.fluxcd.io/requestedAt": $at}}}')" >/dev/null
+}
 release_flux() {
   part=$(get held_part) at=$(num fetch) key=$(get key)
   facts || halt "held_part" "ConfigMap state names no part whose restore holds Flux: README.md tells how to clear it"
   if [ "$at" = 0 ]; then
     { rm_dumps && drop_dbs _restored; } || say "a loaded copy of a database of $part stays until its next restore"
-    kubectl -n flux-system patch gitrepository flux-system --type merge --field-manager=part-guard \
-      -p "$(jq -nc --arg at "$now" '{metadata: {annotations: {"reconcile.fluxcd.io/requestedAt": $at}}}')" >/dev/null
+    reconcile gitrepository flux-system
     put "fetch=$now"
     say "the move of $part is over: Flux reads main again, the next run lets it go on"
     exit 0
@@ -808,37 +911,47 @@ release_flux() {
     | select(any(.status.conditions[]?; .type == "Ready" and .status == "True")) | .status.artifact.revision')
   what="Flux has not read main since"
   if [ -n "$revision" ]; then
-    suspended kustomization flux-system platform false
+    suspended kustomization flux-system "$root" false
+    # nothing else waits for it, and whether Flux applies main is factoryd's to
+    # judge: the reason why not belongs on its card
+    if [ "$part" = flux ]; then
+      put held= held_part= fetch= let_go= replicas= stopped=
+      say "flux: Flux's part flux-system goes on with $revision"
+      exit 0
+    fi
     # The HelmRelease goes on only after the applied revision changed it and
     # its chart's source, or it would install the new version again. Its
     # suspension keeps the part platform from Ready, so the running health
     # check, which follows the apply, counts too.
-    chart=$(kubectl -n flux-system get ocirepository "$part" --ignore-not-found -o json)
-    applied=$(kubectl -n flux-system get kustomization platform -o json | jq -r --arg r "$revision" --argjson chart "${chart:-null}" '
+    chart=""
+    [ -z "$ns" ] || chart=$(kubectl -n flux-system get ocirepository "$part" --ignore-not-found -o json)
+    applied=$(kubectl -n flux-system get kustomization "$root" -o json | jq -r --arg r "$revision" --argjson chart "${chart:-null}" '
       (.status.lastAppliedRevision == $r or any(.status.conditions[]?; (.message // "") | test("health check"; "i") and contains($r)))
       and ($chart == null or ($chart.metadata.generation == $chart.status.observedGeneration
         and any($chart.status.conditions[]?; .type == "Ready" and .status == "True")))')
     if [ "$applied" = true ]; then
-      suspended helmrelease "$ns" "$part" false
+      [ -z "$ns" ] || suspended helmrelease "$ns" "$part" false
       put held= held_part= fetch= let_go= replicas= stopped=
       say "$part: Flux applied $revision and runs again"
       exit 0
     fi
-    what="Flux's part platform has not applied $revision"
+    what="Flux's part $root has not applied $revision"
   fi
   [ $((now - at)) -le $FLUX ] ||
-    halt "flux:$at" "$what, 30 minutes after the move of $part ended: its HelmRelease stays suspended, and the job goes on by itself when Flux is there"
+    halt "flux:$at" "$what, 30 minutes after the move of $part ended: ${ns:+its HelmRelease stays suspended, and }the job goes on by itself when Flux is there"
   say "$what: the next run looks again"
 }
 
-# ns and databases of the part; none for the parts of the database cluster
+# ns and databases of the part, none for the parts of the database cluster and
+# for Flux, and root: the part of Flux that applies it
 facts() {
-  ns="" databases=""
+  ns="" databases="" root=platform
   case $part in
     forgejo) ns=forgejo databases=forgejo ;;
     temporal) ns=platform databases="temporal temporal_visibility" ;;
     litellm) ns=platform databases=litellm ;;
     openbao) ns=platform ;;
+    flux) root=flux-system ;;
     postgres | cnpg-operator | barman-plugin) ;;
     *) return 1 ;;
   esac
@@ -871,7 +984,7 @@ stores_nothing() {
 begin_restore() {
   part=$ask_part dir=$BACKUPS/$ask_part/$ask_id
   facts
-  [ -n "$ns" ] || refuse "the restore of the database cluster is a human's (docs/reseed-runbook.md, section 3): it rolls back every database"
+  [ -n "$ns" ] || [ "$part" = flux ] || refuse "the restore of the database cluster is a human's (docs/reseed-runbook.md, section 3): it rolls back every database"
   [ "$(jq -r .id "$dir/backup.json" 2>/dev/null)" = "$ask_id" ] || refuse "there is no backup of $ask_part for the move $ask_id"
   sound || refuse "the backup of $ask_part for the move $ask_id is damaged"
   begin restore hold
@@ -918,6 +1031,9 @@ work() {
     restore:aside) set_aside ;;
     restore:start) start_part ;;
     restore:fill) fill ;;
+    restore:undo) undo_flux ;;
+    restore:back) check_flux ;;
+    restore:answers) flux_answers ;;
     restore:check) check ;;
     *) halt "step:$job:$step" "ConfigMap state names an unknown step: README.md tells how to clear it" ;;
   esac
