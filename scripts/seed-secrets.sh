@@ -647,7 +647,14 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   package_writer factory-upstream-copy upstream upstream-copy || exit 1
   ci_login UPSTREAM_COPY factory-upstream-copy write:package || exit 1
   ci_login INFRA_READ factory-config read:repository "${IR#sf/}" || exit 1
-  unset have
+  # The site admin's token that these logins replaced, and its two secrets: a
+  # restored database can bring them back.
+  revoke factory-admin factory-registry
+  for name in REGISTRY_USER REGISTRY_PASSWORD; do
+    ! grep -qx $name <<<"$have" ||
+      fj -o /dev/null -w "$CR Actions secret $name removed: %{http_code}\n" -X DELETE "$FJ/repos/$CR/actions/secrets/$name"
+  done
+  unset have name
   # forgejo-commit-status (flux-system): Flux posts its Kustomizations'
   # results on this repository's commits with it (clusters/sf/notifications.yaml),
   # the statuses the infra project's chain requires. The controller's

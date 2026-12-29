@@ -263,7 +263,8 @@ notices.
   `FORGEJO_FACTORY_ADMIN_PASSWORD`, synced at every start). The seed
   scripts, the CronJobs `console-oauth` and `push-mirrors`, and factoryd's
   registration (OpenBao `factory/forgejo-admin`) log in as it; it owns the
-  console's OAuth app `factory-console` and Flux's token. The hand-made tokens of the Rebuild (`runner-init`
+  console's OAuth app `factory-console` and Flux's token. No CI job holds
+  a token of it. The hand-made tokens of the Rebuild (`runner-init`
   in step 6; `forgejo-ci-registrar`, `forgejo-ci-org-read`,
   `forgejo-projects` in step 8) are minted with its basic auth
   (`FORGEJO_FACTORY_ADMIN_PASSWORD`) and `?sudo=`.
@@ -311,6 +312,10 @@ HelmRelease names such a chart by its version alone, so a replaced archive
 reaches the cluster at the next fetch of the chart. The charts of SigNoz,
 Temporal and `k8s-infra` come this way. A manifest names an image by its
 digest, so a replaced image does not reach it.
+
+The script also removes the site admin's token
+`factory-registry` and its secrets `REGISTRY_USER` and `REGISTRY_PASSWORD`
+from the code repository: a restored database can bring them back.
 
 To replace a token by hand, delete one secret of its pair in the code
 repository's Actions settings and run the script. It revokes the old
