@@ -212,7 +212,33 @@ curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" \
 printf %s "$FORGEJO_FACTORY_ADMIN_PASSWORD" | crane auth login git.aisoftwarefactory.world -u factory-admin --password-stdin
 REGISTRY_USER=factory-admin REGISTRY_PASSWORD="$FORGEJO_FACTORY_ADMIN_PASSWORD" \
   ~/repos/ai-software-factory-code/scripts/upstream-copy ~/repos/ai-software-factory-code/upstream-images.txt
+(cd ~/repos/ai-software-factory-code && REGISTRY_USER=factory-admin REGISTRY_PASSWORD="$FORGEJO_FACTORY_ADMIN_PASSWORD" scripts/upstream-files)
 ```
+
+Then the two images of the factory without which main's CI cannot start:
+factoryd's (it makes the pod of the job `check`) and the CI runner's (the jobs
+`upstream` and `check` run in it). Check whether the store holds the two that
+`k8s/` pins. When one line fails, build both:
+
+```sh
+cd <a clean checkout of the code repository's main>
+for ref in $(grep -oh 'git.aisoftwarefactory.world/sf/\(factory-gateway\|ci-runner\)@sha256:[0-9a-f]*' k8s/factoryd.yaml); do
+  crane manifest "$ref" >/dev/null && echo "held: $ref"
+done
+scripts/bootstrap-images      # prints both digests
+# on the local base the store's name resolves only in the base's network:
+#   <infra>/bases/local/shell env BUILD_NETWORK=container:factory-local scripts/bootstrap-images --add-host git.aisoftwarefactory.world=10.0.1.10
+git commit -am "k8s: the images of the rebuild" && git push origin HEAD:main   # as controller
+```
+
+The new digests always differ from the old ones, since each build stores its
+time beside the image, so `k8s/` must reach `main` before Flux applies it. A
+push under `k8s/` alone starts no CI run. Check: the loop above prints two
+`held` lines, and once Flux runs, `kubectl -n factory rollout status
+deploy/factoryd` ends. The images carry no signature. The kubelet asks for
+none, and the roller asks for one only on an image that it rolls. The other
+images of `k8s/` (the sandbox, the gate, the fake provider) come with the
+first green run of main and the roll after it.
 
 ```sh
 set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a

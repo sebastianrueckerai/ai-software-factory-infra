@@ -636,7 +636,9 @@ rows in Forgejo's database, so a rebuild that restores both keeps them
 (the dump skips package data; the CNPG recovery brings the rows). A
 rebuild without them starts from an empty store: copy into it from a
 workstation before Flux's first platform sync (Rebuild step 6), since
-the trusted runner itself runs from the store.
+the trusted runner itself runs from the store. The factory's own images
+(org `sf`) are gone with it, and the same step builds the two that main CI
+needs to start.
 
 Every push of a project writes several versions of its images into the
 store, one tag per digest spelling, and nothing removed them: the two
@@ -1276,7 +1278,13 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    fill it from a workstation first: `scripts/seed-secrets.sh` (its
    Forgejo pass makes org `upstream`), `crane auth login
    git.aisoftwarefactory.world -u factory-admin` (the password from the
-   seed env on stdin), then the code repository's `scripts/upstream-copy`.
+   seed env on stdin), then the code repository's `scripts/upstream-copy`
+   and `scripts/upstream-files`. Such a store also lacks the factory's own
+   images, and main CI cannot start without two of them: its job `upstream`
+   runs in the CI runner's image, and factoryd makes the pod of its job
+   `check`. So the code repository's `scripts/bootstrap-images` builds and
+   pushes both here and writes their digests into `k8s/`. Commit that and
+   push it to `main` before Flux starts (runbook, section 6).
    Mint `runner-init`, start Flux (runbook, section 6), let the cascade
    converge. `runner-init` is always an organisation registration token
    of `sf` (`GET /api/v1/orgs/sf/actions/runners/registration-token`, as
