@@ -67,8 +67,10 @@ spec:
       # It must stay under sf-1's EPHEMERAL 93 GiB less the 40Gi
       # systemReserved of talos/patches.yaml: 53 GiB allocatable once
       # that applies, 83.5 GiB until it does.
-      # Memory: main's test run, the largest job, has a pod of its own since
-      # 2026-12-29, so the image jobs set the request. The Go builds of the
+      # Memory: main's test run and main's image builds, the largest jobs, have
+      # pods of their own. The request is still the one of two image builds: the
+      # jobs left here (upstream, project-image, config-check) hold less, but
+      # nobody measured how much. The Go builds of the
       # gateway image, two at once from an empty cache, held 2.0 GiB that the
       # kernel cannot reclaim, and the test of the sandbox image 1.6 GiB
       # (2026-12-29, in a cgroup of the builder's 3 GiB). Two jobs run at

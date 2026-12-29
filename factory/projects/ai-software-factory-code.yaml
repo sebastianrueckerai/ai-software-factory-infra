@@ -37,9 +37,6 @@ ci:
     changes: {memory: 256Mi, cpu: "1"}
     image-build: {memory: 512Mi, cpu: "1"}
     images: {memory: 1536Mi, cpu: "1"}
-    image: {memory: 512Mi, cpu: "1"}
-    image-sandbox: {memory: 512Mi, cpu: "1"}
-    image-runner: {memory: 512Mi, cpu: "1"}
 routines:
   - name: agent-map
     title: Regenerate the agent context map and the card flow

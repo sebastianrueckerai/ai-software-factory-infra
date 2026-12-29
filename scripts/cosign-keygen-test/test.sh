@@ -55,15 +55,10 @@ case_() {
     printf 'FAIL %s:%s\n%s\n' "$name" "$why" "$out"
   fi
 }
-pair=cosign
-case_ fresh root-test 0 "cosign-keygen: factory/cosign written to OpenBao and checked; its public half is $t/code/k8s/cosign.pub" 1 new
-case_ exists-without-rotate root-test 1 "cosign-keygen: OpenBao holds factory/cosign already; --rotate replaces it" 1 same
-case_ rotate root-test 0 "cosign-keygen: factory/cosign written to OpenBao and checked; its public half is $t/code/k8s/cosign.pub" 2 new --rotate
-case_ token-refused wrong-token 1 "cosign-keygen: cannot read factory/cosign (OpenBao sealed, the token refused, or no mount factory)" 2 same --rotate
 pair=images-cosign
-case_ images-fresh root-test 0 "cosign-keygen: factory/images-cosign written to OpenBao and checked; its public half is $t/code/k8s/images-cosign.pub" 1 new --images
-case_ images-exists-without-rotate root-test 1 "cosign-keygen: OpenBao holds factory/images-cosign already; --rotate replaces it" 1 same --images
-case_ images-rotate root-test 0 "cosign-keygen: factory/images-cosign written to OpenBao and checked; its public half is $t/code/k8s/images-cosign.pub" 2 new --rotate --images
-case_ images-token-refused wrong-token 1 "cosign-keygen: cannot read factory/images-cosign (OpenBao sealed, the token refused, or no mount factory)" 2 same --rotate --images
+case_ fresh root-test 0 "cosign-keygen: factory/images-cosign written to OpenBao and checked; its public half is $t/code/k8s/images-cosign.pub" 1 new
+case_ exists-without-rotate root-test 1 "cosign-keygen: OpenBao holds factory/images-cosign already; --rotate replaces it" 1 same
+case_ rotate root-test 0 "cosign-keygen: factory/images-cosign written to OpenBao and checked; its public half is $t/code/k8s/images-cosign.pub" 2 new --rotate
+case_ token-refused wrong-token 1 "cosign-keygen: cannot read factory/images-cosign (OpenBao sealed, the token refused, or no mount factory)" 2 same --rotate
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

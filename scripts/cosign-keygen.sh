@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Makes the factory's cosign key pair (roadmap 46, README "Image signing")
-# and writes its private half and password to OpenBao as factory/cosign;
-# with --images the images key pair instead, factory/images-cosign, whose
-# public half is k8s/images-cosign.pub.
+# Makes the images key pair, which signs project images (README "Image
+# signing"), and writes its private half and password to OpenBao as
+# factory/images-cosign.
 # Both exist only in the tmpfs of a throwaway container (read-only root,
 # no network, no log) and go by pipe into `bao kv put` in openbao-0; a
 # second such container reads them back by pipe and checks they make the
-# public half, the one file written: <code checkout>/k8s/cosign.pub.
+# public half, the one file written: <code checkout>/k8s/images-cosign.pub.
 # Refuses over an existing pair unless --rotate. cosign comes from the
 # checkout's Dockerfile.runner (stage cosign), jq and the shell from a
 # line of its upstream-images.txt, at the upstream: the store may not
@@ -14,19 +13,15 @@
 # token) from the environment; it goes over stdin, never into an argument,
 # and nothing prints it.
 #   set -a; . ~/repos/ai-software-factory/.env.seed; set +a
-#   BAO_TOKEN="$OPENBAO_ROOT_TOKEN" scripts/cosign-keygen.sh [--images] [--rotate] <code checkout>
+#   BAO_TOKEN="$OPENBAO_ROOT_TOKEN" scripts/cosign-keygen.sh [--rotate] <code checkout>
 set -euo pipefail
 : "${BAO_TOKEN:?set BAO_TOKEN to the OpenBao root token}"
-rotate=false name=cosign
-while [ $# -gt 1 ]; do
-  case $1 in
-    --rotate) rotate=true ;;
-    --images) name=images-cosign ;;
-    *) break ;;
-  esac
+rotate=false name=images-cosign
+if [ "${1:-}" = --rotate ]; then
+  rotate=true
   shift
-done
-code=${1:?usage: BAO_TOKEN=<root token> $0 [--images] [--rotate] <code checkout>}
+fi
+code=${1:?usage: BAO_TOKEN=<root token> $0 [--rotate] <code checkout>}
 [ -f "$code/Dockerfile.runner" ] && [ -d "$code/k8s" ] || {
   echo "cosign-keygen: $code is no checkout of the code repository"; exit 1
 }
