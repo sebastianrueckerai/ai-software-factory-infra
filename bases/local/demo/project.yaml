@@ -14,7 +14,7 @@ model_alias_target: scripted
 work_in_progress: 1
 time: {check_in: 0s}
 waits: {queued: 10m}
-budget: {month_eur: 5}
+budget: {month_eur: 100}
 ci:
   jobs:
     check: {memory: 256Mi, cpu: 250m}
