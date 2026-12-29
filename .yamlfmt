@@ -6,6 +6,7 @@ formatter:
 exclude:
   # a Helm chart: its files are Go templates
   - k8s/platform/forgejo/runner-chart/**
+  - k8s/platform/flux-probe/chart/**
   # the project template: [[ ]] and ${{ }} placeholders
   - factory/templates/**
   # ${{ }} expressions and a {{ }} path pattern

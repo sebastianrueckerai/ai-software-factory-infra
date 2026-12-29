@@ -18,6 +18,9 @@ sync path `clusters/sf`:
   `flux bootstrap` writes that file in another form, so nothing runs it any more.
   The part `flux-rolled` is Ready once the four controllers are rolled out, and
   `platform` waits for it, so each push reaches `platform` up to a minute later.
+  `k8s/platform/flux-probe` is a release of one ConfigMap that holds Flux's
+  version: each move of Flux changes it, so `platform` is Ready only once the new
+  helm-controller has upgraded it.
 - `clusters/sf/platform.yaml` — the Kustomization that owns the platform
   tree; `clusters/sf/kustomization.yaml` is the sync build root. `platform`
   and `factory` set `wait: true`: each is Ready, and `platform` posts its

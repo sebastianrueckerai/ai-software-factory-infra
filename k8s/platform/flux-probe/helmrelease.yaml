@@ -1,0 +1,19 @@
+# Makes helm-controller work at every move of Flux: the value below moves with
+# the controllers, so the part platform is Ready only once helm-controller has
+# upgraded this release. One that is ready and does nothing keeps the chain from
+# turning green. No other release changes in such a move.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: flux-probe, namespace: flux-system}
+spec:
+  interval: 10m
+  releaseName: flux-probe
+  timeout: 2m
+  install: {remediation: {retries: 3}}
+  upgrade: {remediation: {retries: 3}}
+  chart:
+    spec:
+      chart: ./k8s/platform/flux-probe/chart
+      sourceRef: {kind: GitRepository, name: flux-system, namespace: flux-system}
+  values:
+    flux2: v2.9.5
