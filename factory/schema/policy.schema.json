@@ -556,7 +556,7 @@
               },
               "migration": {
                 "type": "boolean",
-                "description": "Migration marks paths whose change needs the human's schema review."
+                "description": "Migration marks the paths of a database migration: the merge rule auto merges one without a human, and any other asks for a schema review."
               },
               "human": {
                 "type": "boolean",
@@ -608,11 +608,6 @@
         "default": {
           "type": "string",
           "description": "Default is the class of a path no rule matches."
-        },
-        "large_lines": {
-          "type": "integer",
-          "description": "LargeLines: a pull request changing more lines than this, added and deleted, lock files left out (LockFile), is class large (requires_approval: a person approves or denies it) unless a more severe class applies; 0 is off. Class large needs no entry in classes, where it ranks just above class normal; listed, it ranks where it is listed.",
-          "minimum": 0
         }
       },
       "description": "Risk classifies a pull request by the paths it changes.",
