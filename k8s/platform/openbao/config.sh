@@ -1,6 +1,6 @@
 #!/bin/sh
 # The SSH CA, the gateway's Kubernetes auth, factoryd's read of the Forgejo
-# admin's login and the key that signs the factory's images (see "OpenBao SSH
+# admin's login and the keys that sign images (see "OpenBao SSH
 # CA" and "Image signing" in the README). Idempotent.
 # BAO_TOKEN set: run with it (the bootstrap's root token); unset: log in as
 # role openbao-config with the pod's token.
@@ -58,39 +58,51 @@ fi
 policy factoryd-forgejo-admin 'path "factory/data/forgejo-admin" {
   capabilities = ["read"]
 }'
-# The key that signs the images of main's CI. OpenBao makes it, signs with it
-# and gives out only its public half: a transit key is not exportable unless
-# it is made so. A write over an existing key changes nothing. The CronJob's
-# policy only reads both paths; the bootstrap makes the engine and the key.
+# The keys that sign images: factory-images those of main's CI, project-images
+# the sandbox images of the projects. OpenBao makes them, signs with them and
+# gives out only the public halves: a transit key is not exportable unless it
+# is made so. A write over an existing key changes nothing. The CronJob's policy
+# only reads these paths; the bootstrap makes the engine and the keys.
 if ! bao secrets list -format=json | grep -q '"transit/"'; then
   bao secrets enable transit >/dev/null
   changed="$changed sys/mounts/transit"
 fi
-if ! bao read transit/keys/factory-images >/dev/null 2>&1; then
-  bao write transit/keys/factory-images type=ecdsa-p256 >/dev/null
-  changed="$changed transit/keys/factory-images"
-fi
-# what the pod of main's job images holds: signatures with that key, its
-# public half, and the end of its own token
-policy main-images-sign 'path "transit/sign/factory-images/sha2-256" {
+# <key> <role> <uses>: the key, and the token role whose tokens a job's pod
+# holds: signatures with that key alone, its public half, and the end of the
+# token itself. The token outlives no run: 75 minutes are the job's deadline and
+# the pod's start.
+signs() {
+  if ! bao read "transit/keys/$1" >/dev/null 2>&1; then
+    bao write "transit/keys/$1" type=ecdsa-p256 >/dev/null
+    changed="$changed transit/keys/$1"
+  fi
+  policy "$2-sign" 'path "transit/sign/'"$1"'/sha2-256" {
   capabilities = ["update"]
 }
-path "transit/keys/factory-images" {
+path "transit/keys/'"$1"'" {
   capabilities = ["read"]
 }
 path "auth/token/revoke-self" {
   capabilities = ["update"]
 }'
-# The one kind of token that factoryd makes. It has 13 uses: cosign reads the
-# key and signs once for each of the six images, and factoryd ends the token.
-# It outlives no run: 75 minutes are the job's deadline and the pod's start.
-put auth/token/roles/main-images allowed_policies=main-images-sign orphan=true renewable=false \
-  token_type=service token_no_default_policy=true token_num_uses=13 token_explicit_max_ttl=75m
-# factoryd makes such a token, and its roller verifies by the public half
+  put "auth/token/roles/$2" allowed_policies="$2-sign" orphan=true renewable=false \
+    token_type=service token_no_default_policy=true token_num_uses="$3" token_explicit_max_ttl=75m
+}
+# cosign reads the key and signs once for each image, and factoryd ends the
+# token: 13 uses for the six images of main's job images, 3 for a project's one
+signs factory-images main-images 13
+signs project-images project-images 3
+# factoryd makes such tokens, and verifies by the public halves
 policy factoryd-images 'path "auth/token/create/main-images" {
   capabilities = ["update"]
 }
+path "auth/token/create/project-images" {
+  capabilities = ["update"]
+}
 path "transit/keys/factory-images" {
+  capabilities = ["read"]
+}
+path "transit/keys/project-images" {
   capabilities = ["read"]
 }'
 if ! bao auth list -format=json | grep -q '"kubernetes/"'; then

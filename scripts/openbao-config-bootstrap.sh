@@ -21,6 +21,7 @@ path "sys/auth" { capabilities = ["read"] }
 path "sys/mounts" { capabilities = ["read"] }
 path "ssh-client-signer/config/ca" { capabilities = ["read"] }
 path "transit/keys/factory-images" { capabilities = ["read"] }
+path "transit/keys/project-images" { capabilities = ["read"] }
 path "sys/policies/acl/factoryd-forgejo-admin" {
   capabilities = ["read", "create", "update"]
   allowed_parameters = { "policy" = ["path \"factory/data/forgejo-admin\" {\n  capabilities = [\"read\"]\n}\n"] }
@@ -34,9 +35,13 @@ path "sys/policies/acl/main-images-sign" {
   capabilities = ["read", "create", "update"]
   allowed_parameters = { "policy" = ["path \"transit/sign/factory-images/sha2-256\" {\n  capabilities = [\"update\"]\n}\npath \"transit/keys/factory-images\" {\n  capabilities = [\"read\"]\n}\npath \"auth/token/revoke-self\" {\n  capabilities = [\"update\"]\n}\n"] }
 }
+path "sys/policies/acl/project-images-sign" {
+  capabilities = ["read", "create", "update"]
+  allowed_parameters = { "policy" = ["path \"transit/sign/project-images/sha2-256\" {\n  capabilities = [\"update\"]\n}\npath \"transit/keys/project-images\" {\n  capabilities = [\"read\"]\n}\npath \"auth/token/revoke-self\" {\n  capabilities = [\"update\"]\n}\n"] }
+}
 path "sys/policies/acl/factoryd-images" {
   capabilities = ["read", "create", "update"]
-  allowed_parameters = { "policy" = ["path \"auth/token/create/main-images\" {\n  capabilities = [\"update\"]\n}\npath \"transit/keys/factory-images\" {\n  capabilities = [\"read\"]\n}\n"] }
+  allowed_parameters = { "policy" = ["path \"auth/token/create/main-images\" {\n  capabilities = [\"update\"]\n}\npath \"auth/token/create/project-images\" {\n  capabilities = [\"update\"]\n}\npath \"transit/keys/factory-images\" {\n  capabilities = [\"read\"]\n}\npath \"transit/keys/project-images\" {\n  capabilities = [\"read\"]\n}\n"] }
 }
 path "auth/token/roles/main-images" {
   capabilities = ["read", "create", "update"]
@@ -47,6 +52,18 @@ path "auth/token/roles/main-images" {
     "token_type" = ["service"]
     "token_no_default_policy" = [true]
     "token_num_uses" = [13]
+    "token_explicit_max_ttl" = [4500]
+  }
+}
+path "auth/token/roles/project-images" {
+  capabilities = ["read", "create", "update"]
+  allowed_parameters = {
+    "allowed_policies" = [["project-images-sign"]]
+    "orphan" = [true]
+    "renewable" = [false]
+    "token_type" = ["service"]
+    "token_no_default_policy" = [true]
+    "token_num_uses" = [3]
     "token_explicit_max_ttl" = [4500]
   }
 }
