@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# check-tools <directory>: puts the programs of `bash check static` that the
+# runner image lacks into the directory: ruff and tofu, the store's copies of
+# their lines of upstream-files.txt, and pyright, which npm serves. The store
+# takes the job's own token, FORGEJO_TOKEN.
+set -euo pipefail
+into=$(cd "${1:?usage: scripts/check-tools <directory>}" && pwd)
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -r "$work"' EXIT
+# take <package>: unpacks the file of the package's line
+take() {
+  local version file sum _
+  read -r _ version file _ sum _ < <(grep "^$1 " upstream-files.txt) || {
+    echo "check-tools: upstream-files.txt has no line $1" >&2
+    exit 1
+  }
+  curl -gfsS --retry 5 -o "$work/$file" -K <(printf 'user = "job:%s"\n' "$FORGEJO_TOKEN") \
+    "$FORGEJO_SERVER_URL/api/packages/upstream/generic/$1/$version/$file"
+  echo "$sum  $work/$file" | sha256sum -c --quiet -
+  tar -xzf "$work/$file" -C "$work"
+}
+take ruff
+mv "$work"/ruff-*/ruff "$into/"
+take tofu
+mv "$work/tofu" "$into/"
+# no line of upstream-files.txt: the build machines deny every host that the
+# list names, and a project's build needs npm
+pyright=1.1.414
+curl -gfsS --retry 5 -o "$work/pyright.tgz" "https://registry.npmjs.org/pyright/-/pyright-$pyright.tgz"
+echo "bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42  $work/pyright.tgz" | sha256sum -c --quiet -
+mkdir "$into/pyright-$pyright"
+tar -xzf "$work/pyright.tgz" -C "$into/pyright-$pyright" --strip-components=1
+ln -s "pyright-$pyright/index.js" "$into/pyright"
+chmod +x "$into/pyright-$pyright/index.js"

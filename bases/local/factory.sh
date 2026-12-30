@@ -747,8 +747,10 @@ flux_list() {
   file=$FJ/api/packages/upstream/generic/flux2/$1/install.yaml
   [ "$(status "$file")" = 200 ] || fj -o /dev/null -X PUT --upload-file "$work/install.yaml" "$file"
   # factoryd copies its own lists to main once at its start, so the line may be gone
-  { git -C "$repo" show "$parent:upstream-files.txt" | grep -v '^flux2 '
-    echo "flux2 $1 install.yaml $url $(sha256sum "$work/install.yaml" | cut -d' ' -f1)"; } >"$work/files"
+  {
+    git -C "$repo" show "$parent:upstream-files.txt" | grep -v '^flux2 '
+    echo "flux2 $1 install.yaml $url $(sha256sum "$work/install.yaml" | cut -d' ' -f1)"
+  } >"$work/files"
   git -C "$repo" show "$parent:upstream-images.txt" >"$work/images"
   for c in source-controller kustomize-controller helm-controller notification-controller; do
     name=ghcr.io/fluxcd/$c
@@ -954,7 +956,7 @@ case $1 in
     ;;
   flux)
     round=${2:-}
-    [ -s "$repo/k8s/platform/flux-probe/helmrelease.yaml" ] && moves_nodes || die "this tree is not the one of FLUX=VERSION base trial3 up factory"
+    { [ -s "$repo/k8s/platform/flux-probe/helmrelease.yaml" ] && moves_nodes; } || die "this tree is not the one of FLUX=VERSION base trial3 up factory"
     to=$(awk '$1 == "flux2" {print $2}' "$repo/upstream-files.txt")
     [ -n "$to" ] || die "upstream-files.txt has no line flux2"
     before=$(flux_runs)

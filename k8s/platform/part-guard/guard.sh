@@ -831,7 +831,7 @@ save_flux() {
   for name in $CONTROLLERS; do
     look_controller "$name"
     set=$(running_set)
-    [ -n "$set" ] && rolled_out || fail "$name is not rolled out: repair it before Flux moves"
+    { [ -n "$set" ] && rolled_out; } || fail "$name is not rolled out: repair it before Flux moves"
     # a way back that the admission refuses would show only when it is needed
     refused=$(kubectl -n flux-system patch deployment "$name" --type json --dry-run=server \
       -p "$(printf '%s' "$live" | jq -c '[{op: "replace", path: "/spec/template", value: .spec.template}]')" 2>&1 >/dev/null) ||
@@ -877,14 +877,14 @@ check_flux() {
     rolled_out || bad="$bad $name"
   done </tmp/controllers
   [ -z "$bad" ] || wait_for $READY "not ready:$bad"
-  reconcile gitrepository flux-system && reconcile kustomization platform || trouble "Flux was not asked to reconcile"
+  { reconcile gitrepository flux-system && reconcile kustomization platform; } || trouble "Flux was not asked to reconcile"
   next answers "its old controllers are ready, the next run looks whether they reconcile" "asked=$now"
 }
 # A platform that is not healthy is no fault of Flux: that it took the request
 # is enough.
 flux_answers() {
   asked=$(num asked)
-  git=$(kubectl -n flux-system get gitrepository flux-system -o json) && platform=$(kubectl -n flux-system get kustomization platform -o json) || trouble "Flux's objects cannot be read"
+  { git=$(kubectl -n flux-system get gitrepository flux-system -o json) && platform=$(kubectl -n flux-system get kustomization platform -o json); } || trouble "Flux's objects cannot be read"
   printf '%s\n%s' "$git" "$platform" | jq -es --arg at "$asked" 'all(.[]; .status.lastHandledReconcileAt == $at)
     and any(.[0].status.conditions[]?; .type == "Ready" and .status == "True")' >/dev/null || wait_for $FLUX "the old controllers have not read main and reconciled the part platform"
   answer restored "the controllers from before the move run and reconcile, and Flux's part flux-system is held until main holds the old version" "restored=$work_id" "swapped=$work_id" replicas=

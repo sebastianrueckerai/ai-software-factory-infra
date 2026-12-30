@@ -83,7 +83,7 @@ if [ "${1:-}" = test ]; then
       ;;
   esac
   # a report with no test in it: the factory reads it as "no test of that name" and shows the line below
-  if [ -n "${3:-}" ] && ! printf %s "$3" | grep -Eq '^(Test|Fuzz|Example)([^[:lower:]]|$)'; then
+  if [ -n "${3:-}" ] && ! grep -Eq '^(Test|Fuzz|Example)([^[:lower:]]|$)' <<<"$3"; then
     echo '<testsuites></testsuites>' >"$report"
     echo "$3 can never run in $2: a Go test's name starts with Test, and no lowercase letter follows. The name is the plan's, so the criterion is at fault: the plan must rename the test, or name the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test." >&2
     exit 1

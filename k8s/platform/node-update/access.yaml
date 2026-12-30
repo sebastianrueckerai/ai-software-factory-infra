@@ -6,7 +6,7 @@ apiVersion: talos.dev/v1alpha1
 kind: ServiceAccount
 metadata: {name: node-update-talos, namespace: node-update}
 spec:
-  roles: [os:admin]
+  roles: ['os:admin']
 ---
 apiVersion: v1
 kind: ServiceAccount

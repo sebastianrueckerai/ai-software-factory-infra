@@ -18,9 +18,7 @@ spec:
       jsonPatch:
         # the scheduler counts the largest init container too
         expression: >-
-          [JSONPatch{op: 'replace', path: '/spec/containers/0/resources/requests/memory', value: '768Mi'}] +
-          [0, 1].filter(i, has(object.spec.initContainers) && i < size(object.spec.initContainers))
-          .map(i, JSONPatch{op: 'replace', path: '/spec/initContainers/' + string(i) + '/resources/requests/memory', value: '768Mi'})
+          [JSONPatch{op: 'replace', path: '/spec/containers/0/resources/requests/memory', value: '768Mi'}] + [0, 1].filter(i, has(object.spec.initContainers) && i < size(object.spec.initContainers)) .map(i, JSONPatch{op: 'replace', path: '/spec/initContainers/' + string(i) + '/resources/requests/memory', value: '768Mi'})
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingAdmissionPolicyBinding

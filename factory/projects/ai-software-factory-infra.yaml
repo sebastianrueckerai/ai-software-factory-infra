@@ -20,6 +20,11 @@ chat: {doc_repo: sf/ai-software-factory}
 # Flux's commit statuses ride the chain (clusters/sf/notifications.yaml): the
 # head is green only when config-check is green and Flux applied it
 chain: {requires: [flux/flux-system, flux/platform, flux/node-update, flux/part-guard]}
+# What the runner pod of a job requests. checks, a pull request's, compiles
+# kube-linter. A job not named requests the default, 1Gi and one CPU.
+ci:
+  jobs:
+    checks: {memory: 2Gi, cpu: "2"}
 # The parts of the cluster that follow the upstream lists, in the order of
 # moves. A marker `# pin ...` above a reference names its line of the lists,
 # and every marker lies in one part. The factory moves a part, judges the move

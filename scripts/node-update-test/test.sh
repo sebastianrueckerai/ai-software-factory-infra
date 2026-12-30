@@ -332,7 +332,7 @@ stops() { # <key> <mode> <text>: the run that stops, and the one after it
   run "$1 stops" "$2" 1 "$3" ".configmaps.state.stopped | startswith(\"$1:\") or . == \"$1\""
   run "$1 stands" "$2" 0 "" ".configmaps.state.stopped | startswith(\"$1:\") or . == \"$1\""
 }
-gone() { run "$1 is gone" "$2" 0 "$3" '.configmaps.state.stopped == ""'; } # <key> <mode> <text>
+gone() { run "$1 is gone" "$2" 0 "$3" '.configmaps.state.stopped == ""'; }                                            # <key> <mode> <text>
 failed() { run "$1 is gone, the failure stands" nodes 0 "$2" '.configmaps.state.stopped == "failed:talos:v1.15.0"'; } # <key> <text>
 installer() { TALOS=factory.talos.dev/installer/$hex:$1@sha256:$hex; }
 updating() { # <change of the cluster>: sf-2 is on its way
