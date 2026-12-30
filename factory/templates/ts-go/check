@@ -85,7 +85,7 @@ if [ "${1:-}" = test ]; then
   # a report with no test in it: the factory reads it as "no test of that name" and shows the line below
   if [ -n "${3:-}" ] && ! [[ $3 =~ ^(Test|Fuzz|Example)([^[:lower:]]|$) ]]; then
     echo '<testsuites></testsuites>' >"$report"
-    echo "$3 can never run in $2: a Go test's name starts with Test. Rename the criterion's test, or give the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test." >&2
+    echo "$3 can never run in $2: a Go test's name starts with Test, and no lowercase letter follows. The name is the plan's, so the criterion is at fault: the plan must rename the test, or name the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test." >&2
     exit 1
   fi
   # the Go tests of /app/ serve the web build

@@ -32,7 +32,7 @@ grep -q 'bash check measure' <<<"$(bash check --help)" || fail "--help does not 
 status=0
 out=$(CHECK_REPORT=$tmp/report.xml bash check test ./... README_links_the_faq 2>&1) || status=$?
 [ "$status" = 1 ] || fail "a name go test never runs ended with $status, want 1"
-want="README_links_the_faq can never run in ./...: a Go test's name starts with Test. Rename the criterion's test, or give the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test."
+want="README_links_the_faq can never run in ./...: a Go test's name starts with Test, and no lowercase letter follows. The name is the plan's, so the criterion is at fault: the plan must rename the test, or name the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test."
 [ "$out" = "$want" ] || fail "a name go test never runs printed '$out'"
 [ "$(cat "$tmp/report.xml")" = '<testsuites></testsuites>' ] || fail "a name go test never runs left no empty report"
 status=0
