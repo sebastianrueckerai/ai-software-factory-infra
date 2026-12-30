@@ -249,9 +249,14 @@ the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,
 
 A merge in Forgejo passes no hook. So `.forgejo/workflows/pr.yml` runs the same two
 checks on the head of each pull request and posts them as the status
-`pr / config-check (pull_request)`. Its pod is an ordinary one of the untrusted runner
-with no login; an init container gives it the program of the live factoryd, and
-`scripts/check-tools` fetches the programs that the runner image lacks. factoryd waits
+`pr / checks (pull_request)`. It runs the pull request's own workflow and scripts, so it
+catches mistakes, and a green status proves nothing about a change whose author you do
+not trust. Its pod is an ordinary one of the untrusted runner
+with no login, sized by `ci` in `factory/projects/ai-software-factory-infra.yaml`. An
+init container gives it the program of the live factoryd, and `scripts/check-tools`
+fetches the programs that the runner image lacks. The factory's return of a bad move of
+a part (branch `factory/part-return-…`) skips `bash check static`, which needs the module
+proxy, the store and npm. factoryd waits
 for this status before it merges its schema copies and the moves of the cluster's parts.
 It merges the pins of project images on its own check of the configuration, and so do the
 console's changes of a project file. Forgejo does not require the status on `main`:
