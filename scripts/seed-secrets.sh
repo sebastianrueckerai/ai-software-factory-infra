@@ -254,43 +254,20 @@ else
   for r in sf/ai-software-factory-code $IR; do
     fj -o /dev/null -w "factory-projects read collaborator on $r: %{http_code}\n" -X PUT "$FJ/repos/$r/collaborators/factory-projects" -d '{"permission":"read"}'
   done
-  # <repository> <name> <value>: PUT an Actions secret; fails on any answer
-  # but 201 or 204
-  put_secret() {
-    local code
-    code=$(V=$3 jq -n '{data: $ENV.V}' | fj -o /dev/null -w '%{http_code}' -X PUT "$FJ/repos/$1/actions/secrets/$2" -d @-)
-    echo "$1 Actions secret $2: $code"
-    [ "$code" = 201 ] || [ "$code" = 204 ]
-  }
   revoke() { # <user> <token name>
     for id in $(fj "$FJ/users/$1/tokens?sudo=$1&limit=50" | jq -r --arg n "$2" '.[] | select(.name == $n) | .id'); do
       fj -o /dev/null -w "$1 revoke token $2 $id: %{http_code}\n" -X DELETE "$FJ/users/$1/tokens/$id?sudo=$1"
     done
   }
   CR=sf/ai-software-factory-code
-  # project-image.yml signs project images with the images key. OpenBao keeps
-  # the pair's private half as factory/images-cosign (private_key, the
-  # encrypted PEM cosign generate-key-pair writes, and password), and the raft
-  # snapshot carries it across a rebuild; every run PUTs it into the code
-  # repository's Actions secrets IMAGES_COSIGN_PRIVATE_KEY and
-  # IMAGES_COSIGN_PASSWORD, which only that workflow reads. Read with the root
-  # token over stdin, never printed. No pair yet: scripts/cosign-keygen.sh
-  # makes one. Main CI's own images are signed by a key that OpenBao never
-  # gives out; the pair factory/cosign that signed them before goes, and an old
-  # snapshot can bring it back.
-  if [ -z "${OPENBAO_ROOT_TOKEN:-}" ]; then
-    echo "$CR signing Actions secrets: skipped, OPENBAO_ROOT_TOKEN is not in .env.seed"
-  elif ! cosign=$(printf '%s\n' "$OPENBAO_ROOT_TOKEN" | kubectl -n $P exec -i openbao-0 -- sh -c '
+  # The two cosign key pairs that signed images before OpenBao did. An old
+  # snapshot can bring them back.
+  if [ -n "${OPENBAO_ROOT_TOKEN:-}" ]; then
+    printf '%s\n' "$OPENBAO_ROOT_TOKEN" | kubectl -n $P exec -i openbao-0 -- sh -c '
       IFS= read -r BAO_TOKEN; export BAO_TOKEN
-      bao kv metadata delete -mount=factory cosign >/dev/null 2>&1
-      bao kv get -mount=factory -format=json images-cosign 2>/dev/null' |
-    jq -ce '.data.data | select(.private_key != "" and .password != "")' 2>/dev/null); then
-    echo "$CR signing Actions secrets: skipped, OpenBao holds no factory/images-cosign, is sealed or does not answer (scripts/cosign-keygen.sh makes the pair)"
-  else
-    put_secret "$CR" IMAGES_COSIGN_PRIVATE_KEY "$(printf '%s' "$cosign" | jq -r .private_key)" || exit 1
-    put_secret "$CR" IMAGES_COSIGN_PASSWORD "$(printf '%s' "$cosign" | jq -r .password)" || exit 1
+      for pair in cosign images-cosign; do bao kv metadata delete -mount=factory $pair; done' >/dev/null 2>&1 ||
+      echo "OpenBao: the old cosign pairs are not removed, it is sealed or does not answer"
   fi
-  unset cosign
   if kubectl -n $A get secret forgejo-config >/dev/null 2>&1; then
     echo "$A/forgejo-config: exists"
   else
@@ -454,10 +431,7 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # copies into every CI and agent namespace, in the namespaces whose pods
   # run the store's copies, and in flux-system, where the OCI charts come
   # from the store; forgejo-charts there is the same login as the username
-  # and password the store's Helm repository takes) and the config check's
-  # registry login (this repository's REGISTRY_USER and REGISTRY_PASSWORD)
-  # and the image pull of main CI's copy job (the code
-  # repository's STORE_READ_USER and STORE_READ_PASSWORD) only read: sf's
+  # and password the store's Helm repository takes) only read: sf's
   # images and upstream's copies. They take the same read:package token, and
   # follow it when it is minted again.
   rtok=$(kubectl -n $A get secret forgejo-registry-read -o 'jsonpath={.data.token}' | base64 -d)
@@ -554,17 +528,13 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
       fi
     done
   fi
-  put_secret $CR STORE_READ_USER factory-registry-read || exit 1
-  put_secret $CR STORE_READ_PASSWORD "$rtok" || exit 1
-  put_secret $IR REGISTRY_USER factory-registry-read || exit 1
-  put_secret $IR REGISTRY_PASSWORD "$rtok" || exit 1
   [ -z "$minted" ] || echo "factory-registry-read: minted anew; the nodes still hold the old login, run: sh talos/registry-mirrors.sh <node address>..."
   unset rtok pull minted
   # Org upstream is the store of the outside images (the code repository's
   # upstream-images.txt, roadmap 203): public, since a build's ADD and wget
   # carry no login (Sebastian, 2026-10-16); its copies hold only
-  # digest-pinned public bytes. The code repository's main CI and factoryd's
-  # copy pod write it as factory-upstream-copy.
+  # digest-pinned public bytes. factoryd's copy pod writes it as
+  # factory-upstream-copy.
   if [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/orgs/upstream")" != 200 ]; then
     fj -o /dev/null -w 'org upstream: %{http_code}\n' -X POST "$FJ/orgs" \
       -d '{"username":"upstream","visibility":"public","description":"Copies of the outside images the factory uses (upstream-images.txt of the code repository)"}'
@@ -575,9 +545,9 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   }
   echo "org upstream: public"
   unset vis
-  # Main CI's other logins, one narrow account for each use, so a job's
-  # secret opens that use alone. The store takes a deleted token for up to 24
-  # hours more, so the account's rights are the bound.
+  # The accounts of the logins that factoryd makes for one run, one narrow
+  # account for each use. They hold no token between the runs. The store takes a
+  # deleted token for up to 24 hours more, so the account's rights are the bound.
   # <user> <org> <team>: the user is as factoryd's AdminEnsureUser makes one, no
   # admin, and in no team but this one; anyone else of that name is not adopted
   robot_ok() {
@@ -613,47 +583,31 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     fi
     robot_ok "$@"
   }
-  # <pair> <user> <scope>: the code repository's Actions secrets <pair>_USER
-  # and <pair>_PASSWORD hold user and its token main-ci of that one scope. No
-  # copy is kept, so the token is minted and PUT only when one of the two
-  # secrets or a token of exactly that scope is missing (to replace it, or
-  # after a SECRET_KEY change: delete one secret, run again); a failed PUT
-  # revokes it, so the next run mints again.
-  ci_login() {
-    local body tok
-    if fj "$FJ/users/$2/tokens?sudo=$2&limit=50" | jq -e --arg s "$3" \
-      'any(.[]; .name == "main-ci" and .scopes == [$s])' >/dev/null &&
-      grep -qx "$1_USER" <<<"$have" && grep -qx "$1_PASSWORD" <<<"$have"; then
-      echo "$CR Actions secrets $1: exist"
-      return
-    fi
-    revoke "$2" main-ci
-    body=$(jq -nc --arg s "$3" '{name: "main-ci", scopes: [$s]}')
-    tok=$(fj -X POST "$FJ/users/$2/tokens?sudo=$2" -d "$body" | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || {
-      echo "$CR Actions secrets $1: mint failed, nothing written"; return 1
-    }
-    if ! { put_secret $CR "$1_USER" "$2" && put_secret $CR "$1_PASSWORD" "$tok"; }; then
-      revoke "$2" main-ci
-      return 1
-    fi
-  }
-  have=$(fj "$FJ/repos/$CR/actions/secrets?limit=50" | jq -r '.[].name')
   package_writer factory-package-push sf factory-package-push || exit 1
-  ci_login STORE_PUSH factory-package-push write:package || exit 1
   package_writer factory-upstream-copy upstream upstream-copy || exit 1
-  ci_login UPSTREAM_COPY factory-upstream-copy write:package || exit 1
-  # What main's CI held before: the site admin's token that these logins
-  # replaced, the login that read this repository for the job check, which
-  # needs none now, and the key pair that signed its images. A restored
-  # database can bring them back.
+  # No workflow of these repositories reads a secret: factoryd gives a job the
+  # logins of its run. What the jobs held before goes, the standing tokens and
+  # the Actions secrets. A restored database can bring them back.
   revoke factory-admin factory-registry
   revoke factory-config main-ci
-  for name in REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD COSIGN_PRIVATE_KEY COSIGN_PASSWORD; do
-    ! grep -qx $name <<<"$have" ||
-      fj -o /dev/null -w "$CR Actions secret $name removed: %{http_code}\n" -X DELETE "$FJ/repos/$CR/actions/secrets/$name"
-  done
-  unset have name
+  revoke factory-package-push main-ci
+  revoke factory-upstream-copy main-ci
+  drop_secrets() { # <repository> <name>...
+    local r=$1 name have
+    shift
+    have=$(fj "$FJ/repos/$r/actions/secrets?limit=50" | jq -r '.[].name')
+    for name in "$@"; do
+      ! grep -qx "$name" <<<"$have" ||
+        fj -o /dev/null -w "$r Actions secret $name removed: %{http_code}\n" -X DELETE "$FJ/repos/$r/actions/secrets/$name"
+    done
+  }
+  drop_secrets $CR STORE_READ_USER STORE_READ_PASSWORD STORE_PUSH_USER STORE_PUSH_PASSWORD UPSTREAM_COPY_USER UPSTREAM_COPY_PASSWORD \
+    IMAGES_COSIGN_PRIVATE_KEY IMAGES_COSIGN_PASSWORD REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD \
+    COSIGN_PRIVATE_KEY COSIGN_PASSWORD FACTORYD_INTAKE_TOKEN
+  drop_secrets $IR REGISTRY_USER REGISTRY_PASSWORD
+  # The document repository's one workflow publishes a page on GitHub. Forgejo
+  # would queue it for a runner that does not exist.
+  fj -o /dev/null -w "sf/ai-software-factory Actions off: %{http_code}\n" -X PATCH "$FJ/repos/sf/ai-software-factory" -d '{"has_actions":false}'
   # forgejo-commit-status (flux-system): Flux posts its Kustomizations'
   # results on this repository's commits with it (clusters/sf/notifications.yaml),
   # the statuses the infra project's chain requires. The controller's

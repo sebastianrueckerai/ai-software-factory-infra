@@ -48,7 +48,6 @@ parts:
       - k8s/platform/forgejo/console-oauth.yaml
       - k8s/platform/signoz/objects.yaml
       - scripts/config-check-docker
-      - scripts/cosign-keygen.sh
       - scripts/collector-namespace-test
       - scripts/kmsg-receiver-test
       - scripts/push-mirrors-test
@@ -85,7 +84,7 @@ parts:
   - name: openbao
     data: minor
     restore: proven
-    paths: [k8s/platform/openbao, scripts/cosign-keygen-test]
+    paths: [k8s/platform/openbao]
     notes: https://github.com/openbao/openbao/releases
   - name: forgejo
     data: minor
