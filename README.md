@@ -235,13 +235,12 @@ differs from what the live factoryd generates. factoryd makes a pod for this
 job (label `main-config-check`) and deletes it after. The pod holds no login:
 it reads the store with the token that Forgejo makes for each job, and an init
 container gives it the program of the live factoryd. The runner image holds the
-other tools: kubectl, helm and Python with PyYAML. factoryd registers the
-runner with a token of `factory-ci` for this repository alone, which it makes at
-its start and keeps in memory. Flux applies a push to main
+other tools: kubectl, helm and Python with PyYAML. Flux applies a push to main
 before that verdict, so the workflow's check is one script,
 `scripts/config-check`, and `.githooks/pre-push` runs it on the pushed
-commit first (`git config core.hooksPath .githooks`; it needs docker and
-a login at the forge's registry, see `scripts/config-check-docker`). The hook
+commit first (`git config core.hooksPath .githooks`; it runs the image of the
+live factoryd, so it needs kubectl, docker and a login at the forge's registry,
+see `scripts/config-check-docker`). The hook
 leaves out the one step that
 reads the store. After it the hook runs `bash check static`, the checks
 of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
