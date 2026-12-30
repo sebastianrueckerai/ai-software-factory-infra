@@ -23,7 +23,7 @@ if [ "${1:-}" = revert ]; then
 fi
 env=$1 digest=$2
 : "${DEPLOY_KEY:?}" "${FACTORY_SSH_HOST_KEY:?}" "${GIT_SSH_HOST:?}" "${GIT_SSH_PORT:?}" "${GIT_SSH_REPO:?}" "${GITHUB_SHA:?}"
-grep -qxE 'sha256:[0-9a-f]{64}' <<<"$digest" || {
+grep -qxzE 'sha256:[0-9a-f]{64}' < <(printf %s "$digest") || {
   echo "not an image digest: $digest"; exit 1
 }
 image=${IMAGE:-$GIT_SSH_REPO}

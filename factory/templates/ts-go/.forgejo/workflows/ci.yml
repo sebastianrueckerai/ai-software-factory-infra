@@ -12,6 +12,9 @@
 # revert commit on deploy, so Flux runs the earlier image again, and the run
 # ends red. Every roll is a commit by factory-ci on the deploy branch
 # (.forgejo/roll.sh, pushed with the deploy key); Flux tracks deploy.
+# What a job with a login reads comes from outside the checkout or through env:
+# a card can commit a file or a symlink of any name, and Forgejo pastes a job's
+# output into a script before bash reads it.
 # Registration seeded this file from the template ts-go and renders it again
 # when the project file changes; agents cannot change .forgejo/.
 name: ci
@@ -109,7 +112,8 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
-        run: bash .forgejo/roll.sh staging "${{ needs.image.outputs.digest }}"
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: bash .forgejo/roll.sh staging "$DIGEST"
       - name: wait until [[index .Namespaces "deploy/staging"]] runs the image
         # the factory answers an entry of source factoryd while no pod of the
         # namespace's Deployments runs the digest (rollout_not_ready)
@@ -120,18 +124,19 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]&digest=$DIGEST&commit=${GITHUB_SHA}"
+          alerts=$(mktemp -d)/alerts.json
           deadline=$(( $(date +%s) + 600 ))
           while :; do
-            rm -f alerts.json
-            code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
+            rm -f "$alerts"
+            code=$(curl -sS -m 30 -o "$alerts" -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
             if [ "$code" = 200 ]; then
-              if waiting=$(node -e 'for (const a of JSON.parse(require("fs").readFileSync("alerts.json", "utf8")) || []) if (a.source === "factoryd") console.log(a.summary)' 2>&1); then
+              if waiting=$(node -e 'for (const a of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) || []) if (a.source === "factoryd") console.log(a.summary)' "$alerts" 2>&1); then
                 if [ -z "$waiting" ]; then echo "staging runs $DIGEST"; exit 0; fi
               else
                 waiting="the factory's answer is not JSON: $waiting"
               fi
             else
-              waiting="the factory answered ${code:-nothing} at $url: $(head -c 500 alerts.json 2>/dev/null)"
+              waiting="the factory answered ${code:-nothing} at $url: $(head -c 500 "$alerts" 2>/dev/null)"
             fi
             if [ "$(date +%s)" -ge "$deadline" ]; then echo "staging does not run $DIGEST after 10 minutes:"; echo "$waiting"; exit 1; fi
             sleep 10
@@ -178,18 +183,21 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/release?commit=${GITHUB_SHA}"
-          code=$(curl -sS -m 30 -o release.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
+          answers=$(mktemp -d)
+          echo "ANSWERS=$answers" >> "$GITHUB_ENV"
+          release=$answers/release.json
+          code=$(curl -sS -m 30 -o "$release" -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
           if [ "$code" != 200 ]; then
             echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
-            head -c 2000 release.json; echo; exit 1
+            head -c 2000 "$release"; echo; exit 1
           fi
-          if ! held=$(node -e 'const r = JSON.parse(require("fs").readFileSync("release.json", "utf8")); console.log(r.held === true ? "true" : r.held === false ? "false" : "")'); then
-            echo "the factory's answer is not JSON:"; head -c 2000 release.json; echo; exit 1
+          if ! held=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(r.held === true ? "true" : r.held === false ? "false" : "")' "$release"); then
+            echo "the factory's answer is not JSON:"; head -c 2000 "$release"; echo; exit 1
           fi
           case "$held" in
-            true) echo "production is held: $(node -e 'console.log(JSON.parse(require("fs").readFileSync("release.json", "utf8")).reason)'). prod stays; the factory runs this again once the hold ends" ;;
+            true) echo "production is held: $(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).reason)' "$release"). prod stays; the factory runs this again once the hold ends" ;;
             false) echo "production is not held" ;;
-            *) echo "the factory's answer names no held:"; head -c 2000 release.json; echo; exit 1 ;;
+            *) echo "the factory's answer names no held:"; head -c 2000 "$release"; echo; exit 1 ;;
           esac
           echo "held=$held" >> "$GITHUB_OUTPUT"
       - name: wait 15 minutes on staging
@@ -203,15 +211,16 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]"
-          code=$(curl -sS -m 30 -o alerts.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
+          code=$(curl -sS -m 30 -o "$ANSWERS/alerts.json" -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
           if [ "$code" != 200 ]; then
             echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
-            head -c 2000 alerts.json; echo; exit 1
+            head -c 2000 "$ANSWERS/alerts.json"; echo; exit 1
           fi
-          body=$(tr -d ' \n\r\t' < alerts.json)
+          body=$(tr -d ' \n\r\t' < "$ANSWERS/alerts.json")
           case "$body" in
-            ""|"[]"|"null") echo "no alert fires in staging" ;;
-            *) echo "alerts fire in staging, prod stays:"; cat alerts.json; echo; echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1 ;;
+            "[]") echo "no alert fires in staging" ;;
+            "["*) echo "alerts fire in staging, prod stays:"; cat "$ANSWERS/alerts.json"; echo; echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1 ;;
+            *) echo "the factory's answer is no JSON list; without one there is no promotion"; exit 1 ;;
           esac
       - name: note the alerts of [[index .Namespaces "deploy/prod"]] before the roll
         if: steps.release.outputs.held == 'false'
@@ -220,15 +229,19 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
-          code=$(curl -sS -m 30 -o prod-before.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
-          if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 prod-before.json; echo; exit 1; fi
+          code=$(curl -sS -m 30 -o "$ANSWERS/prod-before.json" -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
+          if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 "$ANSWERS/prod-before.json"; echo; exit 1; fi
+          if ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))) process.exit(1)' "$ANSWERS/prod-before.json"; then
+            echo "the factory's answer is no JSON list; without one there is no baseline for the watch"; exit 1
+          fi
       - name: roll prod
         if: steps.release.outputs.held == 'false'
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: 15 minutes on staging without an alert
-        run: bash .forgejo/roll.sh prod "${{ needs.image.outputs.digest }}"
+        run: bash .forgejo/roll.sh prod "$DIGEST"
       - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes for a new alert
         id: prod_alerts
         if: steps.release.outputs.held == 'false'
@@ -237,18 +250,22 @@ jobs:
         run: |
           set -uo pipefail
           url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
-          names='const f = (p) => (JSON.parse(require("fs").readFileSync(p, "utf8")) || []).map((a) => a.name);'
+          seen=
           deadline=$(( $(date +%s) + 600 ))
           while [ "$(date +%s)" -lt "$deadline" ]; do
             sleep 30
-            code=$(curl -sS -m 30 -o prod-now.json -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
+            code=$(curl -sS -m 30 -o "$ANSWERS/prod-now.json" -w '%{http_code}' -H "Authorization: Bearer $FACTORY_READ_TOKEN" "$url") || code=""
             if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; the watch reads again"; continue; fi
-            new=$(node -e "$names const before = new Set(f('prod-before.json')); for (const a of JSON.parse(require('fs').readFileSync('prod-now.json', 'utf8')) || []) if (!before.has(a.name)) console.log(a.name + ': ' + a.summary)")
+            if ! new=$(node -e 'const f = (p) => JSON.parse(require("fs").readFileSync(process.env.ANSWERS + "/" + p, "utf8")); const before = new Set(f("prod-before.json").map((a) => a.name)); for (const a of f("prod-now.json")) if (!before.has(a.name)) console.log(a.name + ": " + a.summary)'); then
+              echo "the factory's answer is no JSON list; the watch reads again"; continue
+            fi
+            seen=1
             if [ -n "$new" ]; then
               echo "an alert fires in prod that did not before its roll:"; echo "$new"
               echo "alerted=true" >> "$GITHUB_OUTPUT"; exit 1
             fi
           done
+          if [ -z "$seen" ]; then echo "the factory answered no read of the watch: nobody knows whether an alert fires in prod"; exit 1; fi
           echo "no new alert fired in prod in 10 minutes"
 [[- end]]
   revert:
@@ -270,16 +287,18 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: a new alert fired in prod in the 10 minutes after its roll
-        run: bash .forgejo/roll.sh revert prod "${{ needs.image.outputs.digest }}"
+        run: bash .forgejo/roll.sh revert prod "$DIGEST"
 [[- end]]
       - name: revert staging
         if: needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_alerted == 'true'[[end]]
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           FACTORY_SSH_HOST_KEY: ${{ secrets.FACTORY_SSH_HOST_KEY }}
+          DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: ${{ needs.smoke.result == 'failure' && 'the smoke test failed' || needs.staging.result == 'failure' && 'staging did not run the image' || 'an alert fired in staging after the 15 minutes' }}
-        run: bash .forgejo/roll.sh revert staging "${{ needs.image.outputs.digest }}"
+        run: bash .forgejo/roll.sh revert staging "$DIGEST"
       - name: the run stays red
         run: echo "the roll did not hold; the revert step above says what was returned"; exit 1
 [[- end]]
