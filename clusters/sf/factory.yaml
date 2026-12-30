@@ -30,5 +30,8 @@ spec:
         - op: add
           path: /spec/template/spec/containers/0/env/-
           value: {name: CI_PRIORITY_CLASS, value: factory-ci}
+        - op: add
+          path: /spec/template/spec/containers/0/env/-
+          value: {name: CI_MAIN_PRIORITY_CLASS, value: factory-ci-main}
   dependsOn:
     - name: platform

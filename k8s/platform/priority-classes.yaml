@@ -18,6 +18,14 @@ description: A coding session's pod, which holds unpushed work.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
+  name: factory-ci-main
+value: 500
+preemptionPolicy: Never
+description: A pod of main's own CI job. An ordinary CI pod goes before it, a session's pod stays after it.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
   name: factory-ci
 value: 0
 description: A CI job's pod, which can be run again. It ranks with pods that name no class.
