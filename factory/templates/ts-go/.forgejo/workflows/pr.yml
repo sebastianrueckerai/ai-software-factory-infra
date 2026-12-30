@@ -118,9 +118,10 @@ jobs:
           fetch-depth: 0
       - name: is there an image to build
         id: select
+        env:
+          base: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          base=${{ github.event.pull_request.base.sha }}
           git fetch -q origin "$base"
           if [ -f Dockerfile ]; then
             echo "build image: true"
