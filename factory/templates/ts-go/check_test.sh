@@ -29,6 +29,20 @@ bash check statik >/dev/null 2>&1 || status=$?
 [ "$status" = 2 ] || fail "an unknown mode ended with $status, want 2"
 grep -q 'bash check measure' <<<"$(bash check --help)" || fail "--help does not name measure"
 
+status=0
+out=$(CHECK_REPORT=$tmp/report.xml bash check test ./... README_links_the_faq 2>&1) || status=$?
+[ "$status" = 1 ] || fail "a name go test never runs ended with $status, want 1"
+want="README_links_the_faq can never run in ./...: a Go test's name starts with Test. Rename the criterion's test, or give the test's file, such as web/src/board.test.ts, as the suite if it is not a Go test."
+[ "$out" = "$want" ] || fail "a name go test never runs printed '$out'"
+[ "$(cat "$tmp/report.xml")" = '<testsuites></testsuites>' ] || fail "a name go test never runs left no empty report"
+status=0
+CHECK_REPORT=$tmp/report.xml bash check test ./... Testing >/dev/null 2>&1 || status=$?
+[ "$status" = 1 ] && [ ! -e "$tmp/npm-ran" ] || fail "Testing, which go test never runs, passed the name check"
+# a name that go test runs goes on to the web build, where the npm here fails
+CHECK_REPORT=$tmp/report.xml bash check test ./... TestFaq/five >/dev/null 2>&1 || true
+[ -e "$tmp/npm-ran" ] || fail "TestFaq/five did not pass the name check"
+rm "$tmp/npm-ran"
+
 printf 'package server\nfunc  Messy( ) {\n}\n' >internal/server/messy.go
 bash check fix
 grep -q 'func Messy() {' internal/server/messy.go || fail "fix left a Go file unformatted"

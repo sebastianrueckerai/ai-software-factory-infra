@@ -3,4 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [ "${1:-}" = test ] || exit 0
+# a report with no test in it: the factory reads it as "no test of that name" and shows the line below
+if [ -n "${3:-}" ] && ! [[ $3 =~ ^(Test|Fuzz|Example)([^[:lower:]]|$) ]]; then
+  echo '<testsuites></testsuites>' >"$CHECK_REPORT"
+  echo "$3 can never run in $2: a Go test's name starts with Test. Rename the criterion's test." >&2
+  exit 1
+fi
 exec gotestsum --junitfile "$CHECK_REPORT" -- -count=1 ${3:+-run "^$3\$"} "$2"
