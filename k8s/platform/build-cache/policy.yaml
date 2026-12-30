@@ -1,5 +1,8 @@
-# Who may use the cache, enforced by Cilium's L7 proxy: the trusted main
-# runner (namespace forgejo) reads and writes; the untrusted PR runner pods
+# Who may use the cache, enforced by Cilium's L7 proxy: the standing runner
+# (namespace forgejo) reads, and writes only the caches of the project images,
+# sandbox-<project>.<image> (project-image.yml of the code repository). A project
+# image's build runs there, and main signs what it builds from the other caches.
+# The dot is in no name of theirs. The untrusted PR runner pods
 # (factoryd's CI namespaces, label factory.ai/ci=true) only GET and HEAD, so
 # a PUT, PATCH, POST or DELETE from them answers 403. Two of these pods also
 # write: main's check of the code repository the Go build cache, and main's
@@ -21,6 +24,13 @@ spec:
             k8s:app.kubernetes.io/name: forgejo-runner
       toPorts:
         - ports: [{port: "5000", protocol: TCP}]
+          rules:
+            http:
+              - method: GET
+              - method: HEAD
+              - {method: POST, path: '/v2/cache/sandbox-[a-z0-9-]+\.[a-z0-9-]+/.*'}
+              - {method: PATCH, path: '/v2/cache/sandbox-[a-z0-9-]+\.[a-z0-9-]+/.*'}
+              - {method: PUT, path: '/v2/cache/sandbox-[a-z0-9-]+\.[a-z0-9-]+/.*'}
     - fromEndpoints:
         - matchLabels:
             k8s:io.cilium.k8s.namespace.labels.factory.ai/ci: "true"
