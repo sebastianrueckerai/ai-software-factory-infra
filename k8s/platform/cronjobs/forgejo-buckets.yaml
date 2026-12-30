@@ -53,8 +53,11 @@ spec:
                 - {name: HOME, value: /tmp}
                 - {name: BACKUPS_BUCKET, value: aisoftwarefactory-backups}
                 # 87 GiB on 2026-12-07: 70 under cnpg/ for the 30-day
-                # window, 17 for 14 dumps of 1.2 GiB each
-                - {name: BACKUPS_MAX_GIB, value: "150"}
+                # window, 17 for 14 dumps of 1.2 GiB each. 154 GiB on
+                # 2026-12-30: the write-ahead log grows with the work of
+                # its 30 days, and since 2026-12-27 each run of part-guard
+                # adds a dump of 1.5 GiB
+                - {name: BACKUPS_MAX_GIB, value: "250"}
                 - {name: STORE_BUCKET, value: aisoftwarefactory-forgejo}
                 # 450 GiB on 2026-12-07, all of it the image store, after
                 # the version rule took it down from 703 GiB
