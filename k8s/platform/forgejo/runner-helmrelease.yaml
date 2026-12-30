@@ -67,14 +67,19 @@ spec:
       # It must stay under sf-1's EPHEMERAL 93 GiB less the 40Gi
       # systemReserved of talos/patches.yaml: 53 GiB allocatable once
       # that applies, 83.5 GiB until it does.
-      # Memory: the pod peaked at 6.45 GiB (cgroup memory.peak over 25
-      # hours of 2026-12-10, nine main runs among them). With a request of
-      # 1Gi and a limit of 12Gi the runner sat on sf-0 beside 5.7 GiB of
-      # platform requests, and four main runs ran the node out of memory:
-      # Talos's guard killed cilium, and the API server and the network of
-      # sf-0 went down for two minutes each time. The request reserves the
-      # peak, so the scheduler places the runner where it fits, and the
-      # limit ends a larger run inside dind, failing a job and not a node.
+      # Memory: main's test run, the largest job, has a pod of its own since
+      # 2026-12-29, so the image jobs set the request. The Go builds of the
+      # gateway image, two at once from an empty cache, held 2.0 GiB that the
+      # kernel cannot reclaim, and the test of the sandbox image 1.6 GiB
+      # (2026-12-29, in a cgroup of the builder's 3 GiB). Two jobs run at
+      # once: 4 GiB, and 0.5 GiB for the docker daemon and the builders'
+      # own processes. The rest up to the limit is page cache. The request
+      # reserves what the jobs hold: with a request of 1Gi and a limit of
+      # 12Gi the runner sat on sf-0 beside 5.7 GiB of platform requests, and
+      # four main runs ran the node out of memory: Talos's guard killed
+      # cilium, and the API server and the network of sf-0 went down for two
+      # minutes each time (2026-12-10). The limit ends a larger run inside
+      # dind, failing a job and not a node.
       # dind's builds run in the pod's cgroup, beside dind's own, so the
       # pod's limit, the sum of its containers', bounds them: 8Gi here, 128Mi
       # for the runner (78 MiB at most) and 768Mi for docker-prune. Its 8.9
@@ -85,7 +90,7 @@ spec:
       resources:
         requests:
           cpu: 500m
-          memory: 7Gi
+          memory: 4608Mi
           ephemeral-storage: 50Gi
         limits:
           memory: 8Gi
@@ -112,10 +117,9 @@ spec:
         # volume that evening the test job alone held 14.5 GiB). 30 + 13.3
         # leaves 6.7 of the 50.
         maxGiB: 30
-        # A volume no job uses goes past this. main's Go build cache held
-        # 1.9 GiB after one run on a fresh volume and grew 3.4 GB a day
-        # (17.1 GB in Go's 5-day trim window): 8 GiB keeps it warm and
-        # starts it cold about every second day.
+        # A volume no job uses goes past this. The test of the sandbox image
+        # keeps its Go build cache and its modules in two volumes. The build
+        # cache keeps entries that no commit uses for 5 days.
         volumeGiB: 8
         # du's walk of the store charges the sidecar for the kernel's
         # inode cache: 149 MiB median, 341 at the 95th percentile and 492

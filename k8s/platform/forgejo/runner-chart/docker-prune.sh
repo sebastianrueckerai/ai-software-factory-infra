@@ -12,8 +12,8 @@
 # needs goes: build cache no build holds, stopped containers older than a
 # job's create-to-start gap, dangling images, and unused images seen before
 # the oldest running container. If that leaves it over, the volumes no
-# container uses go too: main's test job keeps its Go caches in named
-# volumes, which grow each run. An unreadable size counts as over. Every
+# container uses go too: the test of the sandbox image keeps its Go caches in
+# named volumes, which grow each run. An unreadable size counts as over. Every
 # CHECK seconds with no job running, a buildkitd a cancelled image job left
 # goes too. Retries each check while dind is down; exits on SIGTERM.
 trap 'exit 0' TERM INT
