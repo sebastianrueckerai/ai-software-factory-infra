@@ -228,10 +228,6 @@ for i, hr in enumerate(d for d in docs if d.get("kind") == "HelmRelease"):
             continue
         r.stdout = k.stdout
     scan(yaml.safe_load_all(r.stdout))
-    labels = ((((spec.get("values") or {}).get("runner") or {}).get("config") or {}).get("file") or {}).get("runner", {}).get("labels") or []
-    for l in labels:
-        if "docker://" in l:
-            found.append(("HelmRelease/%s job image %s" % (name, l.split(":", 1)[0]), l.split("docker://", 1)[1]))
 for df in sorted(glob.glob("factory/templates/*/Dockerfile")):
     upstream = None
     for line in open(df):

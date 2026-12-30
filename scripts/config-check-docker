@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # scripts/config-check offline on commit $1, for a workstation: factoryd's
-# program comes from the image of the newest green main, for which docker needs a
-# login at the store, and every other tool from the image below.
+# program comes from the image that the live factoryd runs, for which docker
+# needs a login at the store, and every other tool from the image below.
 set -euo pipefail
-factoryd=git.aisoftwarefactory.world/sf/factory-gateway:main
+factoryd=$(kubectl -n factory get deployment factoryd -o jsonpath='{.spec.template.spec.containers[0].image}')
+[[ $factoryd == *@sha256:* ]] || {
+  echo "config-check-docker: the live factoryd's image \"$factoryd\" names no digest" >&2
+  exit 1
+}
 # pin docker.io/alpine/k8s
 tools=docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2
 work=$(mktemp -d)

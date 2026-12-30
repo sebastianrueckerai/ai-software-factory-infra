@@ -8,8 +8,7 @@
 # accounts, read from the node's audit log. Log files never read: the agent
 # sandboxes (factory-agents-t-*, an agent's transcript), the pull request
 # runner pods (factory-agents-ci-*), the upstream copy pods
-# (factory-agents-upstream-*), the trusted runner (it echoes every job step's
-# output, already kept in Forgejo), SigNoz and these collectors themselves
+# (factory-agents-upstream-*), SigNoz and these collectors themselves
 # (every insert would log lines that are inserted next).
 # The gates' logs (factory-agents-gate-*) are read: they are the gates'
 # audit trail of the git daemon, pgbouncer and the kubectl proxy.
@@ -65,7 +64,6 @@ spec:
         blacklist:
           signozLogs: false
           namespaces: [factory-agents-t-*, factory-agents-ci-*, factory-agents-upstream-*, k8s-infra]
-          pods: [forgejo-runner]
           additionalExclude:
             - /var/log/pods/platform_signoz-0_*/*/*.log
             - /var/log/pods/platform_signoz-otel-collector-*/*/*.log

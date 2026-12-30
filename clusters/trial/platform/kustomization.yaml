@@ -1,8 +1,8 @@
 # The trial's platform: k8s/platform with only the parts a card needs from
 # issue to merge, each one small. Left out: telemetry (SigNoz, k8s-infra),
 # backups (the dumps, the bucket jobs; the Barman plugin runs and archives
-# nothing until base trial part-guard gives it a place), the push mirrors, Athens,
-# the build cache and the trusted runner. Nothing here holds or names an
+# nothing until base trial part-guard gives it a place), the push mirrors, Athens
+# and the build cache. Nothing here holds or names an
 # object storage key; bases/local/parts refuses a rendering that names a
 # live bucket.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -16,7 +16,7 @@ configMapGenerator:
     files: [review.json=fake-review.json]
     options: {disableNameSuffixHash: true}
 patches:
-  - target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|sf-cluster-objectstore|sf-cluster-daily|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*|forgejo-runner"}
+  - target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|sf-cluster-objectstore|sf-cluster-daily|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*"}
     patch: |-
       $patch: delete
       apiVersion: v1

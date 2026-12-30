@@ -605,6 +605,42 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     IMAGES_COSIGN_PRIVATE_KEY IMAGES_COSIGN_PASSWORD REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD \
     COSIGN_PRIVATE_KEY COSIGN_PASSWORD FACTORYD_INTAKE_TOKEN
   drop_secrets $IR REGISTRY_USER REGISTRY_PASSWORD
+  # factoryd registers the only runners, one for one job in the job's repository,
+  # named ci-job-<job>. Every other one goes, of the instance, an organisation or
+  # a repository: it could take a job of main and report it green. So do the
+  # tokens that register a runner, which factoryd does not use. Forgejo 17.0.5
+  # ends such a token on a web page alone, by no API and no command, so its row
+  # is written as that page does. A restored database brings all of them back.
+  # The tokens end first, so no new runner comes between the two.
+  pg=$(kubectl -n $P get cluster sf-cluster -o jsonpath='{.status.currentPrimary}')
+  ended=$(kubectl -n $P exec "$pg" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -At \
+    -c 'UPDATE action_runner_token SET is_active = false WHERE is_active')
+  echo "runner registration tokens ended: $ended"
+  foreign_runners() { # the ids of the runners that factoryd did not register
+    local page=1 got n
+    while :; do
+      got=$(fj "$FJ/admin/actions/runners?visible=true&page=$page&limit=50") || return 1
+      n=$(jq 'if type == "array" then length else error("not a list") end' <<<"$got") || return 1
+      [ "$n" -gt 0 ] || return 0
+      jq -r '.[] | select(.repo_id == 0 or (.name | test("^ci-job-[0-9]+$") | not)) | .id' <<<"$got" || return 1
+      page=$((page + 1))
+    done
+  }
+  foreign=$(foreign_runners)
+  for id in $foreign; do
+    code=$(fj -o /dev/null -w '%{http_code}' -X DELETE "$FJ/admin/actions/runners/$id")
+    if [ "$code" = 204 ]; then
+      echo "runner $id, which factoryd did not register: removed"
+    else
+      echo "runner $id, which factoryd did not register: Forgejo refused its removal with $code"
+    fi
+  done
+  foreign=$(foreign_runners)
+  [ -z "$foreign" ] || {
+    echo "runners that factoryd did not register are left: ${foreign//$'\n'/ }, remove them on Forgejo's page of runners and run this script again"; exit 1
+  }
+  unset foreign pg ended code
+  kubectl -n $F delete secret runner-init forgejo-runner-config --ignore-not-found
   # The document repository's one workflow publishes a page on GitHub. Forgejo
   # would queue it for a runner that does not exist.
   fj -o /dev/null -w "sf/ai-software-factory Actions off: %{http_code}\n" -X PATCH "$FJ/repos/sf/ai-software-factory" -d '{"has_actions":false}'
@@ -628,5 +664,5 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     unset tok
   fi
 fi
-# forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; runner-init and forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
+# forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
 for n in $P $F $A; do echo "$n: $(kubectl -n "$n" get secret -o name | wc -l) secrets"; done
