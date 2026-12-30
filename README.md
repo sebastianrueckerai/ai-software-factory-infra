@@ -312,6 +312,20 @@ admin, has another email or sits in another team. It also removes what CI held
 before: the standing tokens, the Actions secrets and the cosign key pairs in
 OpenBao. A restored database or snapshot can bring them back.
 
+No runner stands ready. factoryd registers one for each job, in the job's
+repository, and Forgejo removes it after that job. The seed deletes every other
+runner and ends every registration token, since a foreign runner could take a job
+of `main` and report it green. An owner of an organisation or a repository can
+still ask Forgejo for a new registration token, with a token that only reads:
+`forgejo-ci-org-read` is one. So factoryd raises an alert for each runner that it
+did not register.
+
+factoryd reads the jobs of a repository with a token named `ci-read
+<repository>`, which reads that repository alone. It registers a runner with a
+token named `ci-write <repository>`, which it makes for that call and revokes
+after it. They belong to `factory-ci` for `sf` and to `factory-projects` for a
+project. factoryd keeps them in memory and revokes them when it stops.
+
 The store accepts a revoked token for up to 24 hours more, so the rights of the
 account are the real bound. Who writes `upstream` can also replace a Helm chart
 archive in the store. A HelmRelease names such a chart by its version alone, so
@@ -1156,7 +1170,7 @@ the old pod (the queues' serialised data is not backward compatible), the
 pin, then `forgejo doctor check --all`. Forgejo 17's hook PATCH ignores the
 workflow run events and the secret, so factoryd recreates a hook whose
 events or secret differ; 17.0 is supported until 2027-01-28, 18 is due by
-then. The runner stays at 12.7.3.
+then.
 
 Before a destroy that must keep Postgres state: a completed CNPG
 `Backup` of the live generation, a WAL switch, an OpenBao raft snapshot,

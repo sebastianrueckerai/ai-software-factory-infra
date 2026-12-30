@@ -605,12 +605,22 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     IMAGES_COSIGN_PRIVATE_KEY IMAGES_COSIGN_PASSWORD REGISTRY_USER REGISTRY_PASSWORD INFRA_READ_USER INFRA_READ_PASSWORD \
     COSIGN_PRIVATE_KEY COSIGN_PASSWORD FACTORYD_INTAKE_TOKEN
   drop_secrets $IR REGISTRY_USER REGISTRY_PASSWORD
-  # The standing runner that ran these jobs: its registration in org sf, which a
-  # restored database can bring back, its identity, which its chart kept, and
-  # the token that registered it.
-  for id in $(fj "$FJ/orgs/sf/actions/runners?limit=50" | jq -r '.[] | select(.name == "sf-runner") | .id'); do
-    fj -o /dev/null -w "org sf runner sf-runner $id removed: %{http_code}\n" -X DELETE "$FJ/orgs/sf/actions/runners/$id"
+  # factoryd registers the only runners, one for one job in the job's repository,
+  # named ci-job-<job>. Every other one goes, of the instance, an organisation or
+  # a repository: it could take a job of main and report it green. So do the
+  # tokens that register a runner, which factoryd does not use. Forgejo 17.0.5
+  # ends such a token on a web page alone, by no API and no command, so its row
+  # is written as that page does. A restored database brings all of them back.
+  foreign=$(fj "$FJ/admin/actions/runners?visible=true&page=1&limit=50" |
+    jq -r '.[] | select(.repo_id == 0 or (.name | test("^ci-job-[0-9]+$") | not)) | .id')
+  for id in $foreign; do
+    fj -o /dev/null -w "runner $id, which factoryd did not register, removed: %{http_code}\n" -X DELETE "$FJ/admin/actions/runners/$id"
   done
+  pg=$(kubectl -n $P get cluster sf-cluster -o jsonpath='{.status.currentPrimary}')
+  ended=$(kubectl -n $P exec "$pg" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -At \
+    -c 'UPDATE action_runner_token SET is_active = false WHERE is_active')
+  echo "runner registration tokens ended: $ended"
+  unset foreign pg ended
   kubectl -n $F delete secret runner-init forgejo-runner-config --ignore-not-found
   # The document repository's one workflow publishes a page on GitHub. Forgejo
   # would queue it for a runner that does not exist.
