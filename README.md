@@ -152,7 +152,11 @@ editing surface, the console shows it read-only.
   `templates/`: registration seeds the empty repository's `main` with it),
   notify, namespaces, environments, quota, secrets, `envelope` (the task
   block) and `standing`. `messengers: false` (roadmap 145) keeps the
-  project's notifications off Telegram and Discord. A seed project names the seeded secrets
+  project's notifications off Telegram and Discord. `accepted_vulnerabilities`
+  lists the known vulnerabilities a human accepted, each with `id`, `reason`,
+  `accepted` (the day of the decision) and `until` (the day it ends, at most
+  one year later): until then the daily scan names it apart from its open
+  findings and keeps no card open for it. A seed project names the seeded secrets
   factoryd reaches it with in `tokens` (`read`; `actions`, with which the
   chain poller reads its push runs and runs a red one again, and for agents
   coder its CI; `merge` for agents coder; values `forgejo-ci-registrar`,

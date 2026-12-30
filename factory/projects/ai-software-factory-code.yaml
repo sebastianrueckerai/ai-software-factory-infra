@@ -71,6 +71,13 @@ autonomy: autonomous
 # the vulnerability scan also says whether the code calls the vulnerable
 # function of each advisory for a Go module
 scan_call_analysis: true
+# known vulnerabilities a human accepted: the scan names each apart from its
+# open findings until its day, then lists it again
+accepted_vulnerabilities:
+  - id: GHSA-fjhj-hvgg-j937
+    reason: The fault needs the exporter's retry, which internal/telemetry/telemetry.go switches off for all four exporters
+    accepted: 2026-12-30
+    until: 2027-03-30
 # the architect decides each case of a structure rule that refused a card
 # two times: the working agent has one attempt to correct its change first.
 # file is the rule file: a plan that switches rules off holds them off
