@@ -1,0 +1,35 @@
+# The checks of a pull request: the two that .githooks/pre-push runs before a
+# push to main, since a merge in Forgejo passes no hook. The factory waits for
+# them before it merges its own pull requests here.
+name: pr
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+jobs:
+  config-check:
+    # An ordinary pod of the untrusted runner, with no login. factoryd puts the
+    # live factoryd's program in /var/run/factoryd for each job of this
+    # repository.
+    runs-on: pr-untrusted
+    # below the 20 minutes for which the factory waits for a check
+    timeout-minutes: 18
+    steps:
+      - name: the head of the pull request
+        # with the job's own token, which goes with this one request and not
+        # into .git
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: the configuration check, without the store
+        run: PATH=/var/run/factoryd:$PATH scripts/config-check offline
+      - name: bash check static
+        if: always()
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d)
+          scripts/check-tools "$tools"
+          PATH=$tools:$PATH bash check static

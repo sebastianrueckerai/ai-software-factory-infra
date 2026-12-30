@@ -245,7 +245,20 @@ leaves out the one step that
 reads the store. After it the hook runs `bash check static`, the checks
 of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
 the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,
-`ruff`, `pyright`, `tofu` and Go on the PATH. `day_eur: 0` stops all spend.
+`ruff`, `pyright`, `tofu` and Go on the PATH.
+
+A merge in Forgejo passes no hook. So `.forgejo/workflows/pr.yml` runs the same two
+checks on the head of each pull request and posts them as the status
+`pr / config-check (pull_request)`. Its pod is an ordinary one of the untrusted runner
+with no login; an init container gives it the program of the live factoryd, and
+`scripts/check-tools` fetches the programs that the runner image lacks. factoryd waits
+for this status before it merges its schema copies and the moves of the cluster's parts.
+It merges the pins of project images on its own check of the configuration, and so do the
+console's changes of a project file. Forgejo does not require the status on `main`:
+a required status would refuse those changes of the console, which merge at once. A human
+who merges here waits for it.
+
+`day_eur: 0` stops all spend.
 Every activation is an append-only `policy_activations` row, so the
 history of what was in force when stays in Postgres. `GET /policy` on
 factoryd and the console's Policy page show the version in force.
