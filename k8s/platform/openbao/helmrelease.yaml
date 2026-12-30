@@ -68,6 +68,16 @@ spec:
               path = "/openbao/data"
             }
             service_registration "kubernetes" {}
+            # One line for each request and each answer, on the pod's stdout,
+            # which the log collection reads (README "What OpenBao records").
+            # OpenBao stays sealed when a value here differs from the one it
+            # stored under the same path: a change needs a new path.
+            audit "file" "stdout" {
+              description = "every request and answer, on the pod's stdout"
+              options {
+                file_path = "stdout"
+              }
+            }
       dataStorage:
         enabled: true
         size: 2Gi
@@ -79,6 +89,9 @@ spec:
       dev:
         enabled: false
       updateStrategyType: RollingUpdate
+      # a hash of the configuration on the pod, so a change of it restarts
+      # OpenBao, which reads it only at its start
+      configAnnotation: true
     ui:
       enabled: true
       serviceType: ClusterIP

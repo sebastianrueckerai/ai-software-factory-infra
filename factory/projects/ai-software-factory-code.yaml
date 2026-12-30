@@ -26,9 +26,9 @@ chat: {doc_repo: sf/ai-software-factory}
 companions: [{repository: sf/ai-software-factory-infra, sandbox: true}]
 # What each CI job's runner pod requests, from the jobs' measured peaks
 # (2026-12-03, with debug information in the test build): check builds the
-# tests of internal/factoryd and vet at about 3.9 GiB, and the image jobs
-# only watch a build VM. A job not named requests the default, 1Gi and one
-# CPU.
+# tests of internal/factoryd and vet at about 3.9 GiB, and image-build
+# only watches a build VM. images, main's, also links one test program. A job
+# not named requests the default, 1Gi and one CPU.
 ci:
   jobs:
     check: {memory: 4400Mi, cpu: "2"}
@@ -36,6 +36,7 @@ ci:
     job-env-audit: {memory: 256Mi, cpu: "1"}
     changes: {memory: 256Mi, cpu: "1"}
     image-build: {memory: 512Mi, cpu: "1"}
+    images: {memory: 1536Mi, cpu: "1"}
     image: {memory: 512Mi, cpu: "1"}
     image-sandbox: {memory: 512Mi, cpu: "1"}
     image-runner: {memory: 512Mi, cpu: "1"}
