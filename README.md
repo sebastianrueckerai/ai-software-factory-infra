@@ -409,14 +409,12 @@ the issue scope) and lives in secret `factory/forgejo-chat`, key `token`.
 factoryd's trust gate hears its comments as a writer's, as a human's: an
 answer to an escalation, a steering comment. A leaked chat token can
 comment on, close and file issues on the two repositories. It can push any
-branch but `main` carrying a workflow that Forgejo runs with the
-repository's Actions secrets, and it can post commit statuses that the
-checks trust. `factory-merge`, `factory-gate` and every human writer hold
-the same two powers. The secrets are the signing keys and the narrow logins
-above, so such a workflow can replace images in `sf` and `upstream`, sign
-them and read this repository. This gap stays until each job of `main` runs
-in a pod of its own that gets its logins from factoryd, and the repository
-holds no secret. The chat's token can never push to `main` or merge, and no Forgejo
+branch but `main` carrying a workflow, and it can post commit statuses that
+the checks trust. `factory-merge`, `factory-gate` and every human writer hold
+the same two powers. Such a workflow finds no secret: the two repositories
+hold no Actions secret, its job runs in a pod with no login, and factoryd
+gives a login only to a job that a push to `main` started. The chat's token
+can never push to `main` or merge, and no Forgejo
 review of its counts: an approval the project agent decides goes through
 factoryd, and the merge gate's review carries it on the merge rule `auto`
 only.
