@@ -1,34 +1,32 @@
-# factoryd's own check of the configuration tree factory/ on
-# every push to main: the decoder factoryd's loader runs, and the committed
-# schema/ against the one the binary generates. Then the platform's
-# checks: every HelmRelease's remediation and timeout, every CronJob's
-# ttlSecondsAfterFinished, and every image
-# and chart the cluster takes from the store present in it. The factoryd binary comes
-# from the code repository's image tagged :main, the newest green main's,
-# which the next roll deploys: red means that factoryd refuses (or will
-# refuse) the commit, and the running one keeps its previous version.
-# The steps are scripts/config-check, which .githooks/pre-push also runs
-# before the push, without the store's step.
+# The check of the configuration tree factory/ and of the platform's manifests
+# on every push to main (scripts/config-check): the decoder of factoryd's
+# loader, the committed schema/ against the one the binary generates, and
+# whether the store holds every image and chart the cluster takes from it. Red
+# means that factoryd refuses the commit, and it keeps its previous version.
+# .githooks/pre-push runs the same script before the push, without the store's
+# step.
 name: config-check
 on:
   push:
     branches: [main]
-env:
-  FACTORYD_IMAGE: git.aisoftwarefactory.world/sf/factory-gateway:main
-  # kubectl, helm and PyYAML, from the store
-  # pin docker.io/alpine/k8s
-  CHECK_IMAGE: git.aisoftwarefactory.world/upstream/docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2
 jobs:
   config-check:
-    # the org runner: this repository is human-only, so it runs only what
-    # a human pushed to main
-    runs-on: ubuntu-latest
+    # factoryd makes this job's pod (mainJobs in internal/chain/chain_ci.go of
+    # the code repository) with no login, and with the live factoryd's program
+    # in /var/run/factoryd. The pod reaches no action host.
+    runs-on: main-config-check
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: registry login
-        run: echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login git.aisoftwarefactory.world -u "${{ secrets.REGISTRY_USER }}" --password-stdin
-      - name: the check, with the store read through the registry login
-        env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-        run: scripts/config-check
+      - name: the run's commit
+        # with the job's own token, which goes with this one request and not
+        # into .git
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          git init -q .
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+      - name: the check
+        # the job's own token reads org upstream, as every signed-in account does
+        run: PATH=/var/run/factoryd:$PATH REGISTRY_USER=job REGISTRY_PASSWORD=$FORGEJO_TOKEN scripts/config-check

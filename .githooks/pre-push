@@ -9,7 +9,7 @@ while read -r _ sha ref _; do
   git worktree add -q --detach "$dir" "$sha" || exit 1
   (
     unset GIT_DIR GIT_WORK_TREE
-    cd "$dir" && scripts/config-check offline </dev/null && bash check static </dev/null
+    cd "$dir" && scripts/config-check-docker "$sha" </dev/null && bash check static </dev/null
   )
   status=$?
   git worktree remove --force "$dir"

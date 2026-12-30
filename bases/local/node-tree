@@ -38,7 +38,8 @@ change(
     "clusters/trial/platform/kustomization.yaml",
     (r"(path: /spec/instances, value:) 1\b", r"\g<1> 2"),
 )
-# no runner of the trial takes this job, so main would never get green
+# the trial's store holds few of the copies that this job asks for, so main
+# would never get green
 (tree / ".forgejo/workflows/config-check.yml").unlink()
 # the canary's sessions ask the fake provider
 demo = (tree / "bases/local/demo/project.yaml").read_text()
