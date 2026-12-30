@@ -49,6 +49,39 @@
       "type": "boolean",
       "description": "The vulnerability scan follows the calls from this project's Go code into its dependencies and says for each finding whether the code reaches the vulnerable function. It needs the factory's Go module proxy."
     },
+    "accepted_vulnerabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID is the advisory's ID as the scan names it, such as GHSA-fjhj-hvgg-j937. It covers the advisory's other IDs too."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Reason says on one line why the vulnerability cannot harm the project."
+          },
+          "accepted": {
+            "type": "string",
+            "description": "Accepted is the day a human accepted it, such as 2026-12-30."
+          },
+          "until": {
+            "type": "string",
+            "description": "Until is the day the acceptance ends, at most one year after accepted. From the start of that day in UTC the scan lists the vulnerability again."
+          }
+        },
+        "description": "AcceptedVulnerability is one known vulnerability a human accepted in a project, with why and for how long.",
+        "required": [
+          "id",
+          "reason",
+          "accepted",
+          "until"
+        ],
+        "additionalProperties": false
+      },
+      "description": "AcceptedVulnerabilities are the known vulnerabilities a human accepted in this project, each until a date. The vulnerability scan leaves them off its list of open findings and names them apart from it. Absent: none."
+    },
     "architect": {
       "type": "object",
       "properties": {
