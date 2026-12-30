@@ -9,6 +9,9 @@ kind: DaemonSet
 metadata:
   name: trim
   namespace: local-path-storage
+  annotations:
+    ignore-check.kube-linter.io/privilege-escalation-container: "FITRIM needs SYS_ADMIN"
+    ignore-check.kube-linter.io/run-as-non-root: "FITRIM needs root"
 spec:
   selector:
     matchLabels: {app: trim}

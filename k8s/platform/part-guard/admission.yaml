@@ -111,8 +111,7 @@ spec:
       expression: "request.kind.kind == 'Deployment' ? oldObject.spec.template.spec : {}"
   validations:
     - expression: >-
-        object.spec.all(k, k == variables.free || (k in oldObject.spec && object.spec[k] == oldObject.spec[k])) &&
-        oldObject.spec.all(k, k == variables.free || k in object.spec)
+        object.spec.all(k, k == variables.free || (k in oldObject.spec && object.spec[k] == oldObject.spec[k])) && oldObject.spec.all(k, k == variables.free || k in object.spec)
       message: part-guard changes only spec.suspend of Flux's objects and spec.template of its controllers
     - expression: >-
         request.kind.kind != 'Deployment' || (

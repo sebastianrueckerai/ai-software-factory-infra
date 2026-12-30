@@ -237,7 +237,7 @@ ready_to_start() {
       tools
       [ "$stop" = "schematic:$n:$schematic" ] && [ "$(schematic_of "$n")" != "$schematic" ] || past 'schematic:*'
       ;;
-    store:*) [ "$stop" = "store:$STORE" ] && ! stored || past 'store:*' ;;
+    store:*) { [ "$stop" = "store:$STORE" ] && ! stored; } || past 'store:*' ;;
     images:*)
       tools
       ! fits || past 'images:*'
@@ -448,7 +448,10 @@ restart_node() {
       say "$node did not get the images for Talos $target (the lines above say why): the next run tries again"; exit 0
     }
   fi
-  [ -n "$drained" ] || { drained=$now; put "drained=$now"; }
+  [ -n "$drained" ] || {
+    drained=$now
+    put "drained=$now"
+  }
   # OpenBao's budget never lets its one server go and its volume ties it to
   # its node: it stops with the restart. A lone node has nowhere to move a
   # pod to, so there the drain deletes. With several, the store goes last.
@@ -666,7 +669,10 @@ move_kubernetes() {
 # pinned, and on a full node it would wait until the canary fails. The nodes'
 # own canary needs no such look, since its node was just drained.
 roomy() {
-  { printf '%s\n' "$nodes"; kubectl get pods -A -o json; } | jq -rs '
+  {
+    printf '%s\n' "$nodes"
+    kubectl get pods -A -o json
+  } | jq -rs '
     def bytes: capture("^(?<n>[0-9.]+)(?<unit>[A-Za-z]*)$")
       | (.n | tonumber) * ({"Ki": 1024, "Mi": 1048576, "Gi": 1073741824, "k": 1000, "M": 1000000, "G": 1000000000}[.unit] // 1);
     [.[1].items[] | select(.status.phase == "Pending" or .status.phase == "Running")

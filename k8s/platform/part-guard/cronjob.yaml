@@ -26,7 +26,7 @@ spec:
           containers:
             - name: guard
               # from versions.env, by the replacement in kustomization.yaml
-              image: docker.io/alpine/k8s
+              image: docker.io/alpine/k8s:versions.env
               command: [sh, /scripts/guard.sh]
               env:
                 - {name: HOME, value: /tmp}

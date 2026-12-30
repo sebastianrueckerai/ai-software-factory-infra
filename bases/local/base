@@ -689,7 +689,7 @@ EOF
     at=$(date -u +%Y-%m-%dT%H:%M:%S)
     say "copy $STATE to $saved, $((size / 1048576)) GiB"
     rm -rf "$saved.new"
-    cp -a --sparse=always "$STATE" "$saved.new" && echo "$at" >"$saved.new/.saved-at" || {
+    { cp -a --sparse=always "$STATE" "$saved.new" && echo "$at" >"$saved.new/.saved-at"; } || {
       rm -rf "$saved.new"
       start
       echo "the copy failed, nothing saved" >&2; exit 1
