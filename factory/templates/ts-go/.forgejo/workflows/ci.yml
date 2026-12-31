@@ -286,7 +286,10 @@ jobs:
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: 10 minutes without an alert
-        run: bash .forgejo/roll.sh judged prod "$DIGEST"
+        run: |
+          if ! bash .forgejo/roll.sh judged prod "$DIGEST"; then
+            echo "The watch found no fault, so prod keeps this image. The judgement is not recorded, so a re-run of this job judges prod again."
+          fi
 [[- end]]
   revert:
     # a roll that does not hold is taken back on deploy, so Flux runs the
@@ -296,7 +299,8 @@ jobs:
       always() && needs.image.outputs.digest != '' && (
       needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] ||
       needs.promote.outputs.staging_fault != '' || needs.promote.outputs.prod_fault != '' ||
-      needs.promote.result == 'failure' || needs.promote.result == 'cancelled'[[end]])
+      needs.promote.result == 'failure' || needs.promote.result == 'cancelled' ||
+      needs.staging.outputs.superseded == 'true'[[end]])
     runs-on: pr-untrusted
     steps:
       - name: the run's commit
@@ -314,22 +318,25 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: ${{ needs.smoke.result == 'failure' && 'the smoke test failed' || needs.staging.result == 'failure' && 'staging did not run the image'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_fault[[end]] }}
         run: bash .forgejo/roll.sh revert staging "$DIGEST"
-      - name: wait until [[index .Namespaces "deploy/staging"]] runs the earlier image
-        # else a re-run could test pods that the revert is about to replace
-        if: steps.staging.outputs.returned != ''
-        env:
-          RETURNED: ${{ steps.staging.outputs.returned }}
-        run: bash .forgejo/wait.sh staging "$RETURNED"
 [[- if index .Namespaces "deploy/prod"]]
       - name: revert prod
         id: prod
         # a run without a green promote can have rolled prod in an earlier
-        # attempt and judged it in none; factoryd takes back only its own roll
+        # attempt and judged it in none, also when a newer run has overtaken it;
+        # factoryd takes back only its own roll
         if: always() && (needs.promote.outputs.prod_fault != '' || needs.promote.result != 'success')
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: ${{ needs.promote.outputs.prod_fault || 'the run ended before it had judged prod' }}
         run: bash .forgejo/roll.sh revert prod "$DIGEST"
+[[- end]]
+      - name: wait until [[index .Namespaces "deploy/staging"]] runs the earlier image
+        # else a re-run could test pods that the revert is about to replace
+        if: always() && steps.staging.outputs.returned != ''
+        env:
+          RETURNED: ${{ steps.staging.outputs.returned }}
+        run: bash .forgejo/wait.sh staging "$RETURNED"
+[[- if index .Namespaces "deploy/prod"]]
       - name: wait until [[index .Namespaces "deploy/prod"]] runs the earlier image
         if: always() && steps.prod.outputs.returned != ''
         env:
@@ -337,8 +344,8 @@ jobs:
         run: bash .forgejo/wait.sh prod "$RETURNED"
 [[- end]]
       - name: the run stays red
-        # also after a revert that factoryd refused
-        if: always()
+        # also after a revert that factoryd refused; an overtaken run has no fault
+        if: always() && needs.staging.outputs.superseded != 'true'
 [[- if index .Namespaces "deploy/prod"]]
         env:
           FAULT: ${{ needs.promote.outputs.staging_fault }}${{ needs.promote.outputs.prod_fault }}

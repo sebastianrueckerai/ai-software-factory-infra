@@ -64,6 +64,8 @@ class World:
         self.reverted_after = {"staging": 0, "prod": 0}
         # the seconds that an environment needs to run what deploy holds
         self.lag = 0
+        self.queue_before_promote = 0
+        self.record_fails = False
         self.judged = False
         # the step after which promote's runner dies in silence
         self.dies_after = ""
@@ -225,6 +227,9 @@ class World:
         )
         env, revert = form["env"], "revert" in form
         same = {"outcome": "as it is", "superseded": False, "held": False}
+        if "judged" in form and self.record_fails:
+            self.answer(h, 409, "no")
+            return
         if "judged" in form:
             if self.rolled[env] and not self.judged:
                 self.judged = True
@@ -233,6 +238,9 @@ class World:
             return
         if revert:
             self.notes.append(f"{env}: {form.get('note', '')}")
+        if env == "staging" and not revert and self.main != self.sha:
+            self.answer(h, 200, same | {"superseded": True})
+            return
         if env == "prod" and not revert:
             self.before_prod_roll()
             if self.runs["staging"] != form["digest"]:
@@ -306,6 +314,8 @@ class World:
 
     def job(self, name, job):
         steps, failed = {}, False
+        if name == "promote":
+            self.sleep(self.queue_before_promote)
         work = Path(tempfile.mkdtemp(dir=self.tmp))
         exported = {}
         for step in job["steps"]:
@@ -708,19 +718,21 @@ def main():
     (w.tmp / "smoke-red").touch()
     case("a red re-run of smoke leaves prod that was judged good", "success failure skipped failure",
          (OLD, NEW), w.run("smoke"), w, ["staging: the smoke test failed", UNJUDGED])  # fmt: skip
+    # a roll that nobody judged answers for each alert until it is read
+    note = f"prod: an alert began in prod after its roll: {ERRORS}"
     w = new()
     w.dies_after = "roll prod"
     w.run("staging")
     w.dies_after = ""
-    # 600 of the watch and 300 of the rollout are judged
-    w.alerts["prod"] = [w.alert("errors", w.rolled_at["prod"] + 900)]
+    w.alerts["prod"] = [w.alert("errors", w.rolled_at["prod"] + 3000)]
     w.sleep(3600)
     case(
-        "an alert after the judged time does not take an unjudged prod back",
-        CLEAN,
-        (NEW, NEW),
+        "an alert long after a roll that nobody judged",
+        FAULT,
+        (NEW, OLD),
         w.run("staging"),
         w,
+        [note],
     )
     w = new()
     w.held = True
@@ -728,13 +740,33 @@ def main():
     w.held = False
     w.alerts["staging"] = [w.alert("errors", w.now() + 7200)]
     w.sleep(10800)
+    case("an alert in the hold, before anybody judged staging", FAULT, (OLD, OLD), w.run("promote"), w,
+         [f"staging: an alert began in staging after its roll: {ERRORS}"])  # fmt: skip
+    # the read comes 25 minutes after the roll, the alert in minute 22
+    w = new()
+    w.sees["staging"] = lambda t: "alert" if t >= 1320 else ""
+    w.queue_before_promote = 600
+    case("promote waits 10 minutes for its pod, and an alert begins", FAULT, (OLD, OLD), w.run("staging"), w,
+         [f"staging: an alert began in staging after its roll: {ERRORS}"])  # fmt: skip
+
+    # promote's runner dies after prod's roll, the next run rolls staging, and
+    # the re-run of this one ends at staging
+    w = new()
+    w.dies_after = "roll prod"
+    w.run("staging")
+    w.dies_after = ""
+    w.overtake()
+    case("an overtaken run takes back the prod that nobody judged", "success skipped skipped success",
+         (NEXT, OLD), w.run("staging"), w, [UNJUDGED])  # fmt: skip
+
+    w = new()
+    w.record_fails = True
     case(
-        "an alert in the hold keeps prod and leaves staging",
-        BROKE,
-        (NEW, OLD),
-        w.run("promote"),
+        "a judgement that is not recorded leaves a good prod",
+        CLEAN,
+        (NEW, NEW),
+        w.run("staging"),
         w,
-        [UNJUDGED],
     )
 
     # main moves on in prod's 10 minutes, and this run goes on to its judgement
@@ -758,8 +790,8 @@ def main():
 
     w = new()
     w.sees["staging"] = lambda t: w.overtake() or "late"
-    case("the next run rolls staging before it runs this image", "success skipped skipped skipped",
-         (NEXT, OLD), w.run("staging"), w)  # fmt: skip
+    case("the next run rolls staging before it runs this image", "success skipped skipped success",
+         (NEXT, OLD), w.run("staging"), w, [UNJUDGED])  # fmt: skip
 
     w = new()
     w.lag = 280
@@ -779,6 +811,18 @@ def main():
     (w.tmp / "smoke-red").touch()
     w.lag = 60
     w.run("staging")
+    both = new()
+    both.dies_after = "roll prod"
+    both.run("staging")
+    both.dies_after = ""
+    (both.tmp / "smoke-red").touch()
+    both.lag = 60
+    both.run("staging")
+    equal(
+        "revert asks for both environments before it waits",
+        both.rolled_at["prod"] - both.rolled_at["staging"],
+        0,
+    )
     equal(
         "revert ends once the earlier image runs",
         (w.now() - w.rolled_at["staging"], f"staging runs {OLD}\n" in w.log),
