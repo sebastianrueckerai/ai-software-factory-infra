@@ -262,8 +262,9 @@ version back, on a branch `factory/part-return-…`. That pull request skips
 for this status before it merges its schema copies and the moves of the cluster's parts.
 It merges the pins of project images on its own check of the configuration, and so do the
 console's changes of a project file. Forgejo does not require the status on `main`:
-a required status would refuse those changes of the console, which merge at once. A human
-who merges here waits for it.
+a required status would refuse those changes of the console, which merge at once. So
+Forgejo also lets a merge by hand pass before the status is there: wait for the status
+before you merge.
 
 `day_eur: 0` stops all spend.
 Every activation is an append-only `policy_activations` row, so the
