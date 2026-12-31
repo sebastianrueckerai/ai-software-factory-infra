@@ -192,14 +192,20 @@ editing surface, the console shows it read-only.
   data. `ts-go` is a TypeScript single-page frontend and a Go API in one
   image: a minimal app that passes `bash check` (the repository's one
   check, which CI and the agents run), builds its image and deploys to
-  staging as seeded. When the project file registers `deploy/prod` too, a
-  main run waits 15 minutes on staging, rolls prod and watches it for 10
-  minutes. The run takes its own roll back when the environment does not run
-  the image within 5 minutes (`ROLLOUT_SECONDS` in `ci.yml`, one bound for both
-  environments), when the smoke test fails, when an alert began after
-  the roll and before its judgement, or when the run ended before it had judged prod. Then
-  it ends red. A roll of prod that was judged good is recorded on the branch
-  `deploy`, and no re-run takes it back. The way out is a fix, or the job
+  staging as seeded. A main run judges a roll with the template's `watch.sh`:
+  the script watches the environment's alerts and whether its pods are ready,
+  and then says whether the roll holds. When the project file registers
+  `deploy/prod` too, a main run waits 15 minutes on staging and judges
+  staging. Then it rolls prod, watches it for 10 minutes and judges it. The
+  run takes its own roll back in each of these cases:
+  - The environment does not run the image within 5 minutes (`ROLLOUT_SECONDS`
+    in `ci.yml`, one bound for both environments).
+  - The smoke test fails.
+  - An alert began after the roll and before the run judged it.
+  - The run ended before it had judged prod.
+
+  Then it ends red. factoryd records a roll of prod that the run judged good on
+  the branch `deploy`, and no re-run takes it back. The way out is a fix, or the job
   `staging` run again while main is still at the commit: a re-run of `smoke` or
   `revert` alone stays red. An alert in staging from before the roll keeps prod as
   it is and takes nothing back. A push to main does not cancel the run before it, so

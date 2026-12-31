@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# watch.sh staging|prod DIGEST SECONDS: watches the environment for SECONDS and
-# judges the image DIGEST, which this run rolled there. SECONDS count from the
-# environment's newest roll of this run. A fault is an alert that began after the
-# run first rolled the environment, or a rollout that is not ready for
-# ROLLOUT_SECONDS (ci.yml) without a break. So a roll that nobody has judged
-# answers for each alert until this read. It goes to the step's outputs as fault=<text>, and the step ends
-# green, since Forgejo passes no output of a failed job. Without a fault the
-# output is clear=true.
+# watch.sh staging|prod DIGEST SECONDS: judges the image DIGEST, which this run
+# rolled in the environment. It watches the environment for SECONDS and then says
+# whether the roll holds. SECONDS count from the environment's newest roll of
+# this run. A fault is an alert that began after the run first rolled the
+# environment, or a rollout that is not ready for ROLLOUT_SECONDS (ci.yml)
+# without a break. A watch can break off and judge nothing. The watch of a later
+# attempt then counts every alert that began since that first roll, however long
+# ago the roll was.
+# A fault goes to the step's outputs as fault=<text>, and the step ends green,
+# since Forgejo passes no output of a failed job. Without a fault the output is
+# clear=true.
 # An alert from before the roll is no fault of the image. It keeps staging's
 # image from prod, and prod's watch passes over it: the image can be the one
 # that ends it. The time of the first roll comes from the branch deploy, so a job
@@ -87,7 +90,7 @@ case "$env $state" in
   *" late "*) fault="the image was not ready in $env for $((ROLLOUT_SECONDS / 60)) minutes: $found" ;;
   "staging old "*)
     echo "An alert that began before this run's roll still fires in staging, so prod stays: $found"
-    echo "The roll is not taken back, since it did not cause the alert. End the alert, then run the job staging again."
+    echo "The run keeps this roll, since the roll did not cause the alert. End the alert, then run the job staging again."
     exit 1
     ;;
   *" old "* | *" clear"*)

@@ -1,16 +1,19 @@
 # main: bash check as in pr.yml. A project whose project file registers
 # deploy/staging also builds and pushes the image by digest, rolls staging,
 # waits until staging runs it (.forgejo/wait.sh) and runs deploy/smoke.sh
-# against it from the job smoke, the one job staging admits; one that registers
-# deploy/prod as well first asks the factory whether production is held (a
-# plan open on main): held, skip prod and end green, and the factory runs
-# this again once the hold ends; not held, wait 15 minutes, judge staging, and
-# without a fault roll prod and watch it 10 minutes (.forgejo/watch.sh). A roll
-# that does not hold (the environment does not run the image, the smoke test
-# fails, an alert began after the roll, the run ended before it had judged
-# prod) is reverted: the revert job adds a
-# revert commit on deploy, so Flux runs the earlier image again, and the run
-# ends red. Every roll is a commit of factoryd on the deploy branch, which
+# against it from the job smoke, the one job staging admits.
+# The run judges a roll with .forgejo/watch.sh: the script watches the
+# environment's alerts and whether its pods are ready, and then says whether the
+# roll holds.
+# A project that registers deploy/prod as well first asks the factory whether
+# production is held (a plan open on main). When it is held, the run skips prod
+# and ends green, and the factory runs this again once the hold ends. When it is
+# not held, the run waits 15 minutes and judges staging. Without a fault it rolls
+# prod, watches it 10 minutes and judges it.
+# A roll does not hold when the environment does not run the image, the smoke
+# test fails, an alert began after the roll, or the run ended before it had
+# judged prod. Then the job revert adds a revert commit on deploy, so Flux runs
+# the earlier image again, and the run ends red. Every roll is a commit of factoryd on the deploy branch, which
 # .forgejo/roll.sh asks for; Flux tracks deploy.
 # Forgejo passes no output of a failed job. So the job promote ends green when it
 # finds a fault, names it in an output, and the job revert ends the run red.
@@ -174,8 +177,8 @@ jobs:
           holds=$(git show FETCH_HEAD:deploy/staging/kustomization.yaml | sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p') || holds=
           if [ "$holds" != "$DIGEST" ]; then
             echo "Staging holds the image ${holds:-of no run}. This run built $DIGEST."
-            echo "This run's roll was taken back, or another run rolled staging. The smoke test did not run, because it would test the other image."
-            echo "If main is still at this commit, run the job staging again: it rolls this run's image, and the smoke test follows. If main moved on, its newest run rolls and tests its own image. If an earlier attempt of this job failed, its log says why."
+            echo "Either factoryd took this run's roll back, or another run rolled staging. The smoke test did not run, because it would test the other image."
+            echo "If main is still at this commit, run the job staging again. It rolls this run's image, and the smoke test follows. If main moved on, its newest run rolls and tests its own image. If an earlier attempt of this job failed, its log says why."
             exit 1
           fi
       - name: smoke test [[index .Namespaces "deploy/staging"]] (deploy/smoke.sh)
@@ -209,9 +212,10 @@ jobs:
             git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
       - name: read whether an earlier attempt of this run left its image in prod
-        # judged good, it ends this job. Judged by nobody, its watch broke off, so
-        # the watch below comes first: no hold and no second wait on staging
-        # leaves prod unjudged
+        # An image that an earlier attempt judged good ends this job. When no
+        # attempt judged the image, the watch of prod broke off. Then this job
+        # watches prod first, so no hold and no second wait on staging leaves
+        # prod unjudged
         id: earlier
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
@@ -288,7 +292,7 @@ jobs:
           ROLL_NOTE: 10 minutes without an alert
         run: |
           if ! bash .forgejo/roll.sh judged prod "$DIGEST"; then
-            echo "The watch found no fault, so prod keeps this image. The judgement is not recorded, so a re-run of this job judges prod again."
+            echo "The watch found no fault, so prod keeps this image. factoryd did not record the judgement, so a re-run of this job judges prod again."
           fi
 [[- end]]
   revert:
@@ -353,6 +357,6 @@ jobs:
         run: |
           echo "This run is red: ${FAULT:-the log of the failed job staging, smoke or promote says why}."
           echo "The revert steps above say whether factoryd took an image back."
-          echo "Merge a fix. If the cause lies outside the code and main is still at this commit, run the job staging again instead: it rolls this image and tests it."
+          echo "Merge a fix. If the cause lies outside the code and main is still at this commit, run the job staging again instead. It rolls this image and tests it."
           exit 1
 [[- end]]

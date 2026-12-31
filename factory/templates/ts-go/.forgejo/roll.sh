@@ -36,7 +36,7 @@ if [ "$code" != 200 ]; then
   esac
   case "$code" in
     4*) echo "This step asked factoryd $ask. factoryd refused with $code, and $1 stays as it was. The line above says why." ;;
-    *) echo "This step asked factoryd $ask. factoryd gave no answer that settles it (HTTP code ${code:-000}), so nobody knows whether $1 changed. The branch deploy shows what $1 holds." ;;
+    *) echo "This step asked factoryd $ask. factoryd did not say whether it did so (HTTP code ${code:-000}). So nobody knows whether $1 changed. The branch deploy shows what $1 holds." ;;
   esac
   exit 1
 fi
