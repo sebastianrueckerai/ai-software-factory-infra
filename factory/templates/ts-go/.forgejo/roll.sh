@@ -24,7 +24,12 @@ code=$(curl -sS -m 120 --retry 20 --retry-delay 15 --retry-all-errors -o "$answe
 cat "$answer"
 echo
 if [ "$code" != 200 ]; then
-  echo "factoryd answered ${code:-nothing} at $DEPLOY_URL: the $1 roll of $2 is not done"; exit 1
+  if [ "$revert" = true ]; then ask="to take $1 back from $2"; else ask="to roll $1 to $2"; fi
+  case "$code" in
+    4*) echo "This step asked factoryd $ask. factoryd refused with $code, and $1 stays as it was. The line above says why." ;;
+    *) echo "This step asked factoryd $ask. factoryd gave no answer that settles it (HTTP code ${code:-000}), so nobody knows whether $1 changed. The branch deploy shows what $1 holds." ;;
+  esac
+  exit 1
 fi
 for flag in superseded held; do
   if grep -q "\"$flag\":true" "$answer"; then echo "$flag=true" >>"${GITHUB_OUTPUT:-/dev/null}"; fi

@@ -195,8 +195,8 @@ editing surface, the console shows it read-only.
   staging as seeded. When the project file registers `deploy/prod` too, a
   main run waits 15 minutes on staging, rolls prod and watches it for 10
   minutes. The run takes its own roll back when the environment does not run
-  the image, when the smoke test fails, when an alert began after the roll, or
-  when the job `promote` broke off before it had judged prod. Then it ends red.
+  the image for 5 minutes, when the smoke test fails, when an alert began after
+  the roll, or when the run ended before it had judged prod. Then it ends red.
   The way out is a fix, or the job `staging` run again while main is still at
   the commit: a re-run of `smoke` or `revert` alone stays red. An alert from
   before the roll keeps the image from prod and takes nothing back.
@@ -335,7 +335,7 @@ factoryd for its one run, and factoryd revokes it when the pod ends:
 | a token of the store, `write:package` | `factory-package-push`, member of the team of the same name in `sf` | writes the packages of `sf` | the pods of the code repository's jobs `images` and `project-image` |
 | a token of OpenBao | made by the role `main-images` or `project-images` | signatures with one key ("Image signing") | the same two pods, each its own |
 | a token of the store, `write:package` | `ci-<project>`, member of the team `ci` in the project's organisation | writes the packages of that project | the pod of the project's job `image` |
-| a token of factoryd | none; it lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
+| a token of factoryd | none. It lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
 | the lines of staging's secrets | none | the project's own values, for its smoke test | the pod of the project's job `smoke` |
 | a token of the store, `write:package` | `factory-upstream-copy`, member of the team `upstream-copy` in `upstream` | writes the packages of `upstream` | factoryd's copy pod, which no workflow starts |
 

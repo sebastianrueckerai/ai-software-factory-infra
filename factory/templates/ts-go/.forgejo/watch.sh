@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # watch.sh staging|prod DIGEST SECONDS: watches the environment for SECONDS and
-# judges the image DIGEST, which this run rolled there. A fault is an alert that
-# began after the run first rolled the environment, or a rollout that is not
-# ready in two reads in a row at the end. It goes to the step's outputs as
-# fault=<text>, and the step ends green, since Forgejo passes no output of a
-# failed job. Without a fault the output is clear=true.
+# judges the image DIGEST, which this run rolled there. SECONDS count from the
+# environment's newest roll of this run. A fault is an alert that began after the
+# run first rolled the environment, or a rollout that is not ready for 5 minutes
+# without a break. It goes to the step's outputs as fault=<text>, and the step ends
+# green, since Forgejo passes no output of a failed job. Without a fault the
+# output is clear=true.
 # An alert from before the roll is no fault of the image. It keeps staging's
 # image from prod, and prod's watch passes over it: the image can be the one
 # that ends it. The time of the first roll comes from the branch deploy, so a job
@@ -27,8 +28,10 @@ answer=$(mktemp)
 url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=$namespace&digest=$digest&commit=$GITHUB_SHA"
 
 git_read fetch -q --no-tags --depth 50 "$repository" deploy
-rolled=$(git log --format='%ct %s' FETCH_HEAD | sed -nE "s/^([0-9]+) Roll $env to ${GITHUB_SHA::7}\$/\1/p" | tail -n 1)
-rolled=${rolled:-$(date +%s)}
+rolls=$(git log --format='%ct %s' FETCH_HEAD | sed -nE "s/^([0-9]+) Roll $env to ${GITHUB_SHA::7}\$/\1/p")
+start=$(date +%s)
+newest=$(sed -n 1p <<<"$rolls") rolled=$(tail -n 1 <<<"$rolls")
+newest=${newest:-$start} rolled=${rolled:-$start}
 
 # read_alerts prints one word and the alerts it stands for: fresh (began after
 # the roll), late (the rollout is not ready), old (began before the roll), clear
@@ -50,19 +53,27 @@ read_alerts() {
   ' "$answer" "$rolled" || echo "the factory's answer is no JSON list, so the watch reads again" >&2
 }
 
-end=$(($(date +%s) + seconds))
-last='' state=''
+end=$((newest + seconds))
+if [ "$end" -lt "$start" ]; then end=$start; fi
+late=''
 while :; do
   now=$(date +%s)
   state=$(read_alerts)
   case "$state" in
     fresh*) break ;;
-    late*) if [ "$now" -ge "$end" ] && [ "${last%% *}" = late ]; then break; fi ;;
-    old* | clear*) if [ "$now" -ge "$end" ]; then break; fi ;;
+    late*)
+      late=${late:-$now}
+      if [ $((now - late)) -ge 300 ]; then break; fi
+      ;;
+    old* | clear*)
+      late=''
+      if [ "$now" -ge "$end" ]; then break; fi
+      ;;
+    *) late='' ;;
   esac
-  last=$state
   if [ "$now" -ge $((end + 300)) ]; then
-    state=; break
+    state=''
+    break
   fi
   # factoryd serves one answer for 30 seconds
   sleep 45
@@ -80,7 +91,7 @@ fi
 found=${state#* }
 case "$env $state" in
   *" fresh "*) fault="an alert began in $env after its roll: $found" ;;
-  *" late "*) fault="$env does not run the image: $found" ;;
+  *" late "*) fault="$env did not run the image for 5 minutes: $found" ;;
   "staging old "*)
     echo "An alert that began before this run's roll still fires in staging, so prod stays: $found"
     echo "The roll is not taken back, since it did not cause the alert. End the alert, then run the job staging again."

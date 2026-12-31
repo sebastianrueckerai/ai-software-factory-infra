@@ -61,6 +61,9 @@ class World:
             ("staging", "prod"), lambda _: ""
         )
         self.rolled_at = {"staging": 0, "prod": 0}
+        self.reverted_after = {"staging": 0, "prod": 0}
+        # the step after which promote's runner dies in silence
+        self.dies_after = ""
         self.before_prod_roll: Callable[[], object] = lambda: None
         self.first_prod_roll = self.held = False
         self.notes = []
@@ -233,6 +236,8 @@ class World:
             )
             return
         self.rolled[env], self.runs[env] = not revert, OLD if revert else form["digest"]
+        if revert:
+            self.reverted_after[env] = self.now() - self.rolled_at[env]
         self.rolled_at[env] = self.now()
         subject = "Revert the roll of" if revert else "Roll"
         self.write_deploy(f"{subject} {env} to {self.sha[:7]}")
@@ -267,6 +272,10 @@ class World:
             if name not in again and not again & set(needed):
                 continue
             again.add(name)
+            if name == "revert" and self.dies_after:
+                # Forgejo leaves the jobs after a silent death blocked
+                self.needs[name] = {"result": "blocked", "outputs": {}}
+                continue
             every = self.needs
             self.needs = {n: every[n] for n in needed}
             wanted = self.expression(job.get("if", "success()"), None)
@@ -281,7 +290,12 @@ class World:
         work = Path(tempfile.mkdtemp(dir=self.tmp))
         exported = {}
         for step in job["steps"]:
-            if failed or not self.expression(step.get("if", "True"), steps):
+            wanted = step.get("if", "True")
+            if (
+                failed
+                and "always()" not in wanted
+                or not self.expression(wanted, steps)
+            ):
                 continue
             base = f"http://127.0.0.1:{self.server.server_port}"
             files = {
@@ -319,7 +333,9 @@ class World:
             )
             self.log += f"--- {name}: {step['name']} ({done.returncode})\n{done.stdout}"
             exported |= pairs(files["GITHUB_ENV"])
-            failed = done.returncode != 0
+            failed = failed or done.returncode != 0
+            if name == "promote" and step["name"] == self.dies_after:
+                return {"result": "failure", "outputs": {}}
             if "id" in step:
                 steps[step["id"]] = {"outputs": pairs(files["GITHUB_OUTPUT"])}
         if failed:
@@ -352,6 +368,12 @@ def case(name, want_results, want_runs, results, world, notes=()):
         print(f"FAIL {name}\n  got  {got}\n  want {want}\n{world.log}")
 
 
+def equal(name, got, want):
+    if got != want:
+        FAILED.append(name)
+        print(f"FAIL {name}\n  got  {got}\n  want {want}")
+
+
 def smoke_runs(world):
     f = world.tmp / "smoke-runs"
     return len(f.read_text().splitlines()) if f.exists() else 0
@@ -362,8 +384,8 @@ ERRORS = 'errors: 5xx "rate" above 1 %, größer'
 CLEAN = "success success success skipped"
 FAULT = "success success success failure"
 BROKE = "success success failure failure"
-LATE = "does not run the image: rollout_not_ready: deployment demo is not rolled out"
-UNJUDGED = "prod: the job promote ended before it had judged prod"
+LATE = "did not run the image for 5 minutes: rollout_not_ready: deployment demo is not rolled out"
+UNJUDGED = "prod: the run ended before it had judged prod"
 
 
 def main():
@@ -411,6 +433,11 @@ def main():
     w.alerts["staging"] = [w.alert("errors", START - 1)]
     case("an alert from before staging's roll keeps prod and takes nothing back",
          BROKE, (NEW, OLD), w.run("staging"), w, [UNJUDGED])  # fmt: skip
+    equal(
+        "no claim that the older alert's roll did not hold",
+        "did not hold" in w.log,
+        False,
+    )
     w.alerts["staging"] = []
     case(
         "the image ended the alert", CLEAN, (NEW, NEW), w.run("staging"), w, [UNJUDGED]
@@ -459,6 +486,49 @@ def main():
     w.sees["prod"] = lambda _: "late"
     case("an image that does not start in prod is taken back", FAULT, (NEW, OLD), w.run("staging"), w,
          [f"prod: prod {LATE}"])  # fmt: skip
+    # read at 0, 45 and so on: 315 is the first at least 300 after the first
+    equal("seconds until such an image is taken back", w.reverted_after["prod"], 315)
+    equal(
+        "the log of revert names the fault",
+        f"This run is red: prod {LATE}.\n" in w.log,
+        True,
+    )
+
+    w = new()
+    w.dies_after = "roll prod"
+    w.run("staging")
+    w.dies_after = ""
+    (w.tmp / "smoke-red").touch()
+    case("an unjudged prod is taken back when the re-run ends before promote",
+         "success failure skipped failure", (OLD, OLD), w.run("staging"), w,
+         ["staging: the smoke test failed", UNJUDGED])  # fmt: skip
+
+    # promote's runner dies after prod's roll, and a plan holds prod by the re-run
+    note = f"prod: an alert began in prod after its roll: {ERRORS}"
+    w = new()
+    w.dies_after = "roll prod"
+    died = "success success failure blocked"
+    case("a runner that dies in silence", died, (NEW, NEW), w.run("staging"), w)
+    w.dies_after, w.held = "", True
+    w.sees["prod"] = lambda _: "alert"
+    began = w.now()
+    case("the re-run judges prod first", FAULT, (NEW, OLD), w.run("staging"), w, [note])
+    equal("seconds that the re-run waited", w.now() - began, 0)
+    w = new()
+    w.dies_after = "roll prod"
+    w.run("staging")
+    w.dies_after = ""
+    began = w.now()
+    case(
+        "a good image is watched to its 10 minutes",
+        CLEAN,
+        (NEW, NEW),
+        w.run("staging"),
+        w,
+    )
+    # the reads at 0, 45 and so on: 630 is the first at least 600 after the roll
+    equal("seconds of that watch", w.now() - began, 630)
+
     w = new()
     w.sees["prod"] = lambda t: (
         "late" if t < 60 or 600 <= t < 640 else "down" if t < 600 else ""
@@ -501,6 +571,14 @@ def main():
         w.run("staging"),
         w,
         [UNJUDGED, note],
+    )
+
+    equal(
+        "revert's last words after a refusal name the fault",
+        w.log.rsplit("--- revert: revert prod", 1)[1].count(
+            f"This run is red: {note.removeprefix('prod: ')}."
+        ),
+        1,
     )
 
     w = new()
@@ -554,7 +632,7 @@ def main():
     w.sees["staging"] = lambda _: "late"
     case("an image that does not start in staging is taken back",
          "failure skipped skipped failure", (OLD, OLD), w.run("staging"), w,
-         ["staging: staging did not run the image"])  # fmt: skip
+         ["staging: staging did not run the image", UNJUDGED])  # fmt: skip
 
     for envs, results in (
         (1, "success failure failure"),
@@ -562,14 +640,14 @@ def main():
     ):
         w = new(envs)
         (w.tmp / "smoke-red").touch()
-        note = "staging: the smoke test failed"
+        notes = ["staging: the smoke test failed", UNJUDGED][:envs]
         case(
             f"a red smoke test takes staging back, {envs} environments",
             results,
             (OLD, OLD),
             w.run("staging"),
             w,
-            [note],
+            notes,
         )
 
     # the case above goes on: the test would pass on the image that the revert brought back
@@ -580,7 +658,7 @@ def main():
         (OLD, OLD),
         w.run("smoke"),
         w,
-        [note, note],
+        notes * 2,
     )
     if smoke_runs(w) != 1:
         FAILED.append("smoke")
@@ -591,7 +669,7 @@ def main():
         (NEW, NEW),
         w.run("staging"),
         w,
-        [note, note],
+        notes * 2,
     )
 
     if sorted(WORKFLOWS[0]["jobs"]) != ["checks"]:
