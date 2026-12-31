@@ -120,7 +120,9 @@ class World:
             env=os.environ
             | dict.fromkeys(
                 ("GIT_AUTHOR_DATE", "GIT_COMMITTER_DATE"), f"{self.now()} +0000"
-            ),
+            )
+            # no machine's own git settings, so the test runs the same everywhere
+            | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
         )
 
     def sleep(self, seconds):
