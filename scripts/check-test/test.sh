@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Offline test of the repository's check in a scratch copy of the tracked files, with files
-# that .gitignore names and that hold a secret, then the tests of the project template's check and update.
+# that .gitignore names and that hold a secret, then the tests of the project template's check, update and main run.
 # Needs the programs of the check and a Go toolchain on PATH.
 #   bash scripts/check-test/test.sh
 set -euo pipefail
@@ -48,3 +48,4 @@ bash check unknown >/dev/null 2>&1 || status=$?
 }
 bash "$here/factory/templates/ts-go/check_test.sh"
 bash "$here/factory/templates/ts-go/factory/update_test.sh"
+/usr/bin/python3 "$here/scripts/project-ci-test/test.py"
