@@ -4,16 +4,17 @@
 # smoke, the one job staging admits; one that registers
 # deploy/prod as well first asks the factory whether production is held (a
 # plan open on main): held, skip prod and end green, and the factory runs
-# this again once the hold ends; not held, wait 15 minutes, ask whether an
-# alert fires in staging, and on none roll prod, and watch prod 10 minutes
-# for a new alert. A roll that does not hold (staging or prod does not run the
-# image, the smoke test fails, an alert fires in staging after the 15
-# minutes or in prod after its roll) is reverted: the revert job adds a
+# this again once the hold ends; not held, wait 15 minutes, judge staging, and
+# without a fault roll prod and watch it 10 minutes (.forgejo/watch.sh). A roll
+# that does not hold (the environment does not run the image, the smoke test
+# fails, an alert began after the roll, promote broke off before it had judged
+# prod) is reverted: the revert job adds a
 # revert commit on deploy, so Flux runs the earlier image again, and the run
 # ends red. Every roll is a commit of factoryd on the deploy branch, which
 # .forgejo/roll.sh asks for; Flux tracks deploy.
 # Forgejo passes no output of a failed job. So the job promote ends green when it
 # finds a fault, names it in an output, and the job revert ends the run red.
+# The way out of a red run is a fix, or the job staging run again.
 # No workflow names a secret. factoryd makes each job's pod. It gives the jobs
 # image, staging, smoke, promote and revert of a push to main the logins of
 # that one job, as files in RUN_LOGINS, which end with the pod. A job by
@@ -187,7 +188,7 @@ jobs:
           if [ "$holds" != "$DIGEST" ]; then
             echo "Staging holds the image ${holds:-of no run}. This run built $DIGEST."
             echo "This run's roll was taken back, or another run rolled staging. The smoke test did not run, because it would test the other image."
-            echo "Run the job staging again. It rolls this run's image, and the smoke test follows. If an earlier attempt of this job failed, its log says why."
+            echo "If main is still at this commit, run the job staging again: it rolls this run's image, and the smoke test follows. If main moved on, its newest run rolls and tests its own image. If an earlier attempt of this job failed, its log says why."
             exit 1
           fi
       - name: smoke test [[index .Namespaces "deploy/staging"]] (deploy/smoke.sh)
@@ -209,7 +210,7 @@ jobs:
     runs-on: pr-untrusted
     timeout-minutes: 45
     outputs:
-      staging_fault: ${{ steps.staging_alerts.outputs.fault }}
+      staging_fault: ${{ steps.staging_watch.outputs.fault }}
       prod_fault: ${{ steps.prod_watch.outputs.fault }}
     steps:
       - name: the run's commit
@@ -226,9 +227,7 @@ jobs:
           set -uo pipefail
           token=$(cat "$RUN_LOGINS/factory-token")
           url="$FACTORY_URL/projects/[[.Name]]/release?commit=${GITHUB_SHA}"
-          answers=$(mktemp -d)
-          echo "ANSWERS=$answers" >> "$GITHUB_ENV"
-          release=$answers/release.json
+          release=$(mktemp -d)/release.json
           code=$(curl -sS -m 30 -o "$release" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
           if [ "$code" != 200 ]; then
             echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
@@ -246,78 +245,27 @@ jobs:
       - name: wait 15 minutes on staging
         if: steps.release.outputs.held == 'false'
         run: sleep 900
-      - name: ask the factory whether an alert fires in [[index .Namespaces "deploy/staging"]]
-        id: staging_alerts
+      - name: judge the image in [[index .Namespaces "deploy/staging"]]
+        id: staging_watch
         if: steps.release.outputs.held == 'false'
-        run: |
-          set -uo pipefail
-          token=$(cat "$RUN_LOGINS/factory-token")
-          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]"
-          code=$(curl -sS -m 30 -o "$ANSWERS/alerts.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
-          if [ "$code" != 200 ]; then
-            echo "the factory answered ${code:-nothing} at $url; without a 200 there is no promotion"
-            head -c 2000 "$ANSWERS/alerts.json"; echo; exit 1
-          fi
-          if ! fault=$(node -e 'const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!Array.isArray(list)) process.exit(1); console.log(list.map((a) => a.name + ": " + a.summary).join(", ").replace(/\s+/g, " ").slice(0, 300))' "$ANSWERS/alerts.json"); then
-            echo "the factory's answer is no JSON list; without one there is no promotion"; exit 1
-          fi
-          if [ -n "$fault" ]; then
-            echo "Alerts fire in staging, so prod stays. The job revert takes staging's roll back and ends this run red."; cat "$ANSWERS/alerts.json"; echo
-            echo "fault=an alert fired in staging after the 15 minutes: $fault" >> "$GITHUB_OUTPUT"
-          else
-            echo "no alert fires in staging"
-            echo "clear=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: note the alerts of [[index .Namespaces "deploy/prod"]] before the roll
-        if: steps.staging_alerts.outputs.clear == 'true'
-        run: |
-          set -uo pipefail
-          token=$(cat "$RUN_LOGINS/factory-token")
-          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]"
-          code=$(curl -sS -m 30 -o "$ANSWERS/prod-before.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
-          if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; without a 200 there is no baseline for the watch"; head -c 2000 "$ANSWERS/prod-before.json"; echo; exit 1; fi
-          if ! node -e 'if (!Array.isArray(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))) process.exit(1)' "$ANSWERS/prod-before.json"; then
-            echo "the factory's answer is no JSON list; without one there is no baseline for the watch"; exit 1
-          fi
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: bash .forgejo/watch.sh staging "$DIGEST" 0
       - name: roll prod
         # factoryd asks for the hold again as it rolls: a plan may have opened
         # on main in the 15 minutes
         id: prod
-        if: steps.staging_alerts.outputs.clear == 'true'
+        if: steps.staging_watch.outputs.clear == 'true'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: 15 minutes on staging without an alert
         run: bash .forgejo/roll.sh prod "$DIGEST"
-      - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes for the image and a new alert
-        # while no pod runs the digest, the factory answers rollout_not_ready
+      - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes
         id: prod_watch
-        if: steps.staging_alerts.outputs.clear == 'true' && steps.prod.outputs.held != 'true'
+        if: steps.staging_watch.outputs.clear == 'true' && steps.prod.outputs.held != 'true' && steps.prod.outputs.superseded != 'true'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
-        run: |
-          set -uo pipefail
-          token=$(cat "$RUN_LOGINS/factory-token")
-          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/prod"]]&digest=$DIGEST&commit=${GITHUB_SHA}"
-          state=
-          deadline=$(( $(date +%s) + 600 ))
-          while [ "$(date +%s)" -lt "$deadline" ]; do
-            sleep 30
-            code=$(curl -sS -m 30 -o "$ANSWERS/prod-now.json" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
-            if [ "$code" != 200 ]; then echo "the factory answered ${code:-nothing} at $url; the watch reads again"; continue; fi
-            if ! now=$(node -e 'const f = (p) => JSON.parse(require("fs").readFileSync(process.env.ANSWERS + "/" + p, "utf8")); const before = new Set(f("prod-before.json").map((a) => a.name)); const now = f("prod-now.json"); const text = (l) => l.map((a) => a.name + ": " + a.summary).join(", ").replace(/\s+/g, " ").slice(0, 300); const late = now.filter((a) => a.name === "rollout_not_ready"); const fresh = now.filter((a) => a.name !== "rollout_not_ready" && !before.has(a.name)); console.log(fresh.length ? "alert " + text(fresh) : late.length ? "late " + text(late) : "holds")'); then
-              echo "the factory's answer is no JSON list; the watch reads again"; continue
-            fi
-            state=$now
-            case "$state" in "alert "*) break ;; esac
-          done
-          case "$state" in
-            holds) echo "prod runs $DIGEST, and no new alert fired in 10 minutes"; exit 0 ;;
-            "alert "*) fault="a new alert fired in prod in the 10 minutes after its roll: ${state#alert }" ;;
-            "late "*) fault="prod did not run the image 10 minutes after its roll: ${state#late }" ;;
-            *) echo "the factory answered no read of the watch: nobody knows whether an alert fires in prod"; exit 1 ;;
-          esac
-          echo "The roll of prod does not hold: $fault. The job revert takes it back and ends this run red."
-          echo "fault=$fault" >> "$GITHUB_OUTPUT"
+        run: bash .forgejo/watch.sh prod "$DIGEST" 600
 [[- end]]
   revert:
     # a roll that does not hold is taken back on deploy, so Flux runs the
@@ -326,7 +274,8 @@ jobs:
     if: >-
       always() && needs.image.outputs.digest != '' && (
       needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] ||
-      needs.promote.outputs.staging_fault != '' || needs.promote.outputs.prod_fault != ''[[end]])
+      needs.promote.outputs.staging_fault != '' || needs.promote.outputs.prod_fault != '' ||
+      needs.promote.result == 'failure' || needs.promote.result == 'cancelled'[[end]])
     runs-on: pr-untrusted
     steps:
       - name: the run's commit
@@ -339,10 +288,11 @@ jobs:
           git checkout -q --detach FETCH_HEAD
 [[- if index .Namespaces "deploy/prod"]]
       - name: revert prod
-        if: needs.promote.outputs.prod_fault != ''
+        # a job promote that broke off can have rolled prod and not watched it
+        if: needs.promote.outputs.prod_fault != '' || needs.promote.result == 'failure' || needs.promote.result == 'cancelled'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
-          ROLL_NOTE: ${{ needs.promote.outputs.prod_fault }}
+          ROLL_NOTE: ${{ needs.promote.outputs.prod_fault || 'the job promote ended before it had judged prod' }}
         run: bash .forgejo/roll.sh revert prod "$DIGEST"
 [[- end]]
       - name: revert staging
@@ -357,6 +307,7 @@ jobs:
           FAULT: ${{ needs.promote.outputs.staging_fault }}${{ needs.promote.outputs.prod_fault }}
 [[- end]]
         run: |
-          echo "The roll of this run did not hold: ${FAULT:-the log of the red job staging or smoke says why}. The revert step above says what was taken back. Merge a fix, or run the job staging again if the cause lies outside the code."
+          echo "The roll of this run did not hold: ${FAULT:-the log of the red job staging, smoke or promote says why}. The revert step above says what was taken back."
+          echo "Merge a fix. If the cause lies outside the code and main is still at this commit, run the job staging again instead: it rolls this image and tests it."
           exit 1
 [[- end]]

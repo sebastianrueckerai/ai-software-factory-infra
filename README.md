@@ -194,13 +194,20 @@ editing surface, the console shows it read-only.
   check, which CI and the agents run), builds its image and deploys to
   staging as seeded. When the project file registers `deploy/prod` too, a
   main run waits 15 minutes on staging, rolls prod and watches it for 10
-  minutes. The run takes a roll back in an environment that does not run the
-  image, where the smoke test fails or where an alert fires in that time, and
-  it ends red. The smoke test runs only while staging holds the run's own
-  image, so run the job `staging` again after a revert, not the job `smoke`
-  (`scripts/project-ci-test/test.py` runs these jobs against a stand-in of
-  factoryd). Its `AGENTS.md` holds the conventions no check
-  enforces, and `bash check --help` prints the check's usage.
+  minutes. The run takes its own roll back when the environment does not run
+  the image, when the smoke test fails, when an alert began after the roll, or
+  when the job `promote` broke off before it had judged prod. Then it ends red.
+  The way out is a fix, or the job `staging` run again while main is still at
+  the commit: a re-run of `smoke` or `revert` alone stays red. An alert from
+  before the roll keeps the image from prod and takes nothing back.
+  `scripts/project-ci-test/test.py` runs these jobs against a stand-in of
+  factoryd, in `bash check static` and, when the template changed, in
+  `bash check changed`. When a change of the template needs new code, the code
+  goes live first. The template with `deploy/prod` needs the factoryd that
+  leaves this directory out of a project without prod, and that starts a red
+  run again from the job `staging`. The `AGENTS.md` of `ts-go` holds the
+  conventions no check enforces, and `bash check --help` prints the check's
+  usage.
 - `schema/`: the JSON Schemas `factoryd schema --out factory/schema
   --commit <sha>` generates from factoryd's Go types, and `commit`, the
   code commit they come from, which factoryd orders the copies by
