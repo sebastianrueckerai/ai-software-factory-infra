@@ -2,15 +2,16 @@
 # watch.sh staging|prod DIGEST SECONDS: watches the environment for SECONDS and
 # judges the image DIGEST, which this run rolled there. SECONDS count from the
 # environment's newest roll of this run. A fault is an alert that began after the
-# run first rolled the environment, or a rollout that is not ready for 5 minutes
+# run first rolled the environment and at most SECONDS and ROLLOUT_SECONDS (ci.yml)
+# after the newest roll, or a rollout that is not ready for ROLLOUT_SECONDS
 # without a break. It goes to the step's outputs as fault=<text>, and the step ends
 # green, since Forgejo passes no output of a failed job. Without a fault the
 # output is clear=true.
-# An alert from before the roll is no fault of the image. It keeps staging's
+# An alert from before the roll or from after that time is no fault of the image. It keeps staging's
 # image from prod, and prod's watch passes over it: the image can be the one
 # that ends it. The time of the first roll comes from the branch deploy, so a job
 # that runs again still knows an alert that its earlier attempt raised.
-# When main moved on and staging holds another image, it writes neither.
+# When main moved on and the environment holds another image, it writes neither.
 # Registration seeds this file without the executable bit, as roll.sh.
 set -euo pipefail
 env=$1 digest=$2 seconds=$3
@@ -33,8 +34,9 @@ start=$(date +%s)
 newest=$(sed -n 1p <<<"$rolls") rolled=$(tail -n 1 <<<"$rolls")
 newest=${newest:-$start} rolled=${rolled:-$start}
 
-# read_alerts prints one word and the alerts it stands for: fresh (began after
-# the roll), late (the rollout is not ready), old (began before the roll), clear
+# read_alerts prints one word and the alerts it stands for: fresh (began in the
+# time that is judged), late (the rollout is not ready), old (began at another
+# time), clear
 read_alerts() {
   local code
   code=$(curl -sS -m 30 -o "$answer" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
@@ -46,11 +48,11 @@ read_alerts() {
     const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
     const late = list.filter((a) => a.name === "rollout_not_ready");
     const alerts = list.filter((a) => a.name !== "rollout_not_ready");
-    const fresh = alerts.filter((a) => !a.since || Date.parse(a.since) >= process.argv[2] * 1000);
+    const fresh = alerts.filter((a) => !a.since || (Date.parse(a.since) >= process.argv[2] * 1000 && Date.parse(a.since) < process.argv[3] * 1000));
     const [word, found] = fresh.length ? ["fresh", fresh] : late.length ? ["late", late] : alerts.length ? ["old", alerts] : ["clear", []];
     const text = found.map((a) => a.name + ": " + a.summary).join(", ").replace(/\s+/g, " ");
     console.log(word, [...text].slice(0, 250).join(""));
-  ' "$answer" "$rolled" || echo "the factory's answer is no JSON list, so the watch reads again" >&2
+  ' "$answer" "$rolled" $((newest + seconds + ROLLOUT_SECONDS)) || echo "the factory's answer is no JSON list, so the watch reads again" >&2
 }
 
 end=$((newest + seconds))
@@ -63,7 +65,7 @@ while :; do
     fresh*) break ;;
     late*)
       late=${late:-$now}
-      if [ $((now - late)) -ge 300 ]; then break; fi
+      if [ $((now - late)) -ge "$ROLLOUT_SECONDS" ]; then break; fi
       ;;
     old* | clear*)
       late=''
@@ -71,7 +73,7 @@ while :; do
       ;;
     *) late='' ;;
   esac
-  if [ "$now" -ge $((end + 300)) ]; then
+  if [ "$now" -ge $((end + ROLLOUT_SECONDS)) ]; then
     state=''
     break
   fi
@@ -79,11 +81,11 @@ while :; do
   sleep 45
 done
 
-if [ "$env" = staging ] && [ "${state%% *}" != clear ]; then
+if [ "${state%% *}" != clear ]; then
   git_read fetch -q --no-tags --depth 1 "$repository" deploy
   main=$(git_read ls-remote "$repository" refs/heads/main | cut -f1)
-  if [ "$main" != "$GITHUB_SHA" ] && ! git show FETCH_HEAD:deploy/staging/kustomization.yaml | grep -c "^ *digest: $digest\$" >/dev/null; then
-    echo "Main moved past this commit, and staging no longer holds this image. The newest run of main rolls and watches its own image."
+  if [ "$main" != "$GITHUB_SHA" ] && ! git show FETCH_HEAD:"deploy/$env/kustomization.yaml" | grep -c "^ *digest: $digest\$" >/dev/null; then
+    echo "Main moved past this commit, and $env no longer holds this image. The newest run of main rolls and watches its own image."
     exit 0
   fi
 fi
@@ -91,14 +93,14 @@ fi
 found=${state#* }
 case "$env $state" in
   *" fresh "*) fault="an alert began in $env after its roll: $found" ;;
-  *" late "*) fault="$env did not run the image for 5 minutes: $found" ;;
+  *" late "*) fault="the image was not ready in $env for $((ROLLOUT_SECONDS / 60)) minutes: $found" ;;
   "staging old "*)
-    echo "An alert that began before this run's roll still fires in staging, so prod stays: $found"
-    echo "The roll is not taken back, since it did not cause the alert. End the alert, then run the job staging again."
+    echo "An alert fires in staging that this run's roll did not cause, so prod stays: $found"
+    echo "It began before the roll or long after it, so the roll is not taken back. End the alert, then run the job staging again."
     exit 1
     ;;
   *" old "* | *" clear"*)
-    echo "$env runs $digest, and no alert began after its roll"
+    echo "$env runs $digest, and no alert began in the time after its roll that is judged"
     echo "clear=true" >>"$GITHUB_OUTPUT"
     exit 0
     ;;

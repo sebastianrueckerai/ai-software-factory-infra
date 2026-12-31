@@ -195,11 +195,15 @@ editing surface, the console shows it read-only.
   staging as seeded. When the project file registers `deploy/prod` too, a
   main run waits 15 minutes on staging, rolls prod and watches it for 10
   minutes. The run takes its own roll back when the environment does not run
-  the image for 5 minutes, when the smoke test fails, when an alert began after
-  the roll, or when the run ended before it had judged prod. Then it ends red.
-  The way out is a fix, or the job `staging` run again while main is still at
-  the commit: a re-run of `smoke` or `revert` alone stays red. An alert from
-  before the roll keeps the image from prod and takes nothing back.
+  the image within 5 minutes (`ROLLOUT_SECONDS` in `ci.yml`, one bound for both
+  environments), when the smoke test fails, when an alert began in the time after
+  the roll that is judged, or when the run ended before it had judged prod. Then
+  it ends red. A roll of prod that was judged good is recorded on the branch
+  `deploy`, and no re-run takes it back. The way out is a fix, or the job
+  `staging` run again while main is still at the commit: a re-run of `smoke` or
+  `revert` alone stays red. An alert from another time keeps the image from prod
+  and takes nothing back. A push to main does not cancel the run before it, so
+  each run judges its own roll.
   `scripts/project-ci-test/test.py` runs these jobs against a stand-in of
   factoryd, in `bash check static` and, when the template changed, in
   `bash check changed`. When a change of the template needs new code, the code

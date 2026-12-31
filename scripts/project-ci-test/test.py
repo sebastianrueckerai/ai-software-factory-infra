@@ -62,6 +62,9 @@ class World:
         )
         self.rolled_at = {"staging": 0, "prod": 0}
         self.reverted_after = {"staging": 0, "prod": 0}
+        # the seconds that an environment needs to run what deploy holds
+        self.lag = 0
+        self.judged = False
         # the step after which promote's runner dies in silence
         self.dies_after = ""
         self.before_prod_roll: Callable[[], object] = lambda: None
@@ -74,7 +77,7 @@ class World:
         self.git("init", "-q", "-b", "main", str(self.repo))
         self.git("config", "uploadpack.allowAnySHA1InWant", "true")
         (self.repo / ".forgejo").mkdir()
-        for f in "roll.sh", "watch.sh":
+        for f in "roll.sh", "wait.sh", "watch.sh":
             (self.repo / ".forgejo" / f).write_text(render(f".forgejo/{f}", BOTH))
         (self.repo / "deploy").mkdir()
         (self.repo / "deploy/smoke.sh").write_text(
@@ -118,6 +121,9 @@ class World:
             ),
         )
 
+    def sleep(self, seconds):
+        (self.tmp / "clock").write_text(str(self.now() + seconds))
+
     def now(self):
         return int((self.tmp / "clock").read_text())
 
@@ -127,6 +133,8 @@ class World:
 
     def overtake(self):
         """The next push to main has rolled staging. Answers what sees sees."""
+        if self.runs["staging"] == NEXT:
+            return ""
         self.git("commit", "-q", "--allow-empty", "-m", "next")
         self.main = "the next commit"
         self.rolled["staging"], self.runs["staging"] = False, NEXT
@@ -197,6 +205,8 @@ class World:
         if sees == "alert" and not self.alerts[env]:
             self.alerts[env].append(self.alert("errors", self.now()))
         out = list(self.alerts[env])
+        if self.rolled_at[env] and self.now() - self.rolled_at[env] < self.lag:
+            sees = "late"
         if q["digest"] != self.runs[env] or sees == "late":
             out.append(
                 {
@@ -213,7 +223,14 @@ class World:
                 h.rfile.read(int(h.headers["Content-Length"])).decode()
             )
         )
-        env, revert = form["env"], form["revert"] == "true"
+        env, revert = form["env"], "revert" in form
+        same = {"outcome": "as it is", "superseded": False, "held": False}
+        if "judged" in form:
+            if self.rolled[env] and not self.judged:
+                self.judged = True
+                self.write_deploy(f"Keep {env} at {self.sha[:7]}")
+            self.answer(h, 200, same)
+            return
         if revert:
             self.notes.append(f"{env}: {form.get('note', '')}")
         if env == "prod" and not revert:
@@ -227,13 +244,14 @@ class World:
                 )
                 self.answer(h, 200 if moved else 409, body)
                 return
+        if revert and env == "prod" and self.judged:
+            self.answer(h, 200, same)
+            return
         if revert and self.rolled[env] and env == "prod" and self.first_prod_roll:
             self.answer(h, 409, "there is no earlier digest to return to")
             return
         if revert != self.rolled[env]:
-            self.answer(
-                h, 200, {"outcome": "as it is", "superseded": False, "held": False}
-            )
+            self.answer(h, 200, same)
             return
         self.rolled[env], self.runs[env] = not revert, OLD if revert else form["digest"]
         if revert:
@@ -241,7 +259,8 @@ class World:
         self.rolled_at[env] = self.now()
         subject = "Revert the roll of" if revert else "Roll"
         self.write_deploy(f"{subject} {env} to {self.sha[:7]}")
-        self.answer(h, 200, {"outcome": "done", "superseded": False, "held": False})
+        body = {"outcome": "done", "superseded": False, "held": False}
+        self.answer(h, 200, body | ({"returned": OLD} if revert else {}))
 
     # Forgejo's part
 
@@ -317,6 +336,7 @@ class World:
                 "FORGEJO_SERVER_URL": f"file://{self.tmp}/forge",
                 "FORGEJO_REPOSITORY": "demo/demo",
                 "GITHUB_SHA": self.sha,
+                "ROLLOUT_SECONDS": str(WORKFLOWS[2]["env"]["ROLLOUT_SECONDS"]),
                 **{k: str(v) for k, v in files.items()},
                 **exported,
                 **env,
@@ -384,7 +404,7 @@ ERRORS = 'errors: 5xx "rate" above 1 %, größer'
 CLEAN = "success success success skipped"
 FAULT = "success success success failure"
 BROKE = "success success failure failure"
-LATE = "did not run the image for 5 minutes: rollout_not_ready: deployment demo is not rolled out"
+LATE = "rollout_not_ready: deployment demo is not rolled out"
 UNJUDGED = "prod: the run ended before it had judged prod"
 
 
@@ -455,7 +475,7 @@ def main():
     w = new()
     w.sees["staging"] = lambda t: "late" if t >= 900 else ""
     case("a rollout of staging that stays late is one", FAULT, (OLD, OLD), w.run("staging"), w,
-         [f"staging: staging {LATE}"])  # fmt: skip
+         [f"staging: the image was not ready in staging for 5 minutes: {LATE}"])  # fmt: skip
 
     w = new()
     w.alerts["prod"] = [w.alert("old", START - 86400)]
@@ -485,12 +505,13 @@ def main():
     w = new()
     w.sees["prod"] = lambda _: "late"
     case("an image that does not start in prod is taken back", FAULT, (NEW, OLD), w.run("staging"), w,
-         [f"prod: prod {LATE}"])  # fmt: skip
+         [f"prod: the image was not ready in prod for 5 minutes: {LATE}"])  # fmt: skip
     # read at 0, 45 and so on: 315 is the first at least 300 after the first
     equal("seconds until such an image is taken back", w.reverted_after["prod"], 315)
     equal(
         "the log of revert names the fault",
-        f"This run is red: prod {LATE}.\n" in w.log,
+        f"This run is red: the image was not ready in prod for 5 minutes: {LATE}.\n"
+        in w.log,
         True,
     )
 
@@ -585,7 +606,7 @@ def main():
     w.sees["staging"] = lambda t: "alert" if t >= 900 else ""
     w.run("staging")
     w.alerts["staging"] = []
-    late = f"staging: staging {LATE}"
+    late = f"staging: the image was not ready in staging for 5 minutes: {LATE}"
     case(
         "promote run again by hand does not reach prod",
         FAULT,
@@ -670,6 +691,93 @@ def main():
         w.run("staging"),
         w,
         notes * 2,
+    )
+
+    # an alert hours after the roll is another cause's, whoever runs promote again
+    w = new()
+    w.run("staging")
+    w.alerts["prod"] = [w.alert("errors", w.now() + 7200)]
+    w.sleep(10800)
+    case(
+        "promote run again after prod was judged good",
+        CLEAN,
+        (NEW, NEW),
+        w.run("promote"),
+        w,
+    )
+    (w.tmp / "smoke-red").touch()
+    case("a red re-run of smoke leaves prod that was judged good", "success failure skipped failure",
+         (OLD, NEW), w.run("smoke"), w, ["staging: the smoke test failed", UNJUDGED])  # fmt: skip
+    w = new()
+    w.dies_after = "roll prod"
+    w.run("staging")
+    w.dies_after = ""
+    # 600 of the watch and 300 of the rollout are judged
+    w.alerts["prod"] = [w.alert("errors", w.rolled_at["prod"] + 900)]
+    w.sleep(3600)
+    case(
+        "an alert after the judged time does not take an unjudged prod back",
+        CLEAN,
+        (NEW, NEW),
+        w.run("staging"),
+        w,
+    )
+    w = new()
+    w.held = True
+    w.run("staging")
+    w.held = False
+    w.alerts["staging"] = [w.alert("errors", w.now() + 7200)]
+    w.sleep(10800)
+    case(
+        "an alert in the hold keeps prod and leaves staging",
+        BROKE,
+        (NEW, OLD),
+        w.run("promote"),
+        w,
+        [UNJUDGED],
+    )
+
+    # main moves on in prod's 10 minutes, and this run goes on to its judgement
+    equal("the runs of two commits", WORKFLOWS[2]["concurrency"],
+          {"group": "main-${{ github.sha }}", "cancel-in-progress": False})  # fmt: skip
+    for sees, results, prod, notes in (
+        ("", CLEAN, NEW, []),
+        (
+            "alert",
+            FAULT,
+            OLD,
+            [f"prod: an alert began in prod after its roll: {ERRORS}"],
+        ),
+    ):
+        w = new()
+        w.sees["prod"] = lambda t, w=w, sees=sees: (
+            w.overtake() or sees if t >= 100 else ""
+        )
+        case(f"the next run rolls staging in prod's watch, then {sees or 'nothing'}",
+             results, (NEXT, prod), w.run("staging"), w, notes)  # fmt: skip
+
+    w = new()
+    w.lag = 280
+    case(
+        "an image that needs most of the 5 minutes",
+        CLEAN,
+        (NEW, NEW),
+        w.run("staging"),
+        w,
+    )
+    w = new()
+    w.sees["staging"] = lambda t: "late" if t < 360 else ""
+    case("an image that needs more fails before prod", "failure skipped skipped failure", (OLD, OLD), w.run("staging"), w,
+         ["staging: staging did not run the image", UNJUDGED])  # fmt: skip
+
+    w = new()
+    (w.tmp / "smoke-red").touch()
+    w.lag = 60
+    w.run("staging")
+    equal(
+        "revert ends once the earlier image runs",
+        (w.now() - w.rolled_at["staging"], f"staging runs {OLD}\n" in w.log),
+        (60, True),
     )
 
     if sorted(WORKFLOWS[0]["jobs"]) != ["checks"]:

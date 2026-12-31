@@ -1,6 +1,7 @@
 # main: bash check as in pr.yml. A project whose project file registers
 # deploy/staging also builds and pushes the image by digest, rolls staging,
-# waits until staging runs it and runs deploy/smoke.sh against it from the job
+# waits until staging runs it (.forgejo/wait.sh) and runs deploy/smoke.sh
+# against it from the job
 # smoke, the one job staging admits; one that registers
 # deploy/prod as well first asks the factory whether production is held (a
 # plan open on main): held, skip prod and end green, and the factory runs
@@ -30,7 +31,15 @@ name: ci
 on:
   push:
     branches: [main]
+# Without a group Forgejo cancels this run when main moves, and nobody would
+# judge the image that it left in prod. Runs side by side roll in main's order:
+# factoryd rolls staging only for main's head, and prod only to staging's image.
+concurrency:
+  group: main-${{ github.sha }}
+  cancel-in-progress: false
 env:
+  # how long an environment may take to run an image that it was rolled to
+  ROLLOUT_SECONDS: 300
   IMAGE: [[.Image]]
   # the same registry by its in-cluster address; the runner cannot reach
   # the public host
@@ -132,32 +141,10 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
         run: bash .forgejo/roll.sh staging "$DIGEST"
       - name: wait until [[index .Namespaces "deploy/staging"]] runs the image
-        # the factory answers an entry of source factoryd while no pod of the
-        # namespace's Deployments runs the digest (rollout_not_ready)
         if: steps.roll.outputs.superseded != 'true'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
-        run: |
-          set -uo pipefail
-          token=$(cat "$RUN_LOGINS/factory-token")
-          url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=[[index .Namespaces "deploy/staging"]]&digest=$DIGEST&commit=${GITHUB_SHA}"
-          alerts=$(mktemp -d)/alerts.json
-          deadline=$(( $(date +%s) + 600 ))
-          while :; do
-            rm -f "$alerts"
-            code=$(curl -sS -m 30 -o "$alerts" -w '%{http_code}' -H "Authorization: Bearer $token" "$url") || code=""
-            if [ "$code" = 200 ]; then
-              if waiting=$(node -e 'for (const a of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")) || []) if (a.source === "factoryd") console.log(a.summary)' "$alerts" 2>&1); then
-                if [ -z "$waiting" ]; then echo "staging runs $DIGEST"; exit 0; fi
-              else
-                waiting="the factory's answer is not JSON: $waiting"
-              fi
-            else
-              waiting="the factory answered ${code:-nothing} at $url: $(head -c 500 "$alerts" 2>/dev/null)"
-            fi
-            if [ "$(date +%s)" -ge "$deadline" ]; then echo "staging does not run $DIGEST after 10 minutes:"; echo "$waiting"; exit 1; fi
-            sleep 10
-          done
+        run: bash .forgejo/wait.sh staging "$DIGEST" "$GITHUB_SHA"
   smoke:
     # a superseded run did not wait for its digest; the newer run smoke-tests.
     # Forgejo reads an if without a status function as always(), not success()
@@ -222,8 +209,9 @@ jobs:
             git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
       - name: read whether an earlier attempt of this run left its image in prod
-        # its watch broke off, so the watch below comes first: no hold and no
-        # second wait on staging leaves prod unjudged
+        # judged good, it ends this job. Judged by nobody, its watch broke off, so
+        # the watch below comes first: no hold and no second wait on staging
+        # leaves prod unjudged
         id: earlier
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
@@ -232,17 +220,23 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
             git fetch -q --no-tags --depth 50 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" deploy
-          newest=$(git log --format=%s FETCH_HEAD | sed -nE '/^(Roll|Revert the roll of) prod to /p' | sed -n 1p)
+          newest=$(git log --format=%s FETCH_HEAD | sed -nE '/^(Roll prod to|Revert the roll of prod to|Keep prod at) /p' | sed -n 1p)
           holds=$(git show FETCH_HEAD:deploy/prod/kustomization.yaml 2>/dev/null | sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p') || holds=
-          if [ "$newest" = "Roll prod to ${GITHUB_SHA::7}" ] && [ "$holds" = "$DIGEST" ]; then
-            echo "An earlier attempt of this run rolled prod to this image, so this attempt judges prod at once."
-            echo "rolled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Prod does not hold a roll of this run."
-          fi
+          if [ "$holds" != "$DIGEST" ]; then newest=; fi
+          case "$newest" in
+            "Keep prod at ${GITHUB_SHA::7}")
+              echo "An earlier attempt of this run rolled prod to this image and judged it good. Nothing is left to do."
+              echo "state=judged" >> "$GITHUB_OUTPUT" ;;
+            "Roll prod to ${GITHUB_SHA::7}")
+              echo "An earlier attempt of this run rolled prod to this image, so this attempt judges prod at once."
+              echo "state=rolled" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "Prod does not hold a roll of this run."
+              echo "state=none" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: ask the factory whether production is held
         id: release
-        if: steps.earlier.outputs.rolled != 'true'
+        if: steps.earlier.outputs.state == 'none'
         run: |
           set -uo pipefail
           token=$(cat "$RUN_LOGINS/factory-token")
@@ -270,7 +264,7 @@ jobs:
         if: steps.release.outputs.held == 'false'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
-        run: bash .forgejo/watch.sh staging "$DIGEST" 0
+        run: bash .forgejo/watch.sh staging "$DIGEST" 900
       - name: roll prod
         # factoryd asks for the hold again as it rolls: a plan may have opened
         # on main in the 15 minutes
@@ -282,10 +276,17 @@ jobs:
         run: bash .forgejo/roll.sh prod "$DIGEST"
       - name: watch [[index .Namespaces "deploy/prod"]] 10 minutes
         id: prod_watch
-        if: steps.earlier.outputs.rolled == 'true' || (steps.staging_watch.outputs.clear == 'true' && steps.prod.outputs.held != 'true' && steps.prod.outputs.superseded != 'true')
+        if: steps.earlier.outputs.state == 'rolled' || (steps.staging_watch.outputs.clear == 'true' && steps.prod.outputs.held != 'true' && steps.prod.outputs.superseded != 'true')
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
         run: bash .forgejo/watch.sh prod "$DIGEST" 600
+      - name: record that the image in prod is judged good
+        # from here on factoryd takes this roll back no more
+        if: steps.prod_watch.outputs.clear == 'true'
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+          ROLL_NOTE: 10 minutes without an alert
+        run: bash .forgejo/roll.sh judged prod "$DIGEST"
 [[- end]]
   revert:
     # a roll that does not hold is taken back on deploy, so Flux runs the
@@ -307,13 +308,21 @@ jobs:
             git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
       - name: revert staging
+        id: staging
         if: needs.staging.result == 'failure' || needs.smoke.result == 'failure'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_fault != ''[[end]]
         env:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: ${{ needs.smoke.result == 'failure' && 'the smoke test failed' || needs.staging.result == 'failure' && 'staging did not run the image'[[if index .Namespaces "deploy/prod"]] || needs.promote.outputs.staging_fault[[end]] }}
         run: bash .forgejo/roll.sh revert staging "$DIGEST"
+      - name: wait until [[index .Namespaces "deploy/staging"]] runs the earlier image
+        # else a re-run could test pods that the revert is about to replace
+        if: steps.staging.outputs.returned != ''
+        env:
+          RETURNED: ${{ steps.staging.outputs.returned }}
+        run: bash .forgejo/wait.sh staging "$RETURNED"
 [[- if index .Namespaces "deploy/prod"]]
       - name: revert prod
+        id: prod
         # a run without a green promote can have rolled prod in an earlier
         # attempt and judged it in none; factoryd takes back only its own roll
         if: always() && (needs.promote.outputs.prod_fault != '' || needs.promote.result != 'success')
@@ -321,6 +330,11 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
           ROLL_NOTE: ${{ needs.promote.outputs.prod_fault || 'the run ended before it had judged prod' }}
         run: bash .forgejo/roll.sh revert prod "$DIGEST"
+      - name: wait until [[index .Namespaces "deploy/prod"]] runs the earlier image
+        if: always() && steps.prod.outputs.returned != ''
+        env:
+          RETURNED: ${{ steps.prod.outputs.returned }}
+        run: bash .forgejo/wait.sh prod "$RETURNED"
 [[- end]]
       - name: the run stays red
         # also after a revert that factoryd refused
