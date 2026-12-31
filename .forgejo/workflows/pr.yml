@@ -28,7 +28,7 @@ jobs:
       - name: the configuration check, without the store
         run: PATH=/var/run/factoryd:$PATH scripts/config-check offline
       - name: bash check static
-        # not for the factory's return of a bad move: it must not wait for the
+        # not for a pull request that brings a part's old version back: it must not wait for the
         # module proxy, the store and npm, which that move may have broken
         if: always() && !startsWith(github.head_ref, 'factory/part-return-')
         run: |
