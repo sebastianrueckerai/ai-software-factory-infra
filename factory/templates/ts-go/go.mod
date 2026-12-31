@@ -1,4 +1,4 @@
-module [[.Image]]
+module "[[.Image]]"
 
 go 1.25.0
 
