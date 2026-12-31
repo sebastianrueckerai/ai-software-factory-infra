@@ -1,8 +1,7 @@
 # main: bash check as in pr.yml. A project whose project file registers
 # deploy/staging also builds and pushes the image by digest, rolls staging,
 # waits until staging runs it (.forgejo/wait.sh) and runs deploy/smoke.sh
-# against it from the job
-# smoke, the one job staging admits; one that registers
+# against it from the job smoke, the one job staging admits; one that registers
 # deploy/prod as well first asks the factory whether production is held (a
 # plan open on main): held, skip prod and end green, and the factory runs
 # this again once the hold ends; not held, wait 15 minutes, judge staging, and
@@ -125,7 +124,7 @@ jobs:
     needs: image
     runs-on: pr-untrusted
     outputs:
-      superseded: ${{ steps.roll.outputs.superseded }}
+      superseded: ${{ steps.roll.outputs.superseded || steps.wait.outputs.superseded }}
     steps:
       - name: the run's commit
         run: |
@@ -141,6 +140,7 @@ jobs:
           DIGEST: ${{ needs.image.outputs.digest }}
         run: bash .forgejo/roll.sh staging "$DIGEST"
       - name: wait until [[index .Namespaces "deploy/staging"]] runs the image
+        id: wait
         if: steps.roll.outputs.superseded != 'true'
         env:
           DIGEST: ${{ needs.image.outputs.digest }}

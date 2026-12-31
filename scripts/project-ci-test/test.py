@@ -77,7 +77,7 @@ class World:
         self.git("init", "-q", "-b", "main", str(self.repo))
         self.git("config", "uploadpack.allowAnySHA1InWant", "true")
         (self.repo / ".forgejo").mkdir()
-        for f in "roll.sh", "wait.sh", "watch.sh":
+        for f in "overtaken.sh", "roll.sh", "wait.sh", "watch.sh":
             (self.repo / ".forgejo" / f).write_text(render(f".forgejo/{f}", BOTH))
         (self.repo / "deploy").mkdir()
         (self.repo / "deploy/smoke.sh").write_text(
@@ -755,6 +755,11 @@ def main():
         )
         case(f"the next run rolls staging in prod's watch, then {sees or 'nothing'}",
              results, (NEXT, prod), w.run("staging"), w, notes)  # fmt: skip
+
+    w = new()
+    w.sees["staging"] = lambda t: w.overtake() or "late"
+    case("the next run rolls staging before it runs this image", "success skipped skipped skipped",
+         (NEXT, OLD), w.run("staging"), w)  # fmt: skip
 
     w = new()
     w.lag = 280

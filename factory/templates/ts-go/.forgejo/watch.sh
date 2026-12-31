@@ -11,7 +11,7 @@
 # image from prod, and prod's watch passes over it: the image can be the one
 # that ends it. The time of the first roll comes from the branch deploy, so a job
 # that runs again still knows an alert that its earlier attempt raised.
-# When main moved on and the environment holds another image, it writes neither.
+# When a newer run overtook this one (overtaken.sh), it writes neither.
 # Registration seeds this file without the executable bit, as roll.sh.
 set -euo pipefail
 env=$1 digest=$2 seconds=$3
@@ -21,14 +21,12 @@ case "$env" in
 esac
 repository=$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git
 auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
-git_read() {
-  GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" git "$@"
-}
 token=$(cat "$RUN_LOGINS/factory-token")
 answer=$(mktemp)
 url="$FACTORY_URL/projects/[[.Name]]/alerts?namespace=$namespace&digest=$digest&commit=$GITHUB_SHA"
 
-git_read fetch -q --no-tags --depth 50 "$repository" deploy
+GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+  git fetch -q --no-tags --depth 50 "$repository" deploy
 rolls=$(git log --format='%ct %s' FETCH_HEAD | sed -nE "s/^([0-9]+) Roll $env to ${GITHUB_SHA::7}\$/\1/p")
 start=$(date +%s)
 newest=$(sed -n 1p <<<"$rolls") rolled=$(tail -n 1 <<<"$rolls")
@@ -81,14 +79,7 @@ while :; do
   sleep 45
 done
 
-if [ "${state%% *}" != clear ]; then
-  git_read fetch -q --no-tags --depth 1 "$repository" deploy
-  main=$(git_read ls-remote "$repository" refs/heads/main | cut -f1)
-  if [ "$main" != "$GITHUB_SHA" ] && ! git show FETCH_HEAD:"deploy/$env/kustomization.yaml" | grep -c "^ *digest: $digest\$" >/dev/null; then
-    echo "Main moved past this commit, and $env no longer holds this image. The newest run of main rolls and watches its own image."
-    exit 0
-  fi
-fi
+if [ "${state%% *}" != clear ] && bash .forgejo/overtaken.sh "$env" "$digest"; then exit 0; fi
 
 found=${state#* }
 case "$env $state" in
