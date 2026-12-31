@@ -192,8 +192,32 @@ editing surface, the console shows it read-only.
   data. `ts-go` is a TypeScript single-page frontend and a Go API in one
   image: a minimal app that passes `bash check` (the repository's one
   check, which CI and the agents run), builds its image and deploys to
-  staging as seeded. Its `AGENTS.md` holds the conventions no check
-  enforces, and `bash check --help` prints the check's usage.
+  staging as seeded. A main run judges a roll with the template's `watch.sh`:
+  the script watches the environment's alerts and whether its pods are ready,
+  and then says whether the roll holds. When the project file registers
+  `deploy/prod` too, a main run waits 15 minutes on staging and judges
+  staging. Then it rolls prod, watches it for 10 minutes and judges it. The
+  run takes its own roll back in each of these cases:
+  - The environment does not run the image within 5 minutes (`ROLLOUT_SECONDS`
+    in `ci.yml`, one bound for both environments).
+  - The smoke test fails.
+  - An alert began after the roll and before the run judged it.
+  - The run ended before it had judged prod.
+
+  Then it ends red. factoryd records a roll of prod that the run judged good on
+  the branch `deploy`, and no re-run takes it back. The way out is a fix, or the job
+  `staging` run again while main is still at the commit: a re-run of `smoke` or
+  `revert` alone stays red. An alert in staging from before the roll keeps prod as
+  it is and takes nothing back. A push to main does not cancel the run before it, so
+  each run judges its own roll.
+  `scripts/project-ci-test/test.py` runs these jobs against a stand-in of
+  factoryd, in `bash check static` and, when the template changed, in
+  `bash check changed`. When a change of the template needs new code, the code
+  goes live first. The template with `deploy/prod` needs the factoryd that
+  leaves this directory out of a project without prod, and that starts a red
+  run again from the job `staging`. The `AGENTS.md` of `ts-go` holds the
+  conventions no check enforces, and `bash check --help` prints the check's
+  usage.
 - `schema/`: the JSON Schemas `factoryd schema --out factory/schema
   --commit <sha>` generates from factoryd's Go types, and `commit`, the
   code commit they come from, which factoryd orders the copies by
@@ -321,7 +345,7 @@ factoryd for its one run, and factoryd revokes it when the pod ends:
 | a token of the store, `write:package` | `factory-package-push`, member of the team of the same name in `sf` | writes the packages of `sf` | the pods of the code repository's jobs `images` and `project-image` |
 | a token of OpenBao | made by the role `main-images` or `project-images` | signatures with one key ("Image signing") | the same two pods, each its own |
 | a token of the store, `write:package` | `ci-<project>`, member of the team `ci` in the project's organisation | writes the packages of that project | the pod of the project's job `image` |
-| a token of factoryd | none; it lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
+| a token of factoryd | none. It lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
 | the lines of staging's secrets | none | the project's own values, for its smoke test | the pod of the project's job `smoke` |
 | a token of the store, `write:package` | `factory-upstream-copy`, member of the team `upstream-copy` in `upstream` | writes the packages of `upstream` | factoryd's copy pod, which no workflow starts |
 
