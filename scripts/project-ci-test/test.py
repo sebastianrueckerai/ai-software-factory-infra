@@ -137,7 +137,7 @@ class World:
         """The next push to main has rolled staging. Answers what sees sees."""
         if self.runs["staging"] == NEXT:
             return ""
-        self.git("commit", "-q", "--allow-empty", "-m", "next")
+        self.commit("next")
         self.main = "the next commit"
         self.rolled["staging"], self.runs["staging"] = False, NEXT
         self.write_deploy("Roll staging to 1111111")
