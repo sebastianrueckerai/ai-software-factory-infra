@@ -111,6 +111,9 @@ no_empty_root() {
   return $bad
 }
 
+# the main run of the project template, on the whole template
+project_ci_test() { /usr/bin/python3 scripts/project-ci-test/test.py; }
+
 step "empty root files" no_empty_root
 step shellcheck over_shell shellcheck
 step shfmt over_shell "${shfmt[@]}" -i 2 -ci -d
@@ -121,4 +124,5 @@ step yamlfmt over '\.ya?ml$' "${yamlfmt[@]}" -lint
 step hadolint over '(^|/)Dockerfile[^/]*$' hadolint
 step kube-linter kube_linter_check
 step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
+step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/' project_ci_test
 finish
