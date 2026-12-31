@@ -863,7 +863,7 @@
         },
         "stall": {
           "type": "string",
-          "description": "Stall is how long a run or a required context may stay pending before the chain is stalled; absent: 30m.",
+          "description": "Stall is how long a run or a required context may stay pending before the chain is stalled; absent: 30m, and 60m for a project with a prod environment.",
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
         }
       },
