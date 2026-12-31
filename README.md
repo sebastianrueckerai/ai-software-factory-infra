@@ -195,7 +195,9 @@ editing surface, the console shows it read-only.
   staging as seeded. When the project file registers `deploy/prod` too, a
   main run waits 15 minutes on staging, rolls prod and watches it for 10
   minutes. The run takes a roll back in an environment that does not run the
-  image or where an alert fires in that time, and it ends red
+  image, where the smoke test fails or where an alert fires in that time, and
+  it ends red. The smoke test runs only while staging holds the run's own
+  image, so run the job `staging` again after a revert, not the job `smoke`
   (`scripts/project-ci-test/test.py` runs these jobs against a stand-in of
   factoryd). Its `AGENTS.md` holds the conventions no check
   enforces, and `bash check --help` prints the check's usage.

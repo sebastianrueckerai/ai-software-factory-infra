@@ -160,7 +160,7 @@ jobs:
   smoke:
     # a superseded run did not wait for its digest; the newer run smoke-tests.
     # Forgejo reads an if without a status function as always(), not success()
-    needs: [staging]
+    needs: [image, staging]
     if: success() && needs.staging.outputs.superseded != 'true'
     # staging admits this job's pod, and no other job's
     runs-on: pr-untrusted
@@ -173,6 +173,23 @@ jobs:
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
             git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
+      - name: check that staging still holds this run's image
+        # a revert took it away, or another run rolled: the smoke test would
+        # judge that image and turn this run green
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)
+          GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
+            git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" deploy
+          holds=$(git show FETCH_HEAD:deploy/staging/kustomization.yaml | sed -nE 's/^ *digest: (sha256:[0-9a-f]{64})$/\1/p') || holds=
+          if [ "$holds" != "$DIGEST" ]; then
+            echo "Staging holds the image ${holds:-of no run}. This run built $DIGEST."
+            echo "This run's roll was taken back, or another run rolled staging. The smoke test did not run, because it would test the other image."
+            echo "Run the job staging again. It rolls this run's image, and the smoke test follows. If an earlier attempt of this job failed, its log says why."
+            exit 1
+          fi
       - name: smoke test [[index .Namespaces "deploy/staging"]] (deploy/smoke.sh)
         env:
           STAGING_URL: http://[[.Name]].[[index .Namespaces "deploy/staging"]].svc.cluster.local:8080

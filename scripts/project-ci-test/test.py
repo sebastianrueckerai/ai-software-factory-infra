@@ -309,6 +309,11 @@ def case(name, want_results, want_runs, results, world, notes=()):
         print(f"FAIL {name}\n  got  {got}\n  want {want}\n{world.log}")
 
 
+def smoke_runs(world):
+    f = world.tmp / "smoke-runs"
+    return len(f.read_text().splitlines()) if f.exists() else 0
+
+
 ALERT = {"name": "errors", "source": "signoz", "summary": "5xx rate\nabove 1 %"}
 
 
@@ -426,6 +431,28 @@ def main():
             w,
             [note],
         )
+
+    # the case above goes on: the test would pass on the image that the revert brought back
+    (w.tmp / "smoke-red").unlink()
+    case(
+        "the failed jobs of that run stay red",
+        "success failure skipped failure",
+        (OLD, OLD),
+        w.run("smoke"),
+        w,
+        [note, note],
+    )
+    if smoke_runs(w) != 1:
+        FAILED.append("smoke")
+        print("FAIL the smoke test ran against another run's image")
+    case(
+        "the job staging run again rolls and tests the image",
+        "success success success skipped",
+        (NEW, NEW),
+        w.run("staging"),
+        w,
+        [note, note],
+    )
 
     if sorted(WORKFLOWS[0]["jobs"]) != ["checks"]:
         FAILED.append("jobs")
