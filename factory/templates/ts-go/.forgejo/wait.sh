@@ -27,11 +27,11 @@ while :; do
   else
     waiting="the factory's answer is not JSON: $waiting"
   fi
+  if bash .forgejo/overtaken.sh "$env" "$digest"; then
+    echo "superseded=true" >>"$GITHUB_OUTPUT"
+    exit 0
+  fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
-    if bash .forgejo/overtaken.sh "$env" "$digest"; then
-      echo "superseded=true" >>"$GITHUB_OUTPUT"
-      exit 0
-    fi
     echo "$env does not run $digest, or its rollout is not ready, after $((ROLLOUT_SECONDS / 60)) minutes:"
     echo "$waiting"
     exit 1

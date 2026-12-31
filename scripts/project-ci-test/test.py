@@ -794,6 +794,7 @@ def main():
     w.sees["staging"] = lambda t: w.overtake() or "late"
     case("the next run rolls staging before it runs this image", "success skipped skipped success",
          (NEXT, OLD), w.run("staging"), w, [UNJUDGED])  # fmt: skip
+    equal("seconds that its job staging waited", w.now() - START, 0)
 
     w = new()
     w.lag = 280
