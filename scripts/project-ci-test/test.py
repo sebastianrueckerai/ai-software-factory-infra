@@ -649,6 +649,8 @@ def main():
         w.run("staging"),
         w,
     )
+    # the clock moves in the 15 minutes alone: the first read ends the watch
+    equal("seconds of an overtaken run", w.now() - START, 900)
     w = new()
     w.before_prod_roll = w.overtake
     case(

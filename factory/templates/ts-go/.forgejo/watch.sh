@@ -61,6 +61,7 @@ while :; do
   case "$state" in
     fresh*) break ;;
     late*)
+      if bash .forgejo/overtaken.sh "$env" "$digest"; then exit 0; fi
       late=${late:-$now}
       if [ $((now - late)) -ge "$ROLLOUT_SECONDS" ]; then break; fi
       ;;
