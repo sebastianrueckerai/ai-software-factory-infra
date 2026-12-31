@@ -663,6 +663,87 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     echo "flux-system/forgejo-commit-status: created (${#tok} chars)"
     unset tok
   fi
+  # The logins that a project's workflows read before factoryd gave each job the
+  # logins of its run: seven Actions secrets, the store token of its CI user and
+  # the roll's deploy key. A restored database can bring them back. A project
+  # whose main still names one of the seven keeps all of them.
+  static_logins=(REGISTRY_USER REGISTRY_PASSWORD FACTORY_READ_TOKEN DEPLOY_KEY FACTORY_SSH_HOST_KEY STAGING_URL STAGING_SECRETS)
+  # <path under the API>: the list it answers, [] for none there; fails on any other answer
+  fj_list() {
+    local got code
+    got=$(fj -w '\n%{http_code}' "$FJ/$1") || return 1
+    code=${got##*$'\n'} got=${got%$'\n'*}
+    [ "$code" != 404 ] || got='[]'
+    [[ $code == 200 || $code == 404 ]] && jq -ce 'arrays' <<<"$got"
+  }
+  # <repository>: prints yes when a workflow on main names one of the seven
+  # (factoryd's namesStaticLogins); fails when it cannot be read
+  names_static_logins() {
+    local dir shas sha blob text names
+    names=$(IFS='|' && echo "${static_logins[*]}")
+    for dir in .forgejo .gitea .github; do
+      shas=$(fj_list "repos/$1/contents/$dir/workflows?ref=main") || return 1
+      shas=$(jq -r '.[] | select(.type != "dir") | .sha' <<<"$shas") || return 1
+      for sha in $shas; do
+        blob=$(fj --fail "$FJ/repos/$1/git/blobs/$sha") || return 1
+        text=$(jq -er '.content | strings' <<<"$blob" | base64 -d | tr -d '\0') || return 1
+        if grep -qziE "\bsecrets\s*(\.|\[\s*['\"])\s*($names)\b" <<<"$text"; then
+          echo yes
+          return
+        fi
+      done
+    done
+  }
+  # <repository> <CI user>: prints what is left of the logins, by name
+  static_logins_left() {
+    local got
+    got=$(fj_list "repos/$1/actions/secrets?limit=50") || return 1
+    jq -r '.[].name | select(IN($ARGS.positional[])) | "the Actions secret " + .' --args "${static_logins[@]}" <<<"$got" || return 1
+    got=$(fj_list "repos/$1/keys?limit=50") || return 1
+    jq -r '.[] | select(.title == "factory-roll") | "the deploy key factory-roll \(.id)"' <<<"$got" || return 1
+    got=$(fj_list "users/$2/tokens?sudo=$2&limit=50") || return 1
+    jq -r '.[] | select(.name == "registry") | "the token registry of '"$2"'"' <<<"$got"
+  }
+  refused=
+  for file in "$(dirname "$0")"/../factory/projects/*.yaml; do
+    grep -qE '^objects: factory( |$)' "$file" || continue
+    name=$(basename "$file" .yaml) r=$name/$name
+    case $(fj -o /dev/null -w '%{http_code}' "$FJ/repos/$r/branches/main") in
+      200) ;;
+      404) continue ;;
+      *)
+        echo "project $name: its main cannot be read, so its old logins stay"
+        refused+=" $name"
+        continue
+        ;;
+    esac
+    if ! named=$(names_static_logins "$r"); then
+      echo "project $name: the workflows on its main cannot be read, so its old logins stay"
+      refused+=" $name"
+      continue
+    fi
+    if [ -n "$named" ]; then
+      echo "project $name: a workflow on its main still reads the old logins, so they stay; run this script again once its card Template update is merged"
+      continue
+    fi
+    if left=$(static_logins_left "$r" "ci-$name") && [ -z "$left" ]; then continue; fi
+    drop_secrets "$r" "${static_logins[@]}" || true
+    [[ $left != *"the token registry"* ]] || revoke "ci-$name" registry || true
+    while read -r id; do
+      fj -o /dev/null -w "$r deploy key factory-roll $id removed: %{http_code}\n" -X DELETE "$FJ/repos/$r/keys/$id" || true
+    done < <(sed -n 's/^the deploy key factory-roll //p' <<<"$left")
+    if ! left=$(static_logins_left "$r" "ci-$name"); then
+      echo "project $name: its old logins cannot be read back"
+      refused+=" $name"
+    elif [ -n "$left" ]; then
+      echo "project $name: left are ${left//$'\n'/, }"
+      refused+=" $name"
+    fi
+  done
+  [ -z "$refused" ] || {
+    echo "the old logins of these projects may be left:$refused; look at the answers above and run this script again"; exit 1
+  }
+  unset refused file name r named left id static_logins
 fi
 # forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
 for n in $P $F $A; do echo "$n: $(kubectl -n "$n" get secret -o name | wc -l) secrets"; done
