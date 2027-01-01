@@ -328,9 +328,11 @@ notices.
   controller's scripts, console login and git pushes use it.
 - The bots (`factory-agent`, `factory-merge`, `factory-gate`,
   `factory-chat`, `factory-ci`, `factory-projects`, `factory-config`,
-  `factory-registry-read`, `factory-package-push`,
-  `factory-upstream-copy`, `ci-<project>`) have random passwords nobody
+  `factory-registry-read`, `ci-<project>`) have random passwords nobody
   keeps and tokens minted with `?sudo=`.
+- The run accounts (`run-<time>-<8 hex digits>`): factoryd makes one for each
+  run that writes to the store, and deletes it when the run ends ("The logins
+  of CI's jobs").
 
 `scripts/seed-secrets.sh` appends `FORGEJO_FACTORY_ADMIN_PASSWORD` and
 `FORGEJO_CONTROLLER_PASSWORD` to `.env.seed` when they are missing (32
@@ -340,28 +342,34 @@ random hex characters, never printed).
 
 No workflow of `sf`'s repositories or of the project template names a secret, and
 `sf`'s repositories hold none. factoryd makes a pod for each job. A job that needs a login gets it from
-factoryd for its one run, and factoryd revokes it when the pod ends:
+factoryd for its one run, and factoryd ends it when the pod ends. The store is
+the registry of images and packages in Forgejo. For each run that writes to it,
+factoryd makes a Forgejo account of its own, the run account, and puts it into
+one team, which may only write the packages of one organisation:
 
 | login | account | rights of the account | who holds it |
 |---|---|---|---|
-| a token of the store, `write:package` | `factory-package-push`, member of the team of the same name in `sf` | writes the packages of `sf` | the pods of the code repository's jobs `images` and `project-image` |
+| a token of the store, `write:package` | a run account in the team `factory-package-push` of `sf` | writes the packages of `sf` | the pods of the code repository's jobs `images` and `project-image` |
 | a token of OpenBao | made by the role `main-images` or `project-images` | signatures with one key ("Image signing") | the same two pods, each its own |
-| a token of the store, `write:package` | `ci-<project>`, member of the team `ci` in the project's organisation | writes the packages of that project | the pod of the project's job `image` |
+| a token of the store, `write:package` | a run account in the team `ci` of the project's organisation | writes the packages of that project | the pod of the project's job `image` |
 | a token of factoryd | none. It lies only in the pod's own Secret | asks factoryd to roll or revert the project's own environments, and reads its alerts and its hold | the pods of the project's jobs `staging`, `promote` and `revert`, each its own |
 | the lines of staging's secrets | none | the project's own values, for its smoke test | the pod of the project's job `smoke` |
-| a token of the store, `write:package` | `factory-upstream-copy`, member of the team `upstream-copy` in `upstream` | writes the packages of `upstream` | factoryd's copy pod, which no workflow starts |
+| a token of the store, `write:package` | a run account in the team `upstream-copy` of `upstream` | writes the packages of `upstream` | factoryd's copy pod and its database pod, which stores the list of known vulnerabilities. No workflow starts them |
 
 A project's row goes only to a job of its `ci.yml` in a run that a push to its
 `main` started. Every other job holds only the token that Forgejo makes for each job and ends
 with it. factoryd puts the files of this repository that the job `check` of the
 code repository reads into its pod.
 
-`scripts/seed-secrets.sh` makes the two accounts and their teams, and no token
-of them. factoryd makes `factory-upstream-copy` and its team in the same way, so
-either may come first. The script uses no account of such a name that is an
-admin, has another email or sits in another team. It also removes what CI held
-before: the standing tokens, the Actions secrets and the cosign key pairs in
-OpenBao. A restored database or snapshot can bring them back.
+factoryd makes the teams at the first run that needs them. `scripts/seed-secrets.sh`
+makes no account and no team for these logins. It removes what CI held before:
+the accounts `factory-package-push` and `factory-upstream-copy`, the write tokens
+of `ci-<project>`, the other standing tokens, the Actions secrets and the cosign
+key pairs in OpenBao. A restored database or snapshot can bring them back. The
+script stops at an account of these two names that is an admin, has another email
+or sits in another team, and a human looks at it.
+
+No build machine gets a login of the store. The pod of the job pushes the image.
 
 No runner stands ready. factoryd registers one for each job, in the job's
 repository, and Forgejo removes it after that job. The seed deletes every other
@@ -377,8 +385,15 @@ token named `ci-write <repository>`, which it makes for that call and revokes
 after it. They belong to `factory-ci` for `sf` and to `factory-projects` for a
 project. factoryd keeps them in memory and revokes them when it stops.
 
-The store accepts a revoked token for up to 24 hours more, so the rights of the
-account are the real bound. Who writes `upstream` can also replace a Helm chart
+A login of the store ends when factoryd deletes the run's account. The store
+swaps a token for a bearer, a signed ticket, and a bearer outlives its token. But
+the store looks up the account at every request, so without the account it
+refuses the bearer too. A restored database can bring an account back or give its
+number to another one. So Forgejo makes a new signing secret at each new start of its
+pod (`initPreScript` in `k8s/platform/forgejo/helmrelease.yaml`) and refuses every
+bearer from before. A push that runs during a restart of Forgejo fails.
+
+Until its run ends, a login of `upstream` can also replace a Helm chart
 archive in the store. A HelmRelease names such a chart by its version alone, so
 a replaced archive reaches the cluster at the next fetch of the chart. The
 charts of SigNoz, Temporal and `k8s-infra` come this way. A manifest names an
@@ -580,7 +595,7 @@ repository's `upstream-images.txt`, pinned by its linux/amd64 digest.
 factoryd's copy pod copies each line of that repository's main, and of each of
 its pull requests, that the store lacks into
 Forgejo's registry, org `upstream` (`scripts/upstream-copy`,
-as `factory-upstream-copy`), at
+with the account of its run), at
 `git.aisoftwarefactory.world/upstream/<the image's registry and path>`,
 and every manifest here names the copy by its digest: the HelmReleases'
 image values and the raw manifests. Org

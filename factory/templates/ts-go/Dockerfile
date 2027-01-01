@@ -1,5 +1,5 @@
 # The base images are the factory store's copies, by their linux/amd64
-# digests; the build logs in with the job's token.
+# digests. They are public, so the build needs no login.
 ARG UPSTREAM=git.aisoftwarefactory.world/upstream/
 # pin docker.io/library/node:24-bookworm-slim
 FROM ${UPSTREAM}docker.io/library/node:24-bookworm-slim@sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0 AS web

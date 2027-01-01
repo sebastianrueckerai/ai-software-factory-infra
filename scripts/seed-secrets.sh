@@ -533,8 +533,8 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # Org upstream is the store of the outside images (the code repository's
   # upstream-images.txt, roadmap 203): public, since a build's ADD and wget
   # carry no login (Sebastian, 2026-10-16); its copies hold only
-  # digest-pinned public bytes. factoryd's copy pod writes it as
-  # factory-upstream-copy.
+  # digest-pinned public bytes. factoryd's copy pod writes it with the account
+  # of its run.
   if [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/orgs/upstream")" != 200 ]; then
     fj -o /dev/null -w 'org upstream: %{http_code}\n' -X POST "$FJ/orgs" \
       -d '{"username":"upstream","visibility":"public","description":"Copies of the outside images the factory uses (upstream-images.txt of the code repository)"}'
@@ -545,53 +545,35 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   }
   echo "org upstream: public"
   unset vis
-  # The accounts of the logins that factoryd makes for one run, one narrow
-  # account for each use. They hold no token between the runs. The store takes a
-  # deleted token for up to 24 hours more, so the account's rights are the bound.
-  # <user> <org> <team>: the user is as factoryd's AdminEnsureUser makes one, no
-  # admin, and in no team but this one; anyone else of that name is not adopted
-  robot_ok() {
-    local user teams
+  # The two standing accounts that wrote the store before factoryd made an
+  # account for each run. A restored database can bring them back, and the write
+  # tokens main-images-* of each ci-<project>, which the loop over the projects
+  # below deletes. Both deletions go once no backup from that time is left: the
+  # database archive keeps 30 days, and a human checks the volume of part-guard
+  # and the saved copies of the local base.
+  # <user> <org> <team>: deletes the user, unless it is an admin, has another
+  # email than factoryd gives its accounts, or is in another team than this one
+  drop_store_writer() {
+    local user teams code
+    code=$(fj -o /dev/null -w '%{http_code}' "$FJ/users/$1")
+    [ "$code" != 404 ] || return 0
     user=$(fj "$FJ/users/$1") teams=$(fj "$FJ/user/teams?sudo=$1&limit=50")
     jq -ne --argjson u "$user" --argjson t "$teams" --arg n "$1" --arg want "$2/$3" \
       '$u.is_admin == false and $u.email == $n + "@factory.local" and all($t[]; .organization.name + "/" + .name == $want)' >/dev/null || {
-        echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not used, look at it by hand"
+        echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not deleted, look at it by hand"
         return 1
       }
+    code=$(fj -o /dev/null -w '%{http_code}' -X DELETE "$FJ/admin/users/$1?purge=true")
+    echo "user $1 deleted: $code"
+    [ "$code" = 204 ]
   }
-  # <user> <org> <team>: user, made when missing, is in team, which writes org's
-  # packages and nothing else, on no repository; set again and read back on every run
-  package_writer() {
-    local id team
-    [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/users/$1")" = 200 ] ||
-      fj -o /dev/null -w "$1 user: %{http_code}\n" -X POST "$FJ/admin/users" \
-        -d "{\"username\":\"$1\",\"email\":\"$1@factory.local\",\"password\":\"$(openssl rand -hex 24)\",\"must_change_password\":false,\"visibility\":\"private\"}"
-    robot_ok "$@" || return 1
-    team=$(jq -nc --arg n "$3" '{name: $n, permission: "write", includes_all_repositories: false, can_create_org_repo: false,
-      units: ["repo.packages"], units_map: {"repo.packages": "write"}}')
-    id=$(fj "$FJ/orgs/$2/teams?limit=50" | jq -r --arg n "$3" '.[] | select(.name == $n) | .id')
-    [ -n "$id" ] || id=$(fj -X POST "$FJ/orgs/$2/teams" -d "$team" | jq -r '.id // empty')
-    [ -n "$id" ] || {
-      echo "team $3 of $2: create failed"; return 1
-    }
-    fj -o /dev/null -w "team $3 of $2 units: %{http_code}\n" -X PATCH "$FJ/teams/$id" -d "$team"
-    fj -o /dev/null -w "team $3 of $2 member $1: %{http_code}\n" -X PUT "$FJ/teams/$id/members/$1"
-    if ! fj "$FJ/teams/$id" | jq -e '(.units_map | with_entries(select(.value != "none"))) == {"repo.packages": "write"} and (.includes_all_repositories | not)' >/dev/null ||
-      ! fj "$FJ/teams/$id/members?limit=50" | jq -e --arg u "$1" 'any(.[]; .login == $u)' >/dev/null; then
-      echo "team $3 of $2: want repo.packages write only, on no repository, with member $1"
-      return 1
-    fi
-    robot_ok "$@"
-  }
-  package_writer factory-package-push sf factory-package-push || exit 1
-  package_writer factory-upstream-copy upstream upstream-copy || exit 1
+  drop_store_writer factory-package-push sf factory-package-push || exit 1
+  drop_store_writer factory-upstream-copy upstream upstream-copy || exit 1
   # No workflow of these repositories reads a secret: factoryd gives a job the
   # logins of its run. What the jobs held before goes, the standing tokens and
   # the Actions secrets. A restored database can bring them back.
   revoke factory-admin factory-registry
   revoke factory-config main-ci
-  revoke factory-package-push main-ci
-  revoke factory-upstream-copy main-ci
   drop_secrets() { # <repository> <name>...
     local r=$1 name have
     shift
@@ -708,6 +690,16 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   for file in "$(dirname "$0")"/../factory/projects/*.yaml; do
     grep -qE '^objects: factory( |$)' "$file" || continue
     name=$(basename "$file" .yaml) r=$name/$name
+    if ! ids=$(fj_list "users/ci-$name/tokens?sudo=ci-$name&limit=50" | jq -r '.[] | select(.name | startswith("main-images-")) | .id'); then
+      echo "project $name: the tokens of ci-$name cannot be read"
+      refused+=" $name"
+      continue
+    fi
+    for id in $ids; do
+      code=$(fj -o /dev/null -w '%{http_code}' -X DELETE "$FJ/users/ci-$name/tokens/$id?sudo=ci-$name")
+      echo "ci-$name revoke write token $id: $code"
+      [ "$code" = 204 ] || refused+=" $name"
+    done
     case $(fj -o /dev/null -w '%{http_code}' "$FJ/repos/$r/branches/main") in
       200) ;;
       404) continue ;;
@@ -743,7 +735,7 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   [ -z "$refused" ] || {
     echo "the old logins of these projects may be left:$refused; look at the answers above and run this script again"; exit 1
   }
-  unset refused file name r named left id static_logins
+  unset refused file name r named left id ids code static_logins
 fi
 # forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
 for n in $P $F $A; do echo "$n: $(kubectl -n "$n" get secret -o name | wc -l) secrets"; done

@@ -68,6 +68,13 @@ spec:
       http:
         type: ClusterIP
         port: 3000
+    # Forgejo signs the bearers of its store with JWT_SECRET and makes a new one
+    # when app.ini holds none. So no bearer outlives a start of this pod: after a
+    # restore of the database an old one could name the account of another.
+    initPreScript: |
+      if [ -f /data/gitea/conf/app.ini ]; then
+        sed -i '/^JWT_SECRET *=/d' /data/gitea/conf/app.ini
+      fi
     gitea:
       admin:
         # factory-admin, the machine admin every tool logs in as;

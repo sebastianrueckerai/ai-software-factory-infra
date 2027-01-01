@@ -69,6 +69,9 @@ jobs:
   image:
     needs: checks
     runs-on: pr-untrusted-build
+    env:
+      # an empty folder: the build VM can ask buildctl for every login it finds
+      DOCKER_CONFIG: /tmp/no-login
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
@@ -83,6 +86,7 @@ jobs:
       - name: wait for the build VM's buildkitd
         run: |
           set -u
+          mkdir "$DOCKER_CONFIG"
           if [ -z "${BUILDKIT_HOST:-}" ]; then
             echo "No image built: this base has no build machines, and this project's image builds nowhere else."
             exit 1
@@ -98,11 +102,7 @@ jobs:
         run: |
           set -euo pipefail
           work=$(mktemp -d -p /workspace)
-          # the store's copies, read with the job's token as in pr.yml
-          mkdir "$work/pull"
-          printf '{"auths":{"git.aisoftwarefactory.world":{"auth":"%s"}}}' "$(printf 'job:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
-            > "$work/pull/config.json"
-          DOCKER_CONFIG=$work/pull buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
+          buildctl --tlsdir "$BUILDKIT_TLS_DIR" --tlsservername "$BUILDKIT_TLS_SERVERNAME" \
             build --progress=plain --frontend dockerfile.v0 --local context=. --local dockerfile=. \
             --output "type=oci,dest=$work/layout,tar=false"
           # Forgejo's token challenge names the public host, not the

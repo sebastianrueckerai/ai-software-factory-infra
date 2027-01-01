@@ -138,7 +138,29 @@ database cluster: after a failed move of Postgres, its operator or the Barman
 plugin, a human runs the recovery above. The cluster `cluster.yaml` then names
 the last archive as origin and the next sibling as its own, and its
 `recoveryTarget: {targetName: <the restore point in the guard's answer>}`
-stops the recovery before the move.
+stops the recovery before the move. When that cluster is healthy, restart
+Forgejo:
+
+```sh
+kubectl -n forgejo delete pod -l app.kubernetes.io/instance=forgejo
+```
+
+A push or a pull of an image shows the store a bearer, a ticket that Forgejo
+signs and that names an account by its number. The restored database can give
+the number of a deleted account to a new one. Forgejo makes a new signing secret
+when its pod starts new, because an init container deletes the old one
+(`initPreScript` in `k8s/platform/forgejo/helmrelease.yaml`). Then it refuses
+every older bearer. A restart of the container `forgejo` alone runs no init
+container and keeps the secret. So "restart Forgejo" here always means: delete
+the pod.
+
+The job `part-guard` starts a new pod itself when it restores Forgejo. But it
+goes back to the Helm revision of the backup, and a revision from before
+`initPreScript` does not have the script. After a restore to such a backup,
+wait until Flux has applied main again, then delete the pod once by hand. This
+holds while such a backup exists: the volume of `part-guard` keeps the two
+newest backups of each part, so it ends with the second backup of Forgejo that
+is made after `initPreScript` came.
 
 ## 4. Forgejo and the dump restore
 
@@ -158,8 +180,25 @@ helm install forgejo oci://code.forgejo.org/forgejo-helm/forgejo@$digest \
 
 `https://git.aisoftwarefactory.world/api/v1/version` answers 403 "Only signed
 in user is allowed" for anonymous callers: the instance is private, that is
-the healthy answer. Check authenticated (factory-admin, seed env) instead;
-the restored database comes back with the CNPG recovery, so only `repos/`
+the healthy answer. Check authenticated (factory-admin, seed env) instead.
+
+factoryd makes an account `run-<time>-<8 hex digits>` for each run that writes
+to the store, and deletes it when the run ends. The restored database brings
+back the accounts of the runs that were live at that time, and factoryd starts
+only in section 6. So delete them now:
+
+```sh
+set -a; . ~/repos/ai-software-factory/.env.seed; set +a
+fj() { curl -fsS -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" "$@"; }
+FJ=https://git.aisoftwarefactory.world/api/v1
+fj "$FJ/users/search?q=run-&limit=50" |
+  jq -r '.data[] | select((.login | test("^run-[0-9]+-[0-9a-f]{8}$")) and .email == .login + "@factory.local" and (.is_admin | not)) | .login' |
+  while read -r account; do
+    fj -X DELETE "$FJ/admin/users/$account?purge=true" && echo "$account deleted"
+  done
+```
+
+The database comes back with the CNPG recovery, so only `repos/`
 and the SSH host keys need the dump:
 
 ```sh
