@@ -14,8 +14,8 @@ work_in_progress: 1
 budget: {month_eur: 20}
 images:
   default:
-    digest: sha256:12a2fc1c9d02d9260732f49f3496598efd7f365531c49eca0695de1d384baedb
-    key: k-a574f4fb5af77629b1d7564a
+    digest: sha256:ab3c7c72cd97ba9ce24181da7d5e2d3047e0546f602683eaf85a424e54e276be
+    key: k-6b19688fea77bde76f89200f
     tools:
       - go
       - node
