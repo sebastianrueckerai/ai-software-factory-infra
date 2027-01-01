@@ -97,11 +97,13 @@ PY
 
 # No rendering for the trial may name a live bucket, the live database
 # archive, the GitHub mirror or the live object storage. An archive of the
-# trial's own (bases/local/backups) has another store's name.
+# trial's own (bases/local/backups) has another store's name. The names are the
+# pattern in live-names, which the repository's check reads too.
 refuse() {
-  if grep -nE 'aisoftwarefactory-(forgejo|backups|gomod|sessions|signoz)|sf-cluster-v[0-9]|barmanObjectName"?: *"?sf-cluster|MINIO_|github-mirror|github\.com/[^ ]*\.git|(value|[eE]ndpoint[A-Za-z_]*): *"?https://[^ ]*your-objectstorage\.com' "$@"; then
-    die "the lines above name the live factory's storage or mirror: refused"
-  fi
+  found=0
+  grep -nE -f "$here/live-names" "$@" || found=$?
+  # 1 is no hit, and 2 is a file that grep cannot read
+  [ "$found" = 1 ] || die "the lines above name the live factory's storage or mirror, or a file cannot be read: refused"
 }
 
 # Every provider key the trial holds is its dummy, and no mirror token.

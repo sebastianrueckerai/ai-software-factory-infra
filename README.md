@@ -269,7 +269,9 @@ leaves out the one step that
 reads the store. After it the hook runs `bash check static`, the checks
 of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
 the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,
-`ruff`, `pyright`, `tofu` and Go on the PATH.
+`ruff`, `pyright`, `tofu`, `kubectl` and Go on the PATH. It also renders the
+trial cluster (`clusters/trial`) and refuses a rendering that names the live
+factory's storage or mirror, by the pattern in `bases/local/live-names`.
 
 A merge in Forgejo passes no hook. So `.forgejo/workflows/pr.yml` runs the same two
 checks on the head of each pull request and posts them as the status

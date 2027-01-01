@@ -1,0 +1,1 @@
+aisoftwarefactory-(forgejo|backups|gomod|sessions|signoz)|sf-cluster-v[0-9]|barmanObjectName"?: *"?sf-cluster|MINIO_|github-mirror|github\.com/[^ ]*\.git|(value|[eE]ndpoint[A-Za-z_]*): *"?https://[^ ]*your-objectstorage\.com
