@@ -1,13 +1,12 @@
-# Forgejo's own clean-up of its image store. A push writes about 8 versions
-# of an image (one tag per digest spelling) and the store grew to 866 GiB in
-# ten weeks. Forgejo has no API for the rule, so this job writes the rule
-# row into its database, as the web page would, and Forgejo's nightly task
-# removes what the rule names. One rule per organisation and package type:
-# running the job again changes nothing. The task looks only at the newest
-# KEEP_COUNT versions of an image and removes those older than REMOVE_DAYS,
-# so the count must reach past the days: the busiest day wrote 258 versions
-# of one image and seven days 392 (measured 2026-12-04). A roll back within
-# seven days pulls a stored image, an older one is built again.
+# The image store's clean-up. Forgejo has no API for its rule, so this job
+# writes one row per organisation into Forgejo's database, as the web page
+# would, and Forgejo's own task removes the tags at midnight UTC and at each
+# start. Of each image the newest KEEP_COUNT tags stay, whatever their age. A
+# tag beyond them goes once it is older than REMOVE_DAYS, unless it was read
+# within KEEP_LAST_DOWNLOAD_DAYS or matches KEEP_PATTERN. That pattern holds
+# the tags of the images that Deployments name by digest: a pull by digest
+# fails once the last tag of the digest is gone. A build leaves up to three
+# tags of an image, so 750 tags are at least 250 builds.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: forgejo-packages, namespace: forgejo}
@@ -32,19 +31,36 @@ metadata: {name: forgejo-packages, namespace: platform}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: forgejo-packages}
 subjects: [{kind: ServiceAccount, name: forgejo-packages, namespace: forgejo}]
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: forgejo-packages}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: forgejo-packages}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: forgejo-packages}
+subjects: [{kind: ServiceAccount, name: forgejo-packages, namespace: forgejo}]
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata: {name: package-cleanup, namespace: forgejo}
 spec:
-  schedule: "15 3 * * *"
+  # before Forgejo's task at midnight UTC
+  schedule: "15 23 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:
       ttlSecondsAfterFinished: 86400
-      backoffLimit: 0
-      activeDeadlineSeconds: 300
+      # After a start of the machine the database answers minutes later. The
+      # deadline ends the tries, before the backoff limit does.
+      backoffLimit: 20
+      activeDeadlineSeconds: 1800
       template:
         spec:
           serviceAccountName: forgejo-packages
@@ -64,18 +80,35 @@ spec:
               command: [/bin/sh, -ec]
               args:
                 - |
+                  # Without factoryd the pins are not all there: the row stays as it is
+                  kubectl -n factory get deployment factoryd -o name
+                  PINS=$(kubectl get deployments -A -o yaml | grep -oE 'sha256:[0-9a-f]{64}')
                   POD=$(kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.currentPrimary}')
-                  kubectl -n platform exec -i "$POD" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -At <<'SQL'
-                  WITH rule AS (SELECT id AS owner_id FROM "user" WHERE lower_name = 'sf')
+                  kubectl -n platform exec -i "$POD" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -v pins="$PINS" -At <<'SQL'
+                  WITH pinned AS (
+                    SELECT p.owner_id, '(' || string_agg(DISTINCT v.lower_version, '|') || ')' AS tags
+                    FROM package p
+                    JOIN package_version v ON v.package_id = p.id
+                    JOIN package_file f ON f.version_id = v.id
+                    JOIN package_blob b ON b.id = f.blob_id
+                    WHERE p.type = 'container' AND v.lower_version NOT LIKE 'sha256:%'
+                      AND 'sha256:' || b.hash_sha256 = ANY (string_to_array(:'pins', E'\n'))
+                    GROUP BY p.owner_id)
                   INSERT INTO package_cleanup_rule
-                    (enabled, owner_id, type, keep_count, keep_pattern, remove_days, remove_pattern, match_full_name, created_unix, updated_unix)
-                  SELECT true, r.owner_id, 'container', 1000, '', 7, '.*', false, extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint
-                  FROM rule r WHERE r.owner_id IS NOT NULL
+                    (enabled, owner_id, type, keep_count, keep_last_download_days, keep_pattern, remove_days, remove_pattern, match_full_name, created_unix, updated_unix)
+                  SELECT true, o.id, 'container', n.keep_count, n.read_days, coalesce(pinned.tags, ''), n.remove_days, '.*', false, extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint
+                  FROM "user" o
+                  JOIN (VALUES (false, 750, 7, 7), (true, 10, 30, 0)) AS n (upstream, keep_count, remove_days, read_days)
+                    ON n.upstream = (o.lower_name = 'upstream')
+                  LEFT JOIN pinned ON pinned.owner_id = o.id
+                  WHERE o.type = 1 -- an organisation
                   ON CONFLICT (owner_id, type) DO UPDATE SET
                     enabled = EXCLUDED.enabled, keep_count = EXCLUDED.keep_count, remove_days = EXCLUDED.remove_days,
+                    keep_last_download_days = EXCLUDED.keep_last_download_days,
                     remove_pattern = EXCLUDED.remove_pattern, keep_pattern = EXCLUDED.keep_pattern,
                     match_full_name = EXCLUDED.match_full_name, updated_unix = EXCLUDED.updated_unix;
-                  SELECT 'package-cleanup: rule for owner ' || owner_id || ', keep ' || keep_count || ' of each image, remove those older than ' || remove_days || ' days, enabled ' || enabled
-                  FROM package_cleanup_rule WHERE type = 'container';
+                  SELECT 'package-cleanup: ' || o.lower_name || ' keeps the newest ' || r.keep_count || ' tags of each image, those read within ' || r.keep_last_download_days
+                    || ' days and the pinned ' || r.keep_pattern || ', and removes the others after ' || r.remove_days || ' days'
+                  FROM package_cleanup_rule r JOIN "user" o ON o.id = r.owner_id WHERE r.type = 'container' ORDER BY o.lower_name;
                   SQL
-                  echo "package-cleanup: rule written"
+                  echo "package-cleanup: rules written"
