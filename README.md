@@ -159,11 +159,12 @@ editing surface, the console shows it read-only.
   findings and keeps no card open for it. A seed project names the seeded secrets
   factoryd reaches it with in `tokens` (`read`; `actions`, with which the
   chain poller reads its push runs and runs a red one again, and for agents
-  coder its CI; `merge` for agents coder; values `forgejo-ci-registrar`,
+  coder its CI; `merge`, which merges; values `forgejo-ci-registrar`,
   `forgejo-merge`, `forgejo-config`, never `forgejo-projects`; `actions`
   takes `forgejo-chat` too and never `forgejo-config`, which only reads,
   since Forgejo runs a job again for a writer alone; `gate`, only
-  `forgejo-gate`, the merge gate's approval; `chat`, only `forgejo-chat`,
+  `forgejo-gate`, the merge gate's approval, also of the factory's own pull
+  requests and of a human's change from the console; `chat`, only `forgejo-chat`,
   the project agent's own identity in a turn no human started); a
   factory project's are registration's. The code repository's file lists the namespace
   `factory`, factoryd's own: that makes it the factory's own project

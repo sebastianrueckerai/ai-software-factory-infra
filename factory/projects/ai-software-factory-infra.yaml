@@ -12,8 +12,10 @@ namespaces: [platform, forgejo, flux-system, cnpg-system, node-update, part-guar
 # of a human-lane task); it cannot read the hooks, the seed keeps them.
 # factory-chat's is the project agent's own in a turn no human started, and
 # it reads the push runs the chain records and runs a red one again, which
-# only a writer of the repository may
-tokens: {read: forgejo-config, actions: forgejo-chat, chat: forgejo-chat}
+# only a writer of the repository may. factory-gate's approves and
+# factory-merge's merges the factory's own pull requests, and factory-gate's
+# approves a human's change from the console
+tokens: {read: forgejo-config, actions: forgejo-chat, merge: forgejo-merge, gate: forgejo-gate, chat: forgejo-chat}
 # the factory's document repository: the chat's documents, and what its
 # agent sessions read at /workspace/docs
 chat: {doc_repo: sf/ai-software-factory}
