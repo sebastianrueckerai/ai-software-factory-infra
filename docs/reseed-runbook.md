@@ -159,8 +159,8 @@ goes back to the Helm revision of the backup, and a revision from before
 `initPreScript` does not have the script. After a restore to such a backup,
 wait until Flux has applied main again, then delete the pod once by hand. This
 holds while such a backup exists: the volume of `part-guard` keeps the two
-newest backups of each part, so it ends with the second backup of Forgejo that
-is made after `initPreScript` came.
+newest backups of each part, so it ends when `part-guard` has made two backups
+of Forgejo after `initPreScript` came.
 
 ## 4. Forgejo and the dump restore
 
@@ -189,13 +189,15 @@ only in section 6. So delete them now:
 
 ```sh
 set -a; . ~/repos/ai-software-factory/.env.seed; set +a
-fj() { curl -fsS -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" "$@"; }
+fj() { curl -fsS -K <(printf 'user = "factory-admin:%s"\n' "$FORGEJO_FACTORY_ADMIN_PASSWORD") "$@"; }
 FJ=https://git.aisoftwarefactory.world/api/v1
-fj "$FJ/users/search?q=run-&limit=50" |
-  jq -r '.data[] | select((.login | test("^run-[0-9]+-[0-9a-f]{8}$")) and .email == .login + "@factory.local" and (.is_admin | not)) | .login' |
+found=$(fj "$FJ/users/search?q=run-&limit=50")
+jq -r '.data[] | select((.login | test("^run-[0-9]+-[0-9a-f]{8}$")) and .email == .login + "@factory.local" and (.is_admin | not)) | .login' <<<"$found" |
   while read -r account; do
     fj -X DELETE "$FJ/admin/users/$account?purge=true" && echo "$account deleted"
   done
+[ "$(jq '.data | length' <<<"$found")" -lt 50 ] ||
+  echo "Forgejo listed 50 accounts, its most in one answer. More may exist: run this block again."
 ```
 
 The database comes back with the CNPG recovery, so only `repos/`

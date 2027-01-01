@@ -212,8 +212,9 @@ editing surface, the console shows it read-only.
   each run judges its own roll.
   `scripts/project-ci-test/test.py` runs these jobs against a stand-in of
   factoryd, in `bash check static` and, when the template changed, in
-  `bash check changed`. When a change of the template needs new code, the code
-  goes live first. The template with `deploy/prod` needs the factoryd that
+  `bash check changed`. It also fails when a build of the template gives the build
+  machine a login, or when Forgejo's pod keeps its signing secret at a start.
+  When a change of the template needs new code, the code goes live first. The template with `deploy/prod` needs the factoryd that
   leaves this directory out of a project without prod, and that starts a red
   run again from the job `staging`. The `AGENTS.md` of `ts-go` holds the
   conventions no check enforces, and `bash check --help` prints the check's
@@ -369,7 +370,9 @@ key pairs in OpenBao. A restored database or snapshot can bring them back. The
 script stops at an account of these two names that is an admin, has another email
 or sits in another team, and a human looks at it.
 
-No build machine gets a login of the store. The pod of the job pushes the image.
+The pod of the job pushes the image. A build machine of `sf`'s repositories gets
+no login of the store. A build machine of a project can still get the token that
+Forgejo makes for the job, until the project's card "Template update" has merged.
 
 No runner stands ready. factoryd registers one for each job, in the job's
 repository, and Forgejo removes it after that job. The seed deletes every other
@@ -391,7 +394,7 @@ the store looks up the account at every request, so without the account it
 refuses the bearer too. A restored database can bring an account back or give its
 number to another one. So Forgejo makes a new signing secret at each new start of its
 pod (`initPreScript` in `k8s/platform/forgejo/helmrelease.yaml`) and refuses every
-bearer from before. A push that runs during a restart of Forgejo fails.
+bearer from before. A push with such a bearer fails: run its job again.
 
 Until its run ends, a login of `upstream` can also replace a Helm chart
 archive in the store. A HelmRelease names such a chart by its version alone, so

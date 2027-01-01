@@ -110,7 +110,7 @@ jobs:
           # and hand crane the bearer directly. The login of this run writes
           # the packages of this project's organisation alone.
           auth=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' "$RUN_LOGINS/config.json")
-          token=$(curl -fsS -H "Authorization: Basic $auth" \
+          token=$(curl -fsS -K <(printf 'header = "Authorization: Basic %s"\n' "$auth") \
             "http://$REGISTRY/v2/token?service=container_registry&scope=repository:$REPOSITORY:pull,push" \
             | sed -nE 's/.*"token": *"([^"]+)".*/\1/p')
           if [ -z "$token" ]; then echo "the store gave no token to the login of this run"; exit 1; fi

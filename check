@@ -126,7 +126,8 @@ trial_names() {
   return "$bad"
 }
 
-# the main run of the project template, on the whole template
+# the main run of the project template and the logins of its builds, on the
+# whole template, and the script that Forgejo's pod runs at its start
 project_ci_test() { /usr/bin/python3 scripts/project-ci-test/test.py; }
 
 step "empty root files" no_empty_root
@@ -140,5 +141,5 @@ step hadolint over '(^|/)Dockerfile[^/]*$' hadolint
 step kube-linter kube_linter_check
 step "trial names" over '^(k8s|clusters)/|^bases/local/live-names$' trial_names
 step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
-step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/' project_ci_test
+step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/|^k8s/platform/forgejo/' project_ci_test
 finish

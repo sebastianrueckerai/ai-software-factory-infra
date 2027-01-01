@@ -213,7 +213,8 @@ unset pw
 # that it is skipped, run again after step 6.
 FJ=${FORGEJO_URL:-https://git.aisoftwarefactory.world}/api/v1
 IR=sf/ai-software-factory-infra
-fj() { curl -sS -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$@"; }
+# the password goes through a file descriptor: every process can read a command line
+fj() { curl -sS -K <(printf 'user = "factory-admin:%s"\n' "$FORGEJO_FACTORY_ADMIN_PASSWORD") -H 'Content-Type: application/json' "$@"; }
 # <login> <email> <variable holding the password> <site admin true|false>:
 # created when missing, never touched when it exists
 account() {
@@ -554,18 +555,28 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # <user> <org> <team>: deletes the user, unless it is an admin, has another
   # email than factoryd gives its accounts, or is in another team than this one
   drop_store_writer() {
-    local user teams code
-    code=$(fj -o /dev/null -w '%{http_code}' "$FJ/users/$1")
-    [ "$code" != 404 ] || return 0
-    user=$(fj "$FJ/users/$1") teams=$(fj "$FJ/user/teams?sudo=$1&limit=50")
-    jq -ne --argjson u "$user" --argjson t "$teams" --arg n "$1" --arg want "$2/$3" \
+    local path got code answers=()
+    for path in "users/$1" "user/teams?sudo=$1&limit=50"; do
+      got=$(fj -w '\n%{http_code}' "$FJ/$path") || true
+      code=${got##*$'\n'}
+      [ "$code $path" != "404 users/$1" ] || return 0
+      [ "$code" = 200 ] || {
+        echo "user $1: not deleted: Forgejo answered $code"
+        return 1
+      }
+      answers+=("${got%$'\n'*}")
+    done
+    jq -ne --argjson u "${answers[0]}" --argjson t "${answers[1]}" --arg n "$1" --arg want "$2/$3" \
       '$u.is_admin == false and $u.email == $n + "@factory.local" and all($t[]; .organization.name + "/" + .name == $want)' >/dev/null || {
         echo "user $1: an admin, with another email than $1@factory.local, or in another team than $2/$3: not deleted, look at it by hand"
         return 1
       }
     code=$(fj -o /dev/null -w '%{http_code}' -X DELETE "$FJ/admin/users/$1?purge=true")
-    echo "user $1 deleted: $code"
-    [ "$code" = 204 ]
+    [ "$code" = 204 ] || {
+      echo "user $1: not deleted: Forgejo answered $code"
+      return 1
+    }
+    echo "user $1: deleted"
   }
   drop_store_writer factory-package-push sf factory-package-push || exit 1
   drop_store_writer factory-upstream-copy upstream upstream-copy || exit 1
@@ -691,14 +702,18 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
     grep -qE '^objects: factory( |$)' "$file" || continue
     name=$(basename "$file" .yaml) r=$name/$name
     if ! ids=$(fj_list "users/ci-$name/tokens?sudo=ci-$name&limit=50" | jq -r '.[] | select(.name | startswith("main-images-")) | .id'); then
-      echo "project $name: the tokens of ci-$name cannot be read"
+      echo "project $name: Forgejo did not list the tokens of ci-$name"
       refused+=" $name"
       continue
     fi
     for id in $ids; do
       code=$(fj -o /dev/null -w '%{http_code}' -X DELETE "$FJ/users/ci-$name/tokens/$id?sudo=ci-$name")
-      echo "ci-$name revoke write token $id: $code"
-      [ "$code" = 204 ] || refused+=" $name"
+      if [ "$code" = 204 ]; then
+        echo "write token $id of ci-$name: deleted"
+      else
+        echo "write token $id of ci-$name: not deleted: Forgejo answered $code"
+        refused+=" $name"
+      fi
     done
     case $(fj -o /dev/null -w '%{http_code}' "$FJ/repos/$r/branches/main") in
       200) ;;

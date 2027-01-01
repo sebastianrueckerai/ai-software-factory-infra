@@ -4,7 +4,9 @@
 It runs the steps of the jobs staging, smoke, promote and revert against a stand-in of
 factoryd and a real git repository, with a clock that only sleep moves. The jobs pass on
 what Forgejo passes on: a job that fails has a result and no outputs, and a job that runs
-again takes the jobs that need it along. Needs a Go toolchain, node, git, curl and PyYAML.
+again takes the jobs that need it along. It also runs the build steps of both workflows,
+whose build machine must get no login, and the script that deletes Forgejo's signing
+secret at each start of its pod. Needs a Go toolchain, node, git, curl and PyYAML.
 
     /usr/bin/python3 scripts/project-ci-test/test.py
 """
@@ -420,7 +422,125 @@ LATE = "rollout_not_ready: deployment demo is not rolled out"
 UNJUDGED = "prod: the run ended before it had judged prod"
 
 
+# buildctl tells what its login folder holds, curl refuses a login in its command line
+BUILD_STUBS = {
+    "buildctl": "for a; do case $a in debug|build) call=$a ;; esac; done\n"
+    'if [ -d "$DOCKER_CONFIG" ]; then held=$(ls -A "$DOCKER_CONFIG"); else held="no folder"; fi\n'
+    'echo "$call: ${held:-empty}" >>"$CALLS"',
+    "curl": 'case "$*" in *cnVu*) echo "curl: login in the command line" >>"$CALLS" ;; esac\n'
+    'while [ $# -gt 0 ]; do [ "$1" != -K ] || cat "$2" >>"$CALLS"; shift; done\n'
+    """echo '{"token": "bearer"}'""",
+    "crane": 'echo "crane: $(cat "$DOCKER_CONFIG/config.json")" >>"$CALLS"\n'
+    f"echo registry/demo@{NEW}",
+}
+
+
+def build(file, tmp):
+    """The steps of file's job image that build and push, and what each program saw."""
+    job = yaml.safe_load(render(f".forgejo/workflows/{file}", BOTH))["jobs"]["image"]
+    for d in ("bin", "logins", "home/.docker", "tmp", "workspace"):
+        (tmp / d).mkdir(parents=True)
+    for name, body in BUILD_STUBS.items():
+        (tmp / "bin" / name).write_text("#!/bin/sh\n" + body + "\n")
+        (tmp / "bin" / name).chmod(0o755)
+    login = '{"auths":{"registry":{"auth":"cnVu"}}}'
+    (tmp / "logins/config.json").write_text(login)
+    (tmp / "home/.docker/config.json").write_text(login)
+
+    def here(text):
+        return re.sub(r"(?<![\w$}])/(tmp|workspace)\b", rf"{tmp}/\1", text)
+
+    env = {
+        "PATH": f"{tmp}/bin:{os.environ['PATH']}",
+        "HOME": f"{tmp}/home",
+        "DOCKER_CONFIG": f"{tmp}/home/.docker",
+        "TMPDIR": f"{tmp}/tmp",
+        "CALLS": f"{tmp}/calls",
+        "RUN_LOGINS": f"{tmp}/logins",
+        "GITHUB_OUTPUT": f"{tmp}/output",
+        "GITHUB_SHA": "1" * 40,
+        "FORGEJO_TOKEN": "t",
+        "BUILDKIT_HOST": "tcp://vm:1234",
+        "BUILDKIT_TLS_DIR": "/tls",
+        "BUILDKIT_TLS_SERVERNAME": "vm",
+        "REGISTRY": "registry",
+        "REPOSITORY": "demo",
+        "IMAGE": "demo",
+        **{k: here(str(v)) for k, v in job.get("env", {}).items()},
+    }
+    for step in job["steps"]:
+        if "buildctl" in step.get("run", ""):
+            more = {k: here(str(v)) for k, v in step.get("env", {}).items()}
+            subprocess.run(
+                ["bash", "-e", "-c", here(step["run"])],
+                cwd=tmp,
+                env=env | more,
+                capture_output=True,
+                check=True,
+            )
+    return job["steps"], (tmp / "calls").read_text().splitlines()
+
+
+def logins_of_the_builds(tmp):
+    no_login = ["debug: empty", "build: empty"]
+    _, calls = build("ci.yml", tmp / "ci")
+    equal(
+        "main's build gives buildctl no login, and curl reads the run's from a file",
+        calls,
+        [
+            *no_login,
+            'header = "Authorization: Basic cnVu"',
+            'crane: {"auths":{"registry":{"registrytoken":"bearer"}}}',
+        ],
+    )
+    steps, calls = build("pr.yml", tmp / "pr")
+    equal("a pull request's build gives buildctl no login", calls, no_login)
+    equal(
+        "the checkout that the build machine reads holds no token",
+        [
+            (s.get("with") or {}).get("persist-credentials")
+            for s in steps
+            if s.get("uses", "").startswith("actions/checkout@")
+        ],
+        [False],
+    )
+
+
+def signing_secret(tmp):
+    """The HelmRelease's own script, on a sample in place of Forgejo's app.ini."""
+    release = HERE.parent.parent / "k8s/platform/forgejo/helmrelease.yaml"
+    script = next(
+        d["spec"]["values"].get("initPreScript", "")
+        for d in yaml.safe_load_all(release.read_text())
+        if d["kind"] == "HelmRelease"
+    )
+    ini = tmp / "app.ini"
+    # the chart writes a comment right behind the script's last character
+    script = script.replace("/data/gitea/conf/app.ini", str(ini)) + "# END"
+
+    def after(text):
+        ini.unlink(missing_ok=True)
+        if text is not None:
+            ini.write_text(text)
+        done = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+        return done.returncode, ini.read_text() if ini.exists() else None
+
+    rest = "[server]\nLFS_JWT_SECRET = lfs\n\n[oauth2]\n"
+    for line in ("JWT_SECRET = old\n", "JWT_SECRET=old\n", "JWT_SECRET     = old\n"):
+        equal(f"a start deletes {line!r} alone", after(rest + line), (0, rest))
+    equal("a start leaves a file without the line", after(rest), (0, rest))
+    equal("a first start has no file", after(None), (0, None))
+
+
 def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        logins_of_the_builds(Path(tmp))
+        signing_secret(Path(tmp))
+
     worlds = []
 
     def new(envs=2):
