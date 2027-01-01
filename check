@@ -7,10 +7,10 @@
 # untracked files included. `bash check fix` runs the programs that correct
 # their own findings: shfmt, ruff format, ruff check --fix, yamlfmt and tofu fmt.
 # shfmt, yamlfmt and kube-linter are Go modules at the versions of
-# tool-versions. shellcheck, hadolint, ruff, pyright and tofu are binaries of
-# the image. kubeconform is not run: it needs a folder of schemas that the
-# image does not hold. scripts/config-check is not run: it pulls factoryd's
-# image from the registry.
+# tool-versions. shellcheck, hadolint, ruff, pyright, tofu and kubectl are
+# binaries of the image. kubeconform is not run: it needs a folder of schemas
+# that the image does not hold. scripts/config-check is not run: it pulls
+# factoryd's image from the registry.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -111,6 +111,21 @@ no_empty_root() {
   return $bad
 }
 
+# No rendering of the trial cluster may name the live factory's storage or
+# mirror: bases/local/factory.sh refuses to start such a trial by the same
+# pattern.
+trial_names() {
+  local tree out found bad=0
+  for tree in clusters/trial/platform clusters/trial; do
+    out=$(kubectl kustomize "$tree") || return 1
+    found=0
+    grep -nHE --label="$tree, rendered" -f bases/local/live-names <<<"$out" || found=$?
+    [ "$found" = 1 ] || bad=1
+  done
+  [ "$bad" = 0 ] || echo "The trial cluster would reach the live factory's storage or mirror through the lines above. Delete or patch their objects in clusters/trial/platform/kustomization.yaml or clusters/trial/kustomization.yaml."
+  return "$bad"
+}
+
 # the main run of the project template, on the whole template
 project_ci_test() { /usr/bin/python3 scripts/project-ci-test/test.py; }
 
@@ -123,6 +138,7 @@ step pyright over_python pyright
 step yamlfmt over '\.ya?ml$' "${yamlfmt[@]}" -lint
 step hadolint over '(^|/)Dockerfile[^/]*$' hadolint
 step kube-linter kube_linter_check
+step "trial names" over '^(k8s|clusters)/|^bases/local/live-names$' trial_names
 step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
 step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/' project_ci_test
 finish
