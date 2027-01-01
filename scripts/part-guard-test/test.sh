@@ -774,22 +774,6 @@ sys.exit(image != pin or not re.fullmatch(pattern[1:-1], image) or bool(taken) o
   report "the pinned image is the one that runs, and no other passes" $? "$line"
 fi
 
-# guarded-check
-guarded=$here/../guarded-check
-if /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
-  mkdir "$STATE/code"
-  for subject in "{kind: User, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccount:part-guard:part-guard'}" \
-    "{kind: Group, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccounts:part-guard'}" \
-    "{kind: Group, apiGroup: rbac.authorization.k8s.io, name: 'system:serviceaccounts'}" "{kind: ServiceAccount, name: part-guard, namespace: part-guard}"; do
-    printf 'resources: [b.yaml]\n' >"$STATE/code/kustomization.yaml"
-    printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata: {name: b}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}\nsubjects: ["%s"]\n' x |
-      sed "s|\[\"x\"\]|[$subject]|" >"$STATE/code/b.yaml"
-    line=$(PATH=${PATH#"$here/bin:"} /usr/bin/python3 "$guarded" "$here/../.." "$STATE/code" 2>&1)
-    [ $? = 1 ] && printf '%s' "$line" | grep -q "belongs to the namespace part-guard"
-    report "guarded-check refuses $subject from the code repository" $? "$line"
-  done
-fi
-
 wait
 for part in forgejo temporal litellm openbao flux; do
   read -r p f <<LAST

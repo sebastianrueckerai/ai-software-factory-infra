@@ -62,8 +62,8 @@ sync path `clusters/sf`:
 - `k8s/platform/node-update/` — the job that moves the nodes to the Talos
   and Kubernetes of its versions files, which the factory's cards change
   (`talos/README.md`, "The job that updates the nodes"; tested by `scripts/node-update-test/test.sh`). It is a Flux part of its own
-  (`clusters/sf/node-update.yaml`), and `scripts/guarded-check` keeps every
-  other file out of its namespace. Its Talos ServiceAccount needs the nodes'
+  (`clusters/sf/node-update.yaml`), and its admission policy refuses an
+  object that any other part writes into its namespace. Its Talos ServiceAccount needs the nodes'
   KubeTalosAPIAccessConfig document first.
 - `k8s/platform/part-guard/` — the job that makes a backup before a part of
   the cluster moves to a version that can change its data, and restores it
