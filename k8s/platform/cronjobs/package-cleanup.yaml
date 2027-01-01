@@ -4,9 +4,14 @@
 # start. Of each image the newest KEEP_COUNT tags stay, whatever their age. A
 # tag beyond them goes once it is older than REMOVE_DAYS, unless it was read
 # within KEEP_LAST_DOWNLOAD_DAYS or matches KEEP_PATTERN. That pattern holds
-# the tags of the images that Deployments name by digest: a pull by digest
-# fails once the last tag of the digest is gone. A build leaves up to three
-# tags of an image, so 750 tags are at least 250 builds.
+# the tags of the images that the Deployments of namespace factory name by
+# digest: a pull by digest fails once the last tag of the digest is gone. A
+# build leaves up to three tags of an image, so 750 tags are at least 250
+# builds. A copy into upstream leaves two, so 50 tags are 25 versions.
+# Merge a change that lowers the bound in forgejo-buckets.yaml together with
+# this rule between 04:15 and 23:15 UTC: the rule is written at 23:15, Forgejo
+# removes at midnight, and the bucket is measured at 04:15. A later merge
+# measures the bucket before the first removal and raises a false alert.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: forgejo-packages, namespace: forgejo}
@@ -32,17 +37,17 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: forgejo-package
 subjects: [{kind: ServiceAccount, name: forgejo-packages, namespace: forgejo}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata: {name: forgejo-packages}
+kind: Role
+metadata: {name: forgejo-packages, namespace: factory}
 rules:
   - apiGroups: [apps]
     resources: [deployments]
     verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata: {name: forgejo-packages}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: forgejo-packages}
+kind: RoleBinding
+metadata: {name: forgejo-packages, namespace: factory}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: forgejo-packages}
 subjects: [{kind: ServiceAccount, name: forgejo-packages, namespace: forgejo}]
 ---
 apiVersion: batch/v1
@@ -80,25 +85,32 @@ spec:
               command: [/bin/sh, -ec]
               args:
                 - |
-                  # Without factoryd the pins are not all there: the row stays as it is
+                  # Without factoryd the pins are not all there: the rows stay as they are
                   kubectl -n factory get deployment factoryd -o name
-                  PINS=$(kubectl get deployments -A -o yaml | grep -oE 'sha256:[0-9a-f]{64}')
+                  PINS=$(kubectl -n factory get deployments -o yaml | grep -oE 'sha256:[0-9a-f]{64}')
                   POD=$(kubectl -n platform get cluster sf-cluster -o jsonpath='{.status.currentPrimary}')
                   kubectl -n platform exec -i "$POD" -c postgres -- psql -U postgres -d forgejo -v ON_ERROR_STOP=1 -v pins="$PINS" -At <<'SQL'
-                  WITH pinned AS (
+                  CREATE TEMP TABLE pinned AS
                     SELECT p.owner_id, '(' || string_agg(DISTINCT v.lower_version, '|') || ')' AS tags
                     FROM package p
+                    JOIN "user" o ON o.id = p.owner_id AND o.lower_name <> 'upstream'
                     JOIN package_version v ON v.package_id = p.id
                     JOIN package_file f ON f.version_id = v.id
                     JOIN package_blob b ON b.id = f.blob_id
                     WHERE p.type = 'container' AND v.lower_version NOT LIKE 'sha256:%'
                       AND 'sha256:' || b.hash_sha256 = ANY (string_to_array(:'pins', E'\n'))
-                    GROUP BY p.owner_id)
+                    GROUP BY p.owner_id;
+                  -- quoted, because Kubernetes turns a double dollar sign into one
+                  DO 'BEGIN
+                    IF EXISTS (SELECT FROM pinned WHERE length(tags) > 255) THEN
+                      RAISE EXCEPTION ''package-cleanup: the Deployments of namespace factory pin too many images. The list of their tags has % characters, and the rule holds 255. No rule was changed.'', (SELECT max(length(tags)) FROM pinned);
+                    END IF;
+                  END';
                   INSERT INTO package_cleanup_rule
                     (enabled, owner_id, type, keep_count, keep_last_download_days, keep_pattern, remove_days, remove_pattern, match_full_name, created_unix, updated_unix)
                   SELECT true, o.id, 'container', n.keep_count, n.read_days, coalesce(pinned.tags, ''), n.remove_days, '.*', false, extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint
                   FROM "user" o
-                  JOIN (VALUES (false, 750, 7, 7), (true, 10, 30, 0)) AS n (upstream, keep_count, remove_days, read_days)
+                  JOIN (VALUES (false, 750, 7, 7), (true, 50, 30, 30)) AS n (upstream, keep_count, remove_days, read_days)
                     ON n.upstream = (o.lower_name = 'upstream')
                   LEFT JOIN pinned ON pinned.owner_id = o.id
                   WHERE o.type = 1 -- an organisation
