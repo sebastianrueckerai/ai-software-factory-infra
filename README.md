@@ -323,8 +323,8 @@ notices.
 - `controller`: the controller's own account, password
   `FORGEJO_CONTROLLER_PASSWORD`, no admin: a write collaborator on `sf`'s
   three repositories (`scripts/seed-secrets.sh`; Flux's commit statuses
-  on this repository post with its token `forgejo-commit-status`), on code `main`'s push and
-  approvals whitelists and infra `main`'s push and merge whitelists
+  on this repository post with its token `forgejo-commit-status`), on the push and approvals
+  whitelists of code and infra `main`, on infra `main`'s merge whitelist
   and a policy approver, so factoryd's reconcile
   makes it a writer and approver on every factory project. The
   controller's scripts, console login and git pushes use it.
@@ -425,7 +425,8 @@ carries exactly this protection (branch protection `main`, set through
 | `required_approvals` | 1 |
 | `apply_to_admins` | true |
 | `block_on_rejected_reviews` | true |
-| `dismiss_stale_approvals` | true |
+| `dismiss_stale_approvals`, `ignore_stale_approvals` | true |
+| `push_whitelist_deploy_keys` | false |
 | `protected_file_patterns`, `unprotected_file_patterns` | empty |
 | `enable_status_check` | false |
 
@@ -437,7 +438,8 @@ admin basic auth and `?sudo=factory-merge`) and lives in secret
 `factory/forgejo-merge`, key `token`. Its merge is refused (405) until
 an APPROVED review of sebastian, the controller or `factory-gate` is on
 the head. The console submits a human's approval through the approver's
-own OAuth token. A new push dismisses the approval. Its push
+own OAuth token. A new push dismisses the approval, and an approval of an
+older head that arrives after the push counts for nothing. Its push
 to `main` is refused (git: "Not allowed to push to protected branch main";
 contents API: 403).
 
@@ -471,13 +473,17 @@ review of its counts: an approval the project agent decides goes through
 factoryd, and the merge gate's review carries it on the merge rule `auto`
 only.
 
-`main` of `sf/ai-software-factory-infra` has the push whitelist
-`[sebastian, controller]`, the merge whitelist
-`[sebastian, controller, factory-agent, factory-merge]` and the approvals
-whitelist of code `main`. `apply_to_admins` is true and `required_approvals` 0,
-so factory-admin and every other writer are refused. `factory-merge` and
-`factory-agent` merge the factory's own pull requests there: schema copies,
-image pins, and the moves of the cluster's parts with their returns.
+`main` of `sf/ai-software-factory-infra` carries the same protection, and
+`controller` is on its merge whitelist too. `factory-agent`, the account that
+pushes agents' work, merges on neither `main`. The factory's own pull requests
+there are schema copies, image pins, and the moves of the cluster's parts with
+their returns: `factory-gate` approves each at the head that factoryd checked,
+and `factory-merge` merges it. Forgejo takes no approval of an own pull request.
+So `factory-gate` also approves a change that a human makes with a button of the
+console, such as a new project or the autonomy level, at the commit that the
+console checked and made, and the human merges it. Any other pull request of a
+human needs the approval of another account. A push to `main` by sebastian or
+the controller needs none.
 
 `scripts/setup-factory-merge.sh` does all of this idempotently as
 factory-admin: it first requires `controller` to be a writer on both

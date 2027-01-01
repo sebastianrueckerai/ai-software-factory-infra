@@ -239,9 +239,9 @@ else
   # forgejo-config (factory): factoryd reads the configuration tree factory/
   # of this repository with it. The user factory-config is a read
   # collaborator on this repository and nothing else, its token
-  # read:repository limited to it. The same pass lets factory-agent file the
-  # config_rejected issues here, and write: it merges the imager's pin pull
-  # requests, which change a project file's images block and nothing else.
+  # read:repository limited to it. The same pass makes factory-agent a writer
+  # here: it files the config_rejected issues and opens the factory's own pull
+  # requests, and main's whitelists keep it from a push and a merge.
   if [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/users/factory-config")" != 200 ]; then
     fj -o /dev/null -w 'factory-config user: %{http_code}\n' -X POST "$FJ/admin/users" \
       -d "{\"username\":\"factory-config\",\"email\":\"factory-config@factory.local\",\"password\":\"$(openssl rand -hex 24)\",\"must_change_password\":false,\"visibility\":\"private\"}"
