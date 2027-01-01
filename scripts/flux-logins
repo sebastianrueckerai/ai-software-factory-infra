@@ -58,3 +58,15 @@ login forgejo-commit-status factory-chat write ai-software-factory-infra
 old=$(tokens controller '.name == "forgejo-commit-status"')
 # shellcheck disable=SC2086
 revoke controller $old
+# The clones of the two Git sources (clusters/sf/flux-system/gotk-sync.yaml,
+# clusters/sf/factory.yaml) only read. The charts and the images have logins of
+# their own.
+login flux-system factory-config read ai-software-factory-infra
+login forgejo-pat factory-config read ai-software-factory-code
+# the tokens that stood there before: their account is a site admin
+old=$(tokens factory-admin '.name | test("^(flux-bootstrap|flux-trial|forgejo-pat)")')
+# shellcheck disable=SC2086
+revoke factory-admin $old
+# no Secret of the cluster needs one: a human decides on each that is left
+left=$(c "$F/users/factory-admin/tokens?limit=50" | jq -r '[.[].name] | join(", ")')
+[ -z "$left" ] || echo "factory-admin, a site admin, still has the tokens: $left"

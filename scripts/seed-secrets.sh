@@ -238,8 +238,8 @@ else
   done
   # forgejo-config (factory): factoryd reads the configuration tree factory/
   # of this repository with it. The user factory-config is a read
-  # collaborator on this repository and nothing else, its token
-  # read:repository limited to it. The same pass makes factory-agent a writer
+  # collaborator on this and the code repository (scripts/flux-logins) and
+  # nothing else, this token read:repository limited to this one. The same pass makes factory-agent a writer
   # here: it files the config_rejected issues and opens the factory's own pull
   # requests, and main's whitelists keep it from a push and a merge.
   if [ "$(fj -o /dev/null -w '%{http_code}' "$FJ/users/factory-config")" != 200 ]; then
@@ -735,5 +735,5 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   }
   unset refused file name r named left id ids code static_logins
 fi
-# forgejo-pat (flux-system) is a copy of Flux's bootstrap token, factory-admin's; forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
+# forgejo-ci-* are minted after Forgejo is up (see the infra README); CronJob console-oauth makes console-oauth.
 for n in $P $F $A; do echo "$n: $(kubectl -n "$n" get secret -o name | wc -l) secrets"; done

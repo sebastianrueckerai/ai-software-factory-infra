@@ -244,7 +244,7 @@ platform and its charts come from it:
 
 ```sh
 set -a; . ~/repos/ai-software-factory/.env.tools; . ~/repos/ai-software-factory/.env.seed; set +a
-bash scripts/seed-secrets.sh    # the Forgejo pass: org upstream, forgejo-registry, forgejo-charts
+bash scripts/seed-secrets.sh    # the Forgejo pass: org upstream, forgejo-registry, forgejo-charts, Flux's logins
 # the nodes' login to the store, for their registry mirrors (no reboot)
 sh talos/registry-mirrors.sh <node0> <node1> <node2>
 curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" \
@@ -280,29 +280,16 @@ push under `k8s/` alone starts no CI run. The images carry no signature. The
 kubelet asks for none, and the roller asks for one only on an image that it
 rolls. Images that a project builds for itself are not among the six.
 
-Flux PAT (factory-admin, `read:misc` + `write:repository`):
+Flux's logins stand already: the seed's Forgejo pass above wrote the Secrets
+`flux-system`, `forgejo-pat` and `forgejo-commit-status` into `flux-system`
+(`scripts/flux-logins`).
 
 ```sh
-# [trap] list first and revoke any old flux-bootstrap-* token: a name that
-#  already exists in the restored DB mints nothing (sha1 null, 5-byte file)
-curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" \
-  'https://git.aisoftwarefactory.world/api/v1/users/factory-admin/tokens' | jq -r '.[] | "\(.id) \(.name)"'
-curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" -X POST \
-  'https://git.aisoftwarefactory.world/api/v1/users/factory-admin/tokens' \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"flux-bootstrap-<date>","scopes":["read:misc","write:repository"]}' \
-  | jq -r .sha1 > /tmp/flux-token
-chmod 600 /tmp/flux-token
-```
-
-```sh
-# the kinds, the controllers, their login, then the sync
+# the kinds, the controllers, then the sync
 kubectl kustomize clusters/sf/flux-system | awk 'BEGIN {RS = ORS = "---\n"} /\nkind: CustomResourceDefinition\n/' | kubectl apply -f -
 kubectl wait --for=condition=Established crd -l app.kubernetes.io/part-of=flux --timeout=1m
 kubectl apply -k clusters/sf/flux-system -l app.kubernetes.io/part-of=flux
 kubectl -n flux-system wait --for=condition=Available deploy --all --timeout=10m
-kubectl -n flux-system create secret generic flux-system --from-literal=username=factory-admin \
-  --from-literal=password="$(cat /tmp/flux-token)"
 kubectl apply -k clusters/sf/flux-system
 # Flux's first platform sync rolls the Forgejo release (503 for ~1 min): retry
 # [trap] if the source stays suspended on a TLS handshake timeout in-cluster:
@@ -345,13 +332,7 @@ bash scripts/seed-secrets.sh    # pass 3: platform 28 / forgejo 19 / factory 16
 ```sh
 # kubeconfig context: scripts expect admin@sf; talosctl may have written admin@sf-1
 kubectl config rename-context admin@sf-1 admin@sf
-# forgejo-pat: factory-admin read:repository token, secret the factory
-# GitRepository reads; then force its first clone
-curl -s -u "factory-admin:$FORGEJO_FACTORY_ADMIN_PASSWORD" -X POST \
-  'https://git.aisoftwarefactory.world/api/v1/users/factory-admin/tokens' \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"forgejo-pat-<date>","scopes":["read:repository"]}' | jq -r .sha1 > /tmp/fp
-kubectl -n flux-system create secret generic forgejo-pat --from-literal=token="$(cat /tmp/fp)"
+# force the first clone of the code repository
 kubectl -n flux-system annotate gitrepository/factory-code \
   reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite
 bash scripts/setup-factory-merge.sh    # reads back the protections exactly
