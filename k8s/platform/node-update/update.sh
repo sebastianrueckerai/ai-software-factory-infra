@@ -11,7 +11,9 @@
 # phase began), drained (when its first drain began), coredns (its hash before
 # Kubernetes moved), etcd (the image that the node ran before), canary (the id asked), tries (0 until an upgrade ended
 # without a restart), proven_talos (the target whose canary passed on the first
-# node), retry_after, stopped_by (the mode that wrote stopped). factoryd reads
+# node), retry_after, stopped_by (the mode that wrote stopped), snapshot_for (the
+# key of the backup of part-guard whose etcd snapshot stands) and snapshot (its
+# file), which part-guard reads. factoryd reads
 # phase and seven more: seen_talos and seen_kubernetes, the wanted version that
 # the part's job read last, the first thing its run writes; done_talos and
 # done_kubernetes, the version that the whole part runs with its canary passed;
@@ -606,6 +608,34 @@ judge_node() {
 
 # --- Kubernetes
 
+# snapshot: the new file in the claim. etcd holds 116 MB (January 2027) and a night
+# can move several parts, so the newest ten stay.
+snapshot_etcd() {
+  snapshot=/snapshots/etcd-$(server_version)-$(date -u +%Y%m%dT%H%M%S).db
+  t "$(names | head -1)" etcd snapshot "$snapshot.new" && [ -s "$snapshot.new" ] || {
+    rm -f "$snapshot.new"
+    return 1
+  }
+  mv "$snapshot.new" "$snapshot"
+  # shellcheck disable=SC2012 # the names are this script's own
+  ls -1t /snapshots/etcd-*.db | tail -n +11 | xargs -r rm -f
+  say "etcd snapshot $snapshot, $(wc -c <"$snapshot") bytes"
+}
+# part-guard makes a backup before a change of the base layer and has no way to
+# the nodes: this job makes its etcd snapshot, once for each backup. A failed one
+# is tried again by the next run, until part-guard gives up.
+guard_snapshot() {
+  asked=$(kubectl -n part-guard get configmap state --ignore-not-found -o json) || return 0
+  asked=$(printf '%s' "${asked:-null}" | jq -r '.data // {} | select(.job == "backup") | .key // ""')
+  [ -n "$asked" ] && [ "$asked" != "$(get snapshot_for)" ] || return 0
+  tools
+  if snapshot_etcd; then
+    put "snapshot_for=$asked" "snapshot=${snapshot##*/}"
+  else
+    say "the etcd snapshot for part-guard failed (the lines above say why): the next run tries again"
+  fi
+}
+
 server_version() { kubectl version -o json | jq -r .serverVersion.gitVersion; }
 kubelets() { printf '%s' "$nodes" | jq -r '[.items[].status.nodeInfo.kubeletVersion] | unique | join(" ")'; }
 # Flux's CoreDNS file by its content, or none where Flux does not hold it
@@ -629,17 +659,9 @@ start_kubernetes() {
   for v in $have $(kubelets); do refuse kubernetes "$v" "$KUBERNETES"; done
   fresh "$KUBERNETES"
   ready_to_start
-  first=$(names | head -1)
-  snapshot=/snapshots/etcd-$have-$(date -u +%Y%m%dT%H%M%S).db
-  t "$first" etcd snapshot "$snapshot.new" && [ -s "$snapshot.new" ] || {
-    rm -f "$snapshot.new"
+  snapshot_etcd ||
     halt "snapshot:$KUBERNETES" "the etcd snapshot failed (the lines above say why): Kubernetes stays at $have, the next run tries again"
-  }
-  mv "$snapshot.new" "$snapshot"
-  # shellcheck disable=SC2012 # the names are this script's own
-  ls -1t /snapshots/etcd-*.db | tail -n +4 | xargs -r rm -f
-  say "etcd snapshot $snapshot, $(wc -c <"$snapshot") bytes"
-  put phase=k8s-upgrading "node=$first" "target=$KUBERNETES" "from=$have" "since=$now" "coredns=$(coredns)" stopped= failed_kubernetes= done_kubernetes=
+  put phase=k8s-upgrading "node=$(names | head -1)" "target=$KUBERNETES" "from=$have" "since=$now" "coredns=$(coredns)" stopped= failed_kubernetes= done_kubernetes=
   move_kubernetes
 }
 
@@ -770,6 +792,7 @@ EOF
     esac
     ;;
   kubernetes)
+    guard_snapshot
     case $phase in
       "" | idle) start_kubernetes ;;
       k8s-upgrading)

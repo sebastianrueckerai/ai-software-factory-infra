@@ -24,7 +24,7 @@ cluster() { # <nodes> [<jq change>]
     now: 1798372800, old: "v1.14.8", talosctl: "v1.15.0", schematic: $hex, kubernetes: "v1.38.0",
     upgrade: "works", sick: false, litellm: 1, primary: "sf-0", coredns: "ours", coredns_after: "ours",
     rollback: "works", snapshot: "works", etcd: "", drain: "works", drain_takes: 0, upgrade_takes: 0, tied: "", dies_at: {}, uncordoned: [], dead: [], moved: [], store_label: "forgejo", store: "sha256:\($hex)",
-    pods: {}, runs: [], lease: {spec: {}}, log: [],
+    pods: {}, guard: {}, runs: [], lease: {spec: {}}, log: [],
     configmaps: {state: {}, "node-canary-request": {}, "node-canary-result": {}},
     nodes: [range($count) | {name: "sf-\(.)", ip: "10.0.1.1\(.)", talos: "v1.14.8", boot: 1, up: true, cordoned: false, volumes: [0, 2, 1][.], memory: "9000000Ki", asks: [], images: {}}]}' >"$STATE/cluster.json"
   [ -z "${2:-}" ] || turn "$2"
@@ -86,6 +86,34 @@ run "kubernetes canary" kubernetes 0 "canary v1.38.0-" '.configmaps.state.done_k
 answer proven
 run "kubernetes done" kubernetes 0 "the update is done" '.configmaps.state | .done_kubernetes == "v1.38.0" and .failed_kubernetes == ""'
 run "kubernetes stays" kubernetes 0 "nothing to do"
+
+# part-guard asks for an etcd snapshot: one for each of its backups, whatever
+# the nodes do, and a failed one is made by the next run
+rm -f "$STATE/snapshots/"*.db
+cluster 3 '.nodes[].talos = "v1.15.0" | .guard = {job: "backup", step: "base", key: "0123456789ab"} | .snapshot = "fails"'
+run "the guard's snapshot fails" kubernetes 0 "the next run tries again" '.log == [] and .configmaps.state.snapshot_for == null and .configmaps.state.stopped == null'
+turn '.snapshot = "works"'
+run "the guard's snapshot" kubernetes 0 "etcd snapshot" '.log == ["snapshot"] and .configmaps.state.snapshot_for == "0123456789ab" and (.configmaps.state.snapshot | test("^etcd-v1[.]38[.]0-20261227T[0-9]{6}[.]db$"))'
+snapshots() { # <wanted count>: the state names a whole file of the claim, one of so many
+  set -- "$1" "$STATE/snapshots/"*.db
+  if [ $# = $(($1 + 1)) ] && [ "$(cat "$STATE/snapshots/$(jq -r .configmaps.state.snapshot "$STATE/cluster.json")")" = etcd ]; then pass=$((pass + 1)); else
+    fail=$((fail + 1))
+    echo "FAIL $1 snapshots: $*"
+  fi
+}
+snapshots 1
+run "one for each backup" kubernetes 0 "nothing to do" '.log == ["snapshot"]'
+turn '.guard.key = "ba9876543210" | .configmaps.state.phase = "waiting" | .configmaps.state.node = "sf-2"'
+run "while a node moves too" kubernetes 0 "Kubernetes waits" '.log == ["snapshot", "snapshot"] and .configmaps.state.snapshot_for == "ba9876543210"'
+turn '.guard = {job: "restore", step: "hold", key: "aaaaaaaaaaaa"}'
+run "none for a restore" kubernetes 0 "Kubernetes waits" '.log == ["snapshot", "snapshot"]'
+turn '.guard = {job: "backup", step: "base", key: "bbbbbbbbbbbb"}'
+run "the job of the nodes has no claim" nodes 0 "" '[.log[] | select(. == "snapshot")] | length == 2'
+i=0
+while i=$((i + 1)) && [ $i -le 12 ]; do touch -d "2026-12-26 12:00:$((i + 10))" "$STATE/snapshots/etcd-v1.37.4-20261226T1200$((i + 10)).db"; done
+run "the newest ten stay" kubernetes 0 "etcd snapshot" '.configmaps.state.snapshot_for == "bbbbbbbbbbbb"'
+snapshots 10
+rm -f "$STATE/snapshots/"*.db
 
 # refusals
 cluster 3 '.nodes[1].talos = "v1.15.1"'
