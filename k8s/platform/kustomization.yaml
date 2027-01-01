@@ -25,6 +25,7 @@ resources:
   - litellm/helmrelease.yaml
   - signoz
   - k8s-infra
+  - cronjobs/cnpg-backups.yaml
   - cronjobs/forgejo-buckets.yaml
   - cronjobs/forgejo-dump.yaml
   - cronjobs/package-cleanup.yaml
