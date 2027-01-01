@@ -429,23 +429,23 @@ carries exactly this protection (branch protection `main`, set through
 | `enable_status_check` | false |
 
 `factory-merge` (created with the admin API, `POST /admin/users`, a random
-password nobody keeps) is a `write` collaborator on the code repository
-and nowhere else; its one token, named `factory-merge`, is
-`write:repository` scoped to the code repository only (minted with admin
-basic auth and `?sudo=factory-merge`) and lives in secret
+password nobody keeps) is a `write` collaborator on the code and the infra
+repository and on the projects' own; its token for the two, named
+`factory-merge-<time>`, is `write:repository` scoped to them only (minted with
+admin basic auth and `?sudo=factory-merge`) and lives in secret
 `factory/forgejo-merge`, key `token`. Its merge is refused (405) until
 an APPROVED review of sebastian, the controller or `factory-gate` is on
 the head. The console submits a human's approval through the approver's
 own OAuth token. A new push dismisses the approval. Its push
 to `main` is refused (git: "Not allowed to push to protected branch main";
-contents API: 403). It cannot read the infra repository (404).
+contents API: 403).
 
 `factory-gate` is the approver bot, made the same way: a
-`write` collaborator on the code repository and nowhere else, on the
-approvals whitelist and not on the merge or push whitelists. Its one
-token, named `factory-gate`, is `write:repository` scoped to the code
-repository only and lives in secret `factory/forgejo-gate`, key `token`.
-It may approve a pull request, never merge one. A leaked gate token can
+`write` collaborator on the same repositories, on the
+approvals whitelist and not on the merge or push whitelists. Its
+token for the code and the infra repository, named `factory-gate-<time>`, is
+`write:repository` scoped to them only and lives in secret
+`factory/forgejo-gate`, key `token`. It may approve a pull request, never merge one. A leaked gate token can
 approve but not merge, and a leaked merge token can merge only what an
 approver approved.
 
@@ -454,7 +454,7 @@ turn no human started (a wake) goes out as it, so the agent's bounded
 funding and its answers work while no human is logged in. It is made the
 same way, a `write` collaborator on the code and the infra repository
 (the infra project has a chat too) and on none of `main`'s whitelists. Its
-one token, named `factory-chat`, is `write:repository` and `write:issue`
+one token, named `factory-chat-<time>`, is `write:repository` and `write:issue`
 scoped to those two repositories (Forgejo puts issues and comments under
 the issue scope) and lives in secret `factory/forgejo-chat`, key `token`.
 factoryd's trust gate hears its comments as a writer's, as a human's: an
@@ -470,11 +470,13 @@ review of its counts: an approval the project agent decides goes through
 factoryd, and the merge gate's review carries it on the merge rule `auto`
 only.
 
-`main` of `sf/ai-software-factory-infra` is human-only:
-push and merge whitelists `[sebastian, controller]`,
-`apply_to_admins` true, `required_approvals` 0, so factory-admin, the bots
-and every other writer are refused, and the console's Merge of a
-new-project pull request works for both approvers.
+`main` of `sf/ai-software-factory-infra` has the push whitelist
+`[sebastian, controller]`, the merge whitelist
+`[sebastian, controller, factory-agent, factory-merge]` and the approvals
+whitelist of code `main`. `apply_to_admins` is true and `required_approvals` 0,
+so factory-admin and every other writer are refused. `factory-merge` and
+`factory-agent` merge the factory's own pull requests there: schema copies,
+image pins, and the moves of the cluster's parts with their returns.
 
 `scripts/setup-factory-merge.sh` does all of this idempotently as
 factory-admin: it first requires `controller` to be a writer on both
@@ -483,16 +485,19 @@ whitelist; `scripts/seed-secrets.sh` makes it one) and changes nothing
 otherwise. Then, for each of the three bots, it makes the user and its
 collaborations when they are missing, and keeps the token in the secret
 while that token reads `main` of each of the bot's repositories and
-carries exactly the bot's scopes; otherwise it revokes the older tokens of
-the bot's name and writes a new one into the secret. No token and no
+carries exactly the bot's scopes; otherwise it writes a new one into the
+secret. No token and no
 password goes on a command line: curl and kubectl read them from a pipe.
-It PATCHes code `main`'s protection, and on infra `main` only the push
-and merge whitelists, when a field differs. A run that finds everything
-in place prints `no change` on every line. It prints both protections and
-fails when a whitelist read back differs. factoryd reads the bots' tokens
-at boot and does not start without them: run the script before a factoryd
-that reads a new bot's token rolls, and after a new token, restart
-factoryd. To replace a token, delete its secret and run the script. On a
+It PATCHes the protection of each `main` when a field differs. A run that
+finds everything in place prints `no change` on every line. It prints both
+protections and fails when a field read back differs. factoryd reads the bots'
+tokens at boot and does not start without them: run the script before a
+factoryd that reads a new bot's token rolls. When a bot has older tokens, the
+script restarts factoryd and revokes them only after every old pod of factoryd
+is gone, since such a pod finishes its work first. So factoryd merges all the
+time. Run the script while no roll is open and no part moves: the restart can
+count as a fault of either. A run that broke off, at any line, is run again. To
+replace a token, delete its secret and run the script. On a
 rebuild the users, their collaborations and the protections come back
 with Forgejo's database; run the script anyway, since the new cluster has
 none of the secrets.
@@ -1570,8 +1575,8 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    runner API demands the owner), the code
    repository's webhook to factoryd (task
    42, all issue and pull-request events, JSON), the `factory-merge` user
-   as a write collaborator on the code repository, and `main`'s branch
-   protection exactly as in "The merge bot" above, the `factory-gate`
+   as a write collaborator on the code and the infra repository, and the branch
+   protection of each `main` exactly as in "The merge bot" above, the `factory-gate`
    user the same way, and the `factory-chat` user as a write collaborator
    on the code and the infra repository. Mint `factory-merge` a fresh
    token into `forgejo-merge`, `factory-gate` one into `forgejo-gate` and
