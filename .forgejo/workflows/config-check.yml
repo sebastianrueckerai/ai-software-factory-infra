@@ -1,7 +1,8 @@
 # The check of the configuration tree factory/ and of the platform's manifests
 # on every push to main (scripts/config-check): the decoder of factoryd's
-# loader, the committed schema/ against the one the binary generates, and
-# whether the store holds every image and chart the cluster takes from it. Red
+# loader, the committed schema/ against the one the binary generates, the
+# cluster's objects with their charts, and whether the store holds every image
+# and chart the cluster takes from it. Red
 # means that factoryd refuses the commit, and it keeps its previous version.
 # .githooks/pre-push runs the same script before the push, without the store's
 # step.

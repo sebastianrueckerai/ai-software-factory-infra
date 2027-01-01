@@ -1,5 +1,6 @@
 # The checks of a pull request: the two that .githooks/pre-push runs before a
-# push to main, since a merge in Forgejo passes no hook. The factory waits for
+# push to main, since a merge in Forgejo passes no hook, and here with the
+# charts. The factory waits for
 # them before it merges its own pull requests here.
 name: pr
 on:
@@ -25,7 +26,8 @@ jobs:
           GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $auth" \
             git fetch -q --no-tags --depth 1 "$FORGEJO_SERVER_URL/$FORGEJO_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
-      - name: the configuration check, without the store
+      # it reads the charts from the store, which needs no login
+      - name: the configuration check, without the step that needs a login
         run: PATH=/var/run/factoryd:$PATH scripts/config-check offline
       - name: bash check static
         # not for a pull request that brings a part's old version back: it must not wait for the

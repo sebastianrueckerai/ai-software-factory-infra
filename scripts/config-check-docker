@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/config-check offline on commit $1, for a workstation: factoryd's
+# scripts/config-check no-charts on commit $1, for a workstation: factoryd's
 # program comes from the image that the live factoryd runs, for which docker
 # needs a login at the store, and every other tool from the image below.
 set -euo pipefail
@@ -17,4 +17,4 @@ id=$(docker create "$factoryd")
 docker cp -q "$id:/usr/local/bin/factoryd" "$work/factoryd"
 docker rm "$id" >/dev/null
 git archive "$1" | docker run -q -i --rm -v "$work/factoryd:/usr/local/bin/factoryd:ro" --entrypoint sh "$tools" \
-  -c 'set -e; cd "$(mktemp -d)"; tar -x; scripts/config-check offline'
+  -c 'set -e; cd "$(mktemp -d)"; tar -x; scripts/config-check no-charts'
