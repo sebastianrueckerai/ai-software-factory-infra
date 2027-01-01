@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Writes Flux's logins at Forgejo into namespace flux-system. Each is a token of
+# an account on none of main's whitelists, limited to one repository, so no
+# reader of that namespace's Secrets can bring a commit onto a main.
+# scripts/seed-secrets.sh runs it. A login that works stays as it is. A new token
+# is in its Secret before the older ones go, and Flux reads the Secret at each
+# use, so a run that broke off, at any line, is run again. Logs in as
+# factory-admin (FORGEJO_FACTORY_ADMIN_PASSWORD, Forgejo at $FORGEJO_URL) and
+# prints no secret value.
+set -euo pipefail
+F=${FORGEJO_URL:-https://git.aisoftwarefactory.world}/api/v1
+c() { curl -sS -K <(printf 'user = "factory-admin:%s"\n' "$FORGEJO_FACTORY_ADMIN_PASSWORD") -H 'Content-Type: application/json' "$@"; }
+# <user> <jq condition on a token>: the ids of the user's tokens it holds for
+tokens() { c "$F/users/$1/tokens?sudo=$1&limit=50" | jq -r ".[] | select($2) | .id"; }
+revoke() { # <user> <id>...
+  local u=$1 id
+  shift
+  for id in "$@"; do
+    c -o /dev/null -w "$u revoke token $id: %{http_code}\n" -X DELETE "$F/users/$u/tokens/$id?sudo=$u"
+  done
+}
+# <secret> <user> <read|write> <repository of sf>: the user is made when missing,
+# with a password nobody keeps, and holds that right on the repository
+login() {
+  local s=$1 u=$2 right=$3 r=$4 mine tok live="" old
+  if [ "$(c -o /dev/null -w '%{http_code}' "$F/users/$u")" != 200 ]; then
+    P=$(openssl rand -hex 24) jq -n --arg u "$u" \
+      '{username: $u, email: ($u + "@factory.local"), password: $ENV.P, must_change_password: false, visibility: "private"}' |
+      c -o /dev/null -w "user $u: %{http_code}\n" -X POST "$F/admin/users" -d @-
+  fi
+  c -o /dev/null -w "$u $right collaborator on sf/$r: %{http_code}\n" -X PUT "$F/repos/sf/$r/collaborators/$u" -d "{\"permission\":\"$right\"}"
+  mine='.name | startswith("flux-'$s'-")'
+  tok=$(kubectl -n flux-system get secret "$s" --ignore-not-found -o 'jsonpath={.data.token}' | base64 -d)
+  [ -z "$tok" ] || live=$(tokens "$u" "($mine) and .token_last_eight == \"${tok: -8}\"")
+  if [ -n "$live" ]; then
+    echo "flux-system/$s: exists"
+  else
+    tok=$(jq -n --arg n "flux-$s-$(date +%s%N)" --arg s "$right:repository" --arg r "$r" \
+      '{name: $n, scopes: [$s], repositories: [{owner: "sf", name: $r}]}' |
+      c -X POST "$F/users/$u/tokens?sudo=$u" -d @- | jq -r '.sha1 // empty')
+    [ -n "$tok" ] || {
+      echo "flux-system/$s: mint failed, no secret written"; exit 1
+    }
+    # a Git source reads username and password, the commit status reads token
+    printf '%s' "$tok" | jq -Rs --arg s "$s" --arg u "$u" '{apiVersion: "v1", kind: "Secret", metadata: {name: $s, namespace: "flux-system"},
+      data: {username: ($u | @base64), password: @base64, token: @base64}}' | kubectl apply -f - >/dev/null
+    echo "flux-system/$s: written for $u"
+    live=$(tokens "$u" "($mine) and .token_last_eight == \"${tok: -8}\"")
+  fi
+  old=$(tokens "$u" "($mine) and .id != ${live:?"the new token is not in the list of $u"}")
+  # shellcheck disable=SC2086 # ids, one argument each
+  revoke "$u" $old
+}
+# The commit status of each reconciliation (clusters/sf/notifications.yaml) asks
+# for a writer of the repository. factory-chat is one on no whitelist.
+login forgejo-commit-status factory-chat write ai-software-factory-infra
+# the token that stood there before: its account pushes to main
+old=$(tokens controller '.name == "forgejo-commit-status"')
+# shellcheck disable=SC2086
+revoke controller $old
