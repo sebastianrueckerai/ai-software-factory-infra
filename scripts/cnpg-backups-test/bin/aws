@@ -2,15 +2,15 @@
 # The calls of cnpg-backups.sh and recovery-pair, answered from the directory
 # $STORE: one directory per bucket, one file per object. As in S3, a prefix is
 # a string and ends at no directory by itself. $CALLS gets each call's line.
-# A call whose line holds $FAIL fails,
-# and with $KEEP a removal leaves everything and reports success.
+# A call whose line holds $FAIL fails, and with $KEEP a
+# removal leaves everything and reports success.
 set -euo pipefail
 echo "$*" >>"$CALLS"
 [[ -z ${FAIL:-} || "$*" != *"$FAIL"* ]] || {
   echo "An error occurred (InternalError)" >&2
   exit 1
 }
-bucket='' prefix='' delimiter='' paths=()
+bucket='' prefix='' delimiter='' query='' paths=()
 verb="$1 $2"
 shift 2
 while [ $# -gt 0 ]; do
@@ -18,7 +18,8 @@ while [ $# -gt 0 ]; do
     --bucket) bucket=$2 && shift ;;
     --prefix) prefix=$2 && shift ;;
     --delimiter) delimiter=$2 && shift ;;
-    --query | --output | --endpoint-url | --region) shift ;;
+    --query) query=$2 && shift ;;
+    --output) shift ;;
     --*) ;;
     *) paths+=("$1") ;;
   esac
@@ -34,12 +35,13 @@ case $verb in
   "s3api list-objects-v2")
     if [ -n "$delimiter" ]; then
       out=$(under | sed "s#^#$prefix#" | paste -s)
+    elif [[ $query == *backup.info* ]]; then
+      out=$(keys | sed -n '/\/backup\.info$/p')
     else
       out=$(keys | while IFS= read -r k; do stat -c %s "$STORE/$bucket/$k"; done)
     fi
     echo "${out:-None}"
     ;;
-  "s3 ls") under | sed 's/^/                           PRE /' ;;
   "s3 cp")
     [ -f "$STORE/$bucket/$prefix" ] || {
       echo "fatal error: An error occurred (404) when calling the HeadObject operation" >&2

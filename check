@@ -130,8 +130,9 @@ trial_names() {
 # whole template, and the script that Forgejo's pod runs at its start
 project_ci_test() { /usr/bin/python3 scripts/project-ci-test/test.py; }
 
-# the job that watches the database's backup store and removes from it
-backup_store_test() { bash scripts/cnpg-backups-test/test.sh; }
+# the job that watches the database's backup store and removes from it, and
+# the check of the recovery pair before a rebuild
+backup_store_test() { bash scripts/cnpg-backups-test/test.sh && bash scripts/recovery-pair-test/test.sh; }
 
 step "empty root files" no_empty_root
 step shellcheck over_shell shellcheck
@@ -143,7 +144,7 @@ step yamlfmt over '\.ya?ml$' "${yamlfmt[@]}" -lint
 step hadolint over '(^|/)Dockerfile[^/]*$' hadolint
 step kube-linter kube_linter_check
 step "trial names" over '^(k8s|clusters)/|^bases/local/live-names$' trial_names
-step "backup store" over '^k8s/platform/(cronjobs/cnpg-backups\.|cnpg/(cluster|objectstore)\.yaml|kustomization\.yaml)|^scripts/cnpg-backups-test/' backup_store_test
+step "backup store" over '^k8s/platform/(cronjobs/cnpg-backups\.|cnpg/(cluster|objectstore)\.yaml|kustomization\.yaml)|^scripts/(cnpg-backups-test|recovery-pair)' backup_store_test
 step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
 step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/|^k8s/platform/forgejo/' project_ci_test
 finish

@@ -1286,7 +1286,11 @@ runs, factoryd undoes a suspend of flux-system/factory within 15
 seconds), `flux suspend kustomization --all`, and the two-line edit
 in `k8s/platform/cnpg/cluster.yaml` (recovery origin = the newest
 generation with a completed base backup, live archive = the next unused
-sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
+sibling). Make the edit only after the suspend: Flux would move the running
+cluster's archive at once. `scripts/recovery-pair` compares the pair with the
+backup store, prints the edit that is missing and changes nothing. While no
+database cluster exists, `scripts/seed-secrets.sh` runs it and stops at a
+wrong pair, before it makes the secret that a recovery needs.
 
 1. A destroy releases the primary IPs, so first
    `tofu apply -target=hcloud_primary_ip.node`, point the `git`, `console`
