@@ -37,9 +37,11 @@ done
 ```sh
 cd .. && tofu apply -auto-approve    # network, firewall, 3 servers (~4 min)
 # cluster.yaml's recovery pair (origin = the newest server directory of the
-# backup store with a completed base backup, archive = the next number). A
-# wrong pair is refused and the edit printed: make it, commit, run it again.
+# backup store with a completed base backup, archive = the number after the
+# highest directory, also when that one holds no backup). A wrong pair is
+# refused and the edit printed: make it, commit, run it again.
 # Seed pass 1 runs the same check and makes no cnpg-s3-creds before it passes.
+# Without ATHENS_S3_PROJECT_ID the seed skips the check and says so.
 set -a; . ~/repos/ai-software-factory/.env.tools; set +a
 scripts/recovery-pair
 ```

@@ -7,8 +7,9 @@
 # things (cnpg-backups.sh). It fails when the live directory holds no
 # completed base backup of the last two days, and the alert "Job failed"
 # files the card. And it removes the directories of earlier clusters once the
-# live one reaches back the whole window by itself. Until then only they can
-# restore the days before the rebuild, so two directories are no fault.
+# live one reaches back the whole window by itself and their own last write is
+# that old too. Until then only they can restore the days before the rebuild,
+# so two directories are no fault.
 apiVersion: batch/v1
 kind: CronJob
 metadata: {name: cnpg-backups, namespace: platform}

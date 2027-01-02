@@ -31,13 +31,19 @@ case_() {
 asks() { echo "the store asks for: sf-cluster-v$1 sf-cluster-v$2"; }
 case_ "the right pair" 0 "recovers from sf-cluster-v$origin and archives to sf-cluster-v$archive" $((origin - 1)):DONE "$origin:DONE"
 case_ "the missed edit: the archive is in use" 1 "$(asks "$archive" $((archive + 1)))" "$origin:DONE" "$archive:DONE"
+case_ "the edit is for a rebuild alone" 1 "Only before a rebuild, with Flux suspended (README.md, Rebuild): set serverName" "$origin:DONE" "$archive:DONE"
 case_ "an archive without a completed backup" 1 "$(asks "$origin" $((archive + 1)))" "$origin:DONE" "$archive:FAILED"
 case_ "an origin that is not in the store" 1 "$(asks $((origin - 1)) "$origin")" $((origin - 1)):DONE
 case_ "numbers compare as numbers" 1 "$(asks 100 101)" "$origin:DONE" 100:DONE
 case_ "no completed backup" 1 "no completed base backup" "$origin:STARTED"
-case_ "an empty store" 1 "no completed base backup"
+case_ "an empty store" 1 "For a first seed, set bootstrap in k8s/platform/cnpg/cluster.yaml to initdb"
+case_ "a directory of another shape" 1 "holds sf-cluster-v0$archive, which is no server directory" "$origin:DONE" "0$archive:DONE"
+! grep -q "asks for" "$tmp/out" || {
+  echo "FAIL a directory of another shape: it names a pair"
+  bad=1
+}
 for call in "--prefix ${store#*/}/ " "sf-cluster-v$archive/base/ " "s3 cp"; do
-  FAIL=$call case_ "a failed call: $call" 1 InternalError "$origin:DONE" "$archive:DONE"
+  FAIL=$call case_ "a failed call: $call" 1 "could not be read, so the pair was not checked" "$origin:DONE" "$archive:DONE"
   ! grep -q "asks for" "$tmp/out" || {
     echo "FAIL a failed call: $call: it names a pair"
     bad=1

@@ -2,8 +2,9 @@
 # The calls of cnpg-backups.sh and recovery-pair, answered from the directory
 # $STORE: one directory per bucket, one file per object. As in S3, a prefix is
 # a string and ends at no directory by itself. $CALLS gets each call's line.
-# A call whose line holds $FAIL fails, and with $KEEP a
-# removal leaves everything and reports success.
+# A call whose line holds $FAIL fails. With $KEEP a removal leaves everything
+# and reports success. With $PAGED each prefix is a page, and empty pages lie
+# between.
 set -euo pipefail
 echo "$*" >>"$CALLS"
 [[ -z ${FAIL:-} || "$*" != *"$FAIL"* ]] || {
@@ -34,11 +35,12 @@ under() { keys | sed "s#^$prefix##" | sed -n 's#/.*#/#p' | sort -u; }
 case $verb in
   "s3api list-objects-v2")
     if [ -n "$delimiter" ]; then
-      out=$(under | sed "s#^#$prefix#" | paste -s)
+      out=$(under | sed "s#^#$prefix#")
+      if [ -n "${PAGED:-}" ]; then out=${out//$'\n'/$'\nNone\n'}; else out=$(paste -s <<<"$out"); fi
     elif [[ $query == *backup.info* ]]; then
       out=$(keys | sed -n '/\/backup\.info$/p')
     else
-      out=$(keys | while IFS= read -r k; do stat -c %s "$STORE/$bucket/$k"; done)
+      out=$(keys | while IFS= read -r k; do printf '%s\t%s\n' "$(stat -c %s "$STORE/$bucket/$k")" "$(date -u -r "$STORE/$bucket/$k" +%Y-%m-%dT%H:%M:%S+00:00)"; done)
     fi
     echo "${out:-None}"
     ;;

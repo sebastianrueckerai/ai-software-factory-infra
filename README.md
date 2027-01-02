@@ -1278,19 +1278,27 @@ workflow run events and the secret, so factoryd recreates a hook whose
 events or secret differ; 17.0 is supported until 2027-01-28, 18 is due by
 then.
 
+A generation is one server directory of the database's backup store,
+`sf-cluster-v<number>`. Each rebuild makes a new one. The recovery pair is two
+lines in `k8s/platform/cnpg/cluster.yaml`: the origin, which is the generation
+that a new cluster recovers from, and the archive, which is the generation
+that it writes.
+
 Before a destroy that must keep Postgres state: a completed CNPG
 `Backup` of the live generation, a WAL switch, an OpenBao raft snapshot,
 a Forgejo dump, factoryd scaled to 0
 (`kubectl -n factory scale deployment factoryd --replicas=0`: while it
 runs, factoryd undoes a suspend of flux-system/factory within 15
-seconds), `flux suspend kustomization --all`, and the two-line edit
-in `k8s/platform/cnpg/cluster.yaml` (recovery origin = the newest
-generation with a completed base backup, live archive = the next unused
-sibling). Make the edit only after the suspend: Flux would move the running
-cluster's archive at once. `scripts/recovery-pair` compares the pair with the
-backup store, prints the edit that is missing and changes nothing. While no
-database cluster exists, `scripts/seed-secrets.sh` runs it and stops at a
-wrong pair, before it makes the secret that a recovery needs.
+seconds), `flux suspend kustomization --all`, and the edit of
+the recovery pair (origin = the newest generation with a completed base
+backup, archive = the number after the highest generation). Make the edit only
+after the suspend: Flux would move the running cluster's archive at once.
+`scripts/recovery-pair` compares the pair with the backup store, prints the
+edit that is missing and changes nothing. While the cluster runs, it always
+prints one, and no edit is due. While no database cluster exists,
+`scripts/seed-secrets.sh` runs it and stops at a wrong pair, before it makes
+the secret that a recovery needs. Without `ATHENS_S3_PROJECT_ID`, as on the
+trial, it skips the check and says so.
 
 1. A destroy releases the primary IPs, so first
    `tofu apply -target=hcloud_primary_ip.node`, point the `git`, `console`
@@ -1329,10 +1337,9 @@ wrong pair, before it makes the secret that a recovery needs.
    the last row (2026-09-30: policy version 240 then 271, approval 192
    then 225); no row is lost. The barman plugin's retention (30 days,
    `k8s/platform/cnpg/objectstore.yaml`) bounds the live generation
-   only. A generation is one server directory of the backup store, and each
-   rebuild makes a new one. The older ones need no hand: CronJob
-   `cnpg-backups` removes them once the new one reaches back 30 days by
-   itself. Until then only they can restore the days before the rebuild, so
+   only. The older ones need no hand: CronJob `cnpg-backups` removes each one
+   once the new one reaches back 30 days by itself and the last write to the
+   older one is 30 days old. Until then only they can restore the days before the rebuild, so
    never run `aws s3 rm` on one.
 4. The bootstrap slice by hand: namespaces, every seeded secret from the
    list above (`forgejo-secret-key` first; `scripts/seed-secrets.sh`

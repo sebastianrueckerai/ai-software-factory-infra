@@ -24,14 +24,26 @@ list() {
   # a listing prints its prefixes per page, and None for an empty page
   printf '%s\n' "$out" | tr '\t' '\n' | sed "/^\$/d; /^None\$/d; s#^$1##; s#/\$##" | sort -u
 }
-# <base backup of the live directory>: it ended well
-completed() {
-  [ -n "$(aws s3 cp "s3://$BUCKET/$PREFIX$SERVER/base/$1/backup.info" - | sed -n '/^status=DONE$/p')" ]
+# <base backup>: its start in seconds. The name is the start in UTC,
+# YYYYMMDDTHHMMSS; false for any other name.
+start() {
+  [[ $1 =~ ^[0-9]{8}T[0-9]{6}$ ]] || return 1
+  date -u -d "${1:0:8} ${1:9:2}:${1:11:2}:${1:13:2}" +%s 2>/dev/null
 }
-# <prefix>: how many objects it holds and their size
-size() {
-  out=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$1" --query 'Contents[].[Size]' --output text) || exit 1
-  printf '%s\n' "$out" | awk '/^[0-9]+$/ {n++; s += $1} END {printf "%d objects, %.2f GiB\n", n, s / 1024 ^ 3}'
+# <seconds>: for a reader
+utc() { date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'; }
+# <base backup of the live directory>: it ended well. A failed read ends the
+# job: it says nothing about the backup.
+completed() {
+  info=$(aws s3 cp "s3://$BUCKET/$base$1/backup.info" -) || fail "the read of $base$1/backup.info failed. Nothing was removed."
+  [ -n "$(printf '%s\n' "$info" | sed -n '/^status=DONE$/p')" ]
+}
+# <prefix>: sets count and gib of the objects under it, and last, the time of
+# the newest write
+measure() {
+  out=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$1" --query 'Contents[].[Size,LastModified]' --output text)
+  out=$(printf '%s\n' "$out" | awk '/^[0-9]/ {n++; s += $1; if ($2 "" > t "") t = $2} END {printf "%d %.2f %s\n", n, s / 1024 ^ 3, t}')
+  read -r count gib last <<<"$out"
 }
 
 [ -n "$BUCKET" ] || fail "BUCKET is empty. Nothing was read or removed."
@@ -44,16 +56,19 @@ number "$SERVER" || fail "SERVER is '$SERVER', and it must be the serverName of 
 live=$n
 days=${RETENTION%d}
 case $days in '' | 0* | *[!0-9]*) fail "RETENTION is '$RETENTION', and it must be a number of days such as 30d. Nothing was read or removed." ;; esac
+case $MAX_AGE_HOURS in '' | 0* | *[!0-9]* | ????*) fail "MAX_AGE_HOURS is '$MAX_AGE_HOURS', and it must be a number of hours from 1 to 999. Nothing was read or removed." ;; esac
 
-# A base backup's directory is its start in UTC, YYYYMMDDTHHMMSS, which
-# compares as a string.
-backups=$(list "$PREFIX$SERVER/base/")
-fresh=$(date -u -d "$MAX_AGE_HOURS hours ago" +%Y%m%dT%H%M%S)
+now=$(date +%s)
+base=$PREFIX$SERVER/base/
+backups=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$base" \
+  --query "Contents[?ends_with(Key, '/backup.info')].[Key]" --output text)
+backups=$(printf '%s\n' "$backups" | sed "/^None\$/d; s#^$base##; s#/backup\.info\$##" | sort -u)
 newest=
 for id in $(printf '%s\n' "$backups" | sort -r); do
-  [ "$id" '>' "$fresh" ] || break
+  at=$(start "$id") || continue
+  [ "$at" -gt $((now - MAX_AGE_HOURS * 3600)) ] || break
   if completed "$id"; then
-    newest=$id
+    newest=$at
     break
   fi
 done
@@ -61,7 +76,10 @@ done
   say "$SERVER, the live directory, holds no completed base backup of the last $MAX_AGE_HOURS hours. Nothing was removed."
   fail "read why: kubectl -n platform get backups.postgresql.cnpg.io"
 }
-say "the newest completed base backup of $SERVER, the live directory, started at $newest"
+say "the newest completed base backup of $SERVER, the live directory, started at $(utc "$newest")"
+for id in $backups; do
+  start "$id" >/dev/null || fail "$base holds $id, which is no base backup: the name of one is its start, such as 20270102T020000. Nothing was removed. Find out what wrote it, and move it out of $base."
+done
 
 dirs=$(list "$PREFIX")
 older=
@@ -75,25 +93,27 @@ done
   exit 0
 }
 
-for oldest in $backups; do
-  ! completed "$oldest" || break
+for id in $backups; do
+  ! completed "$id" || break
 done
-if [ "$oldest" '>' "$(date -u -d "$days days ago" +%Y%m%dT%H%M%S)" ]; then
-  start="${oldest:0:4}-${oldest:4:2}-${oldest:6:2} ${oldest:9:2}:${oldest:11:2}:${oldest:13:2}"
-  until=$(date -u -d "$start $days days" '+%Y-%m-%d %H:%M UTC')
-  for dir in $older; do
-    say "$dir stays until $until. Until then $SERVER does not reach back $days days, and only $dir can restore an earlier time. Do not delete it by hand: this job removes it after that time."
-  done
+oldest=$(start "$id")
+if [ "$oldest" -gt $((now - days * 86400)) ]; then
+  say "these older directories stay until $(utc $((oldest + days * 86400))):$older. Until then $SERVER does not reach back $days days, and only they can restore an earlier time. Do not delete them by hand: this job removes each one after that time, once its last write is $days days old too."
   exit 0
 fi
 
-say "$SERVER reaches back more than $days days by itself, to its base backup of $oldest"
+say "$SERVER reaches back more than $days days by itself, to its base backup of $(utc "$oldest")"
 for dir in $older; do
   path=$PREFIX$dir/
-  before=$(size "$path")
-  say "removing $dir: $before"
+  measure "$path"
+  written=$(date -u -d "$last" +%s)
+  if [ "$written" -gt $((now - days * 86400)) ]; then
+    say "$dir stays until $(utc $((written + days * 86400))): its last write was at $(utc "$written"), less than $days days ago. Do not delete it by hand: this job removes it after that time."
+    continue
+  fi
+  say "removing $dir: $count objects, $gib GiB, last write at $(utc "$written")"
   aws s3 rm --recursive --only-show-errors "s3://$BUCKET/$path"
-  after=$(size "$path")
-  say "removed $dir: $after left"
-  case $after in "0 objects,"*) ;; *) fail "$dir is not empty after its removal. The next run tries again." ;; esac
+  measure "$path"
+  say "removed $dir: $count objects, $gib GiB left"
+  [ "$count" = 0 ] || fail "$dir is not empty after its removal. The next run tries again."
 done
