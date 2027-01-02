@@ -118,24 +118,22 @@ print({k: live.get(k) for k in [*want, "enable_status_check"]})' "$2" <<<"$live"
     echo "protection $1 main: $left"; exit 1
   }
 }
-# 2. main's protection: factory-merge merges, factory-gate and the humans
-# approve (Forgejo drops a user without write from a whitelist: the bots are
-# writers by now)
-protect $R '{
+# 2. main's protection on both: factory-merge merges, factory-gate and the
+# humans approve (Forgejo drops a user without write from a whitelist: the bots
+# are writers by now). On infra the controller merges the pull requests that its
+# console login opens. <repository> <who merges, JSON>
+main() {
+  protect "$1" '{
   "enable_push": true, "enable_push_whitelist": true, "push_whitelist_usernames": ["sebastian", "controller"], "push_whitelist_teams": [],
-  "enable_merge_whitelist": true, "merge_whitelist_usernames": ["sebastian", "factory-merge"], "merge_whitelist_teams": [],
+  "enable_merge_whitelist": true, "merge_whitelist_usernames": '"$2"', "merge_whitelist_teams": [],
   "enable_approvals_whitelist": true, "approvals_whitelist_username": ["sebastian", "controller", "factory-gate"], "approvals_whitelist_teams": [],
   "required_approvals": 1, "apply_to_admins": true, "block_on_rejected_reviews": true, "dismiss_stale_approvals": true,
+  "ignore_stale_approvals": true, "push_whitelist_deploy_keys": false,
   "protected_file_patterns": "", "unprotected_file_patterns": ""}'
-# 3. infra main: factory-merge merges beside factory-agent, and factory-gate
-# may approve. It asks for no approval. The number stands here, so that this
-# script also takes a main back that asked for one.
-protect $I '{
-  "push_whitelist_usernames": ["sebastian", "controller"],
-  "enable_merge_whitelist": true, "merge_whitelist_usernames": ["sebastian", "controller", "factory-agent", "factory-merge"],
-  "enable_approvals_whitelist": true, "approvals_whitelist_username": ["sebastian", "controller", "factory-gate"],
-  "required_approvals": 0}'
-# 4. factoryd reads the tokens at boot, so the older ones go only once every pod
+}
+main $R '["sebastian", "factory-merge"]'
+main $I '["sebastian", "controller", "factory-merge"]'
+# 3. factoryd reads the tokens at boot, so the older ones go only once every pod
 # that may hold them is gone: a pod that ends finishes its work first, for up to
 # 150 seconds, and rollout status does not wait for it. A pod whose container
 # never started holds none. A run that broke off at any line is run again whole.
