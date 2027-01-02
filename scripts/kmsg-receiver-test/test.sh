@@ -10,7 +10,7 @@
 #   scripts/kmsg-receiver-test/test.sh
 set -euo pipefail
 # pin docker.io/alpine/k8s
-TOOLS=docker.io/alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2
+TOOLS=docker.io/alpine/k8s:1.38.0@sha256:eea607544e42b67860eefc323ba07a01937422086f27ef5c4cd899d62c06634b
 net=kmsg-test-$$ subnet=172.31.248
 t=$(cd "$(dirname "$0")" && pwd)
 w=$(mktemp -d)

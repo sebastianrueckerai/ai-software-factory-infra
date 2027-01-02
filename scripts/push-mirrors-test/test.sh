@@ -1,7 +1,7 @@
 #!/bin/sh
 # Offline test of k8s/platform/forgejo/push-mirrors.sh against a stub curl, in the CronJob image:
 # pin docker.io/alpine/k8s
-#   docker run --rm --user 1000:1000 -v "$PWD/scripts/push-mirrors-test:/t:ro" -v "$PWD/k8s/platform/forgejo:/s:ro" --entrypoint sh alpine/k8s:1.36.8@sha256:6517c2369898a966adf83ec99f44099b88963db7695759ff15dd57266f85b7a2 /t/test.sh
+#   docker run --rm --user 1000:1000 -v "$PWD/scripts/push-mirrors-test:/t:ro" -v "$PWD/k8s/platform/forgejo:/s:ro" --entrypoint sh alpine/k8s:1.38.0@sha256:eea607544e42b67860eefc323ba07a01937422086f27ef5c4cd899d62c06634b /t/test.sh
 # recorded: AUTH is GitHub's stderr for a bad token (git push, 2026-09-29) in
 # Forgejo 15.0.9's "push failed: %w - %s" with "exit status N - " stripped;
 # GH007's first line is the live last_error (rebuild-stage9-report.md)
