@@ -568,6 +568,10 @@
                   "type": "string"
                 },
                 "description": "Approvers, when set, are the only approvers of a project who may approve a merge of this class. It needs human: true."
+              },
+              "second_audit": {
+                "type": "boolean",
+                "description": "SecondAudit marks the class of a change whose built objects hold a fact that no entry of objects.harmless covers. One class at most has it."
               }
             },
             "description": "RiskClass is a named class and what it means for the pull request.",
@@ -608,6 +612,138 @@
         "default": {
           "type": "string",
           "description": "Default is the class of a path no rule matches."
+        },
+        "objects": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "description": "Repository is the repository, owner/name, that describes the cluster."
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Paths are the rule's globs."
+                  },
+                  "class": {
+                    "type": "string",
+                    "description": "Class is the risk class of a matching path."
+                  }
+                },
+                "description": "RiskRule: Paths are globs anchored at the repository root, \"/\" separated; \"**\" matches any number of whole segments, other segments match as path.Match.",
+                "required": [
+                  "paths",
+                  "class"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Rules are the repository's own path rules, in place of the rules above: a path takes the class of the first match."
+            },
+            "root": {
+              "type": "string",
+              "description": "Root is the directory that Flux applies first. Its Flux parts name the other directories."
+            },
+            "store": {
+              "type": "string",
+              "description": "Store is the host of every chart. A chart from another host is refused."
+            },
+            "human": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Human are the objects whose change a human approves."
+            },
+            "base": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Base are the objects of the base layer. None of their changes is harmless. An entry for a Helm release covers all that its chart builds."
+            },
+            "base_files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "BaseFiles are globs of the files that build the base layer. Each object that one of them holds must be in Base."
+            },
+            "alerts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Alerts are the ConfigMaps whose keys each hold one alert rule or one dashboard."
+            },
+            "programs": {
+              "type": "object",
+              "description": "Programs are the only Deployments, StatefulSets and DaemonSets that a namespace may hold, by namespace.",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "harmless": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "objects": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Objects are globs \u003cnamespace\u003e/\u003ckind\u003e/\u003cname\u003e."
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Fields are globs of a field's path, \"/\" separated. \"**\" matches any number of parts. An entry of a list that has a name stands under it."
+                  },
+                  "when": {
+                    "type": "string",
+                    "description": "When: amount is a quantity from the old value up to 4 times the old value. seconds is a whole number of seconds from the old value up to 60. An absent old value counts as Kubernetes' default of that field.",
+                    "enum": [
+                      "amount",
+                      "seconds"
+                    ]
+                  }
+                },
+                "description": "HarmlessChange: a changed field of Fields in an object of Objects is harmless when its two values pass When.",
+                "required": [
+                  "objects",
+                  "fields",
+                  "when"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Harmless are the changes that need no second audit. Every change that no entry covers gets one."
+            }
+          },
+          "description": "Objects are the lists by which code sorts a change of the repository that describes the cluster, on the objects that its files build. Absent: only the paths decide.",
+          "required": [
+            "repository",
+            "rules",
+            "root",
+            "store",
+            "human",
+            "base",
+            "base_files",
+            "alerts",
+            "harmless"
+          ],
+          "additionalProperties": false
         }
       },
       "description": "Risk classifies a pull request by the paths it changes.",
