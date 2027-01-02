@@ -669,7 +669,7 @@ references here each night, a card for each part. The parts are `parts:` in
 
 - A part without further words: the factory moves it, judges the move on the
   running cluster and takes a failed one back.
-- `data: minor` or `data: major`: the smallest version step that can change
+- `data: patch`, `minor` or `major`: the smallest version step that can change
   what the part stores. The factory makes such a move only with
   `restore: proven`, after a restore of the part was proven on a trial.
 - `by_hand: true`: a human moves the part by the runbook and moves its line of
@@ -1045,7 +1045,7 @@ the alert noise, any other close by a writer real.
 
 A project's alert rules are project code: a ConfigMap in its
 deploy directory labelled `factory/signoz-rules: "true"`, one rule per
-key in SigNoz v0.153.0's `v2alpha1` shape. The job lists these
+key in SigNoz v0.157.2's `v2alpha1` shape. The job lists these
 ConfigMaps in the namespaces labelled `factory/project` (ClusterRole
 `signoz-objects`: get and list namespaces, list ConfigMaps; ClusterRole
 `signoz-objects-gate`, bound in the gate's namespace alone, reads and
