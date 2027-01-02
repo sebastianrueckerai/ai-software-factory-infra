@@ -260,13 +260,11 @@ Whoever holds it holds every node, so:
   state from that part alone, by the mark that Flux puts on every object
   (`admission.yaml`). A manifest or a patch from anywhere else, the code
   repository included, is refused.
-- `scripts/guarded-check` refuses the same in the rendered manifests, and also
-  a change of the objects that stand outside the namespace, such as the
-  admission policy itself. It runs with `scripts/config-check`: before a push
-  from a checkout, and on `main`. No runner serves a pull request of this
-  repository, so there it finds the fault only after the merge.
-- A human approves every change of the paths that decide this
-  (`factory/policy.yaml`, class `policy`). The versions files are the
+- The factory builds the cluster's objects from each pull request. A human
+  approves every change of an object in the namespace, and of the objects
+  outside it that guard it, such as the admission policy itself, whichever
+  file makes the change (`risk.objects.base` in `factory/policy.yaml`, class
+  `cluster`). The versions files are the
   exception: the script and the admission policy refuse every value in them
   that is not a release under the maker's name, an image also with its digest.
   `versions-job.env` holds the image that the job itself runs in, and the etcd

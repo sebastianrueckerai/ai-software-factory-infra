@@ -15,10 +15,9 @@ echo "config-check: factoryd loads factory/"
 factoryd config check factory
 echo "config-check: every reference has its marker, and each marked value is a line of the lists or behind it"
 factoryd follow check .
-echo "config-check: every HelmRelease retries and waits its timeout, every CronJob deletes its finished runs, a guarded namespace takes objects from its own directory alone"
+echo "config-check: every HelmRelease retries and waits its timeout, every CronJob deletes its finished runs"
 scripts/helmrelease-check
 scripts/cronjob-check
-scripts/guarded-check
 bases/local/trial-projects check
 echo "config-check: the cluster's objects build, and the lists of factory/policy.yaml name them"
 # a CI job reaches the store at the address that it got the commit from
