@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Refuses a rebuild of the database cluster with a wrong recovery pair in
+# k8s/platform/cnpg/cluster.yaml: the origin must be the newest server
+# directory of the backup store that holds a completed base backup, and the
+# archive the next number after the highest directory. While a cluster runs, the
+# pair differs from that and is right. It reads the store with
+# HETZNER_S3_ACCESS_KEY_ID and HETZNER_S3_SECRET_ACCESS_KEY, prints the edit
+# and changes nothing.
+set -euo pipefail
+cd "$(dirname "$0")/../k8s/platform/cnpg"
+grep -q '^    recovery:$' cluster.yaml || {
+  echo "recovery-pair: cluster.yaml recovers from no backup, so there is no pair to check"
+  exit 0
+}
+value() { sed -n "s/^ *$1: //p" "$2"; }
+export AWS_ACCESS_KEY_ID=$HETZNER_S3_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$HETZNER_S3_SECRET_ACCESS_KEY AWS_REGION=fsn1
+AWS_ENDPOINT_URL=$(value endpointURL objectstore.yaml)
+export AWS_ENDPOINT_URL
+store=$(value destinationPath objectstore.yaml)
+bucket=${store#s3://} bucket=${bucket%%/*}
+prefix=${store#"s3://$bucket/"}
+pair=$(value serverName cluster.yaml | paste -sd' ') # the origin stands first
+
+fail() {
+  echo "recovery-pair: $*"
+  exit 1
+}
+unread() { fail "$store could not be read, so the pair was not checked. The line of aws above says why."; }
+
+list() { aws s3api list-objects-v2 --bucket "$bucket" --prefix "$1" --output text "${@:2}"; }
+dirs=$(list "$prefix/" --delimiter / --query 'CommonPrefixes[].Prefix' | tr '\t' '\n' |
+  sed "/^None\$/d; s#^$prefix/##; s#/\$##") || unread
+for dir in $dirs; do
+  [[ $dir =~ ^sf-cluster-v[1-9][0-9]*$ ]] || fail "$store holds $dir, which is no server directory of the cluster. Find out what wrote it, move it out of $store, and run this again."
+done
+numbers=$(sort -rnu <<<"${dirs//sf-cluster-v/}")
+origin=
+for n in $numbers; do
+  infos=$(list "$prefix/sf-cluster-v$n/base/" --query "Contents[?ends_with(Key, '/backup.info')].[Key]" | sed '/^None$/d' | sort -r) || unread
+  for info in $infos; do
+    status=$(aws s3 cp "s3://$bucket/$info" -) || unread
+    if grep -qx 'status=DONE' <<<"$status"; then
+      origin=sf-cluster-v$n
+      break 2
+    fi
+  done
+done
+[ -n "$origin" ] || fail "$store holds no completed base backup, so no cluster can be recovered from it. For a first seed, set bootstrap in k8s/platform/cnpg/cluster.yaml to initdb."
+want="$origin sf-cluster-v$((${numbers%%$'\n'*} + 1))"
+[ "$pair" = "$want" ] || {
+  echo "recovery-pair: k8s/platform/cnpg/cluster.yaml recovers from and archives to: $pair"
+  echo "recovery-pair: the store asks for: $want"
+  fail "Only before a rebuild, with Flux suspended (README.md, Rebuild): set serverName under externalClusters to ${want% *} and serverName under plugins to ${want#* }, commit, and run this again. While the cluster runs, this difference is normal: change nothing, since the edit would move the running cluster's archive."
+}
+echo "recovery-pair: the cluster recovers from ${want% *} and archives to ${want#* }"

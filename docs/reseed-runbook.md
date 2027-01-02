@@ -36,11 +36,14 @@ done
 
 ```sh
 cd .. && tofu apply -auto-approve    # network, firewall, 3 servers (~4 min)
-# BEFORE the CNPG step: check cluster.yaml's recovery pair (origin = generation
-# of the newest completed base backup in the bucket, archive = next sibling).
-# The close's edit is easy to miss; verify with:
-aws s3 ls s3://aisoftwarefactory-backups/cnpg/sf-cluster/          # generations
-aws s3 ls s3://aisoftwarefactory-backups/cnpg/sf-cluster/<gen>/base/
+# cluster.yaml's recovery pair (origin = the newest server directory of the
+# backup store with a completed base backup, archive = the number after the
+# highest directory, also when that one holds no backup). A wrong pair is
+# refused and the edit printed: make it, commit, run it again.
+# Seed pass 1 runs the same check and makes no cnpg-s3-creds before it passes.
+# Without ATHENS_S3_PROJECT_ID the seed skips the check and says so.
+set -a; . ~/repos/ai-software-factory/.env.tools; set +a
+scripts/recovery-pair
 ```
 
 ```sh
@@ -124,7 +127,7 @@ kubectl apply --server-side -k k8s/platform/cnpg/operator
 kubectl -n cnpg-system wait --for=condition=Available deployment/cnpg-controller-manager --timeout=420s
 kubectl apply --server-side -k k8s/platform/cnpg/barman   # after cert-manager (README)
 kubectl apply -f k8s/platform/cnpg/objectstore.yaml
-kubectl apply -f k8s/platform/cnpg/cluster.yaml    # recovery; ~10 min to healthy
+scripts/recovery-pair && kubectl apply -f k8s/platform/cnpg/cluster.yaml    # recovery; ~10 min to healthy
 kubectl apply -f k8s/platform/cnpg/databases.yaml
 ```
 

@@ -16,7 +16,7 @@ configMapGenerator:
     files: [review.json=fake-review.json]
     options: {disableNameSuffixHash: true}
 patches:
-  - target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|sf-cluster-objectstore|sf-cluster-daily|cnpg-backups|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*"}
+  - target: {name: "signoz.*|k8s-infra|otel-.*|athens.*|build-cache.*|sf-cluster-objectstore|sf-cluster-daily|cnpg-backups.*|forgejo-dump|forgejo-buckets|package-cleanup|sessions-bucket|push-mirrors.*"}
     patch: |-
       $patch: delete
       apiVersion: v1

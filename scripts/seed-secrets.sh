@@ -35,6 +35,14 @@ for r in forgejo litellm temporal; do
   k -n $P create secret generic pg-$r --type=kubernetes.io/basic-auth --from-literal=username=$r --from-literal=password="${!v}"
   kubectl -n $P label secret pg-$r cnpg.io/reload=true --overwrite >/dev/null
 done
+# No database cluster recovers without the next secret, so a rebuild with a
+# wrong recovery pair in cluster.yaml stops here. The trial, which has no
+# Athens key, recovers from no backup.
+if [ -z "${ATHENS_S3_PROJECT_ID:-}" ]; then
+  echo "recovery-pair: skipped, no ATHENS_S3_PROJECT_ID"
+elif ! kubectl -n $P get clusters.postgresql.cnpg.io sf-cluster >/dev/null 2>&1; then
+  "$(dirname "$0")/recovery-pair"
+fi
 k -n $P create secret generic cnpg-s3-creds --from-literal=ACCESS_KEY_ID="$HETZNER_S3_ACCESS_KEY_ID" --from-literal=ACCESS_SECRET_KEY="$HETZNER_S3_SECRET_ACCESS_KEY"
 # Athens's key belongs to a second Hetzner project that holds no bucket, so
 # the cache bucket's policy is all it reaches. The bucket's own project
