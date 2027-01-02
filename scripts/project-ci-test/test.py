@@ -34,9 +34,14 @@ JOBS = ["staging", "smoke", "promote", "revert"]
 BOTH = ["deploy/staging", "deploy/prod"]
 
 
+BUILT = tempfile.TemporaryDirectory()
+RENDER = str(Path(BUILT.name) / "render")
+subprocess.run(["go", "build", "-o", RENDER, str(HERE / "render.go")], check=True)
+
+
 def render(file, envs):
     run = subprocess.run(
-        ["go", "run", str(HERE / "render.go"), str(TEMPLATE / file), *envs],
+        [RENDER, str(TEMPLATE / file), *envs],
         capture_output=True,
         text=True,
         check=True,
