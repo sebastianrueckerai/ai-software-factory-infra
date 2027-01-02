@@ -281,12 +281,6 @@ logins() {
   minted forgejo-projects factory-projects factory-projects '["write:repository"]'
   minted forgejo-ci-registrar factory-ci forgejo-ci-registrar '["write:repository"]' '[{"owner":"sf","name":"ai-software-factory-code"}]'
   minted forgejo-ci-org-read factory-ci forgejo-ci-org-read '["read:organization"]'
-  if ! kubectl -n flux-system get secret flux-system >/dev/null 2>&1; then
-    t=$(token factory-admin flux-trial '["read:misc","write:repository"]')
-    for s in flux-system forgejo-pat; do
-      kubectl -n flux-system create secret generic $s --from-literal=username=factory-admin --from-literal=password="$t" >/dev/null
-    done
-  fi
   # the trial's build machines are its container's agent, as on the live base;
   # trial3 has none
   machines=none
