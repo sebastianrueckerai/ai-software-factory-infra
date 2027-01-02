@@ -88,20 +88,20 @@ this bundle.
       gate reads org `sf`'s teams, their repositories and members with it.
 - [x] Forgejo merge token (Task 55) — secret forgejo-merge
       (key token, namespace factory). Not a seed value: the dedicated user
-      `factory-merge` (a write collaborator on the code repository, on
-      `main`'s merge whitelist and not its push whitelist) and `main`'s
+      `factory-merge` (a write collaborator on the code and the infra
+      repository, on each `main`'s merge whitelist and not its push whitelist) and `main`'s
       protection come back with the database restore; mint it a fresh
-      `write:repository` token scoped to the code repository only (admin
+      `write:repository` token scoped to those two repositories (admin
       basic auth with `?sudo=factory-merge`) before factoryd starts.
       factoryd's `Merge` activity merges approved pull requests with it;
       Forgejo refuses the merge without an approval from `main`'s
       approvals whitelist.
 - [x] Forgejo gate token — secret forgejo-gate (key token,
       namespace factory). Not a seed value: the approver bot
-      `factory-gate` (a write collaborator on the code repository, on
-      `main`'s approvals whitelist and on neither its merge nor its push
+      `factory-gate` (a write collaborator on the code and the infra
+      repository, on each `main`'s approvals whitelist and on neither its merge nor its push
       whitelist) comes back with the database restore; mint it a fresh
-      `write:repository` token scoped to the code repository only (admin
+      `write:repository` token scoped to those two repositories (admin
       basic auth with `?sudo=factory-gate`).
 - [x] Forgejo chat token — secret forgejo-chat (key token, namespace
       factory). Not a seed value: the project agent's own user
