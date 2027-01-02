@@ -21,8 +21,8 @@ routines:
     budget_eur: 5
 images:
   default:
-    digest: sha256:8bc5585c81ddd80f0607d922c8a573f593f1566c485f8fee20b81b8087de4d14
-    key: k-6b19688fea77bde76f89200f
+    digest: sha256:d3d4fd10f559ad6a42a8b4b5d983b84fe9e539c5aa9a2169217619fe096059df
+    key: k-a104aaf7a807f19e0e410322
     tools:
       - go
       - node
