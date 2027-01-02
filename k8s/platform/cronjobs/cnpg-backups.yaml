@@ -30,7 +30,7 @@ spec:
           containers:
             - name: backups
               # pin docker.io/amazon/aws-cli
-              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.44.8@sha256:ea66c04a3b2a582a8d78774e32b3f8a6771ca9dee68ada94d2ce17ba29c7295d
+              image: git.aisoftwarefactory.world/upstream/docker.io/amazon/aws-cli:2.44.9@sha256:0ca292910c1724ab5879337de2d5d0d58b280663acfbf0e19ea55a6f9f81a5ef
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 1000
