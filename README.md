@@ -1325,9 +1325,11 @@ sibling). `cluster.yaml` on `main` carries the pair for the next rebuild.
    the last row (2026-09-30: policy version 240 then 271, approval 192
    then 225); no row is lost. The barman plugin's retention (30 days,
    `k8s/platform/cnpg/objectstore.yaml`) bounds the live generation
-   only. Once the new generation's first base backup completes, delete
-   every generation before the origin:
-   `aws s3 rm --recursive s3://aisoftwarefactory-backups/cnpg/sf-cluster/<generation>/`.
+   only. A generation is one server directory of the backup store, and each
+   rebuild makes a new one. The older ones need no hand: CronJob
+   `cnpg-backups` removes them once the new one reaches back 30 days by
+   itself. Until then only they can restore the days before the rebuild, so
+   never run `aws s3 rm` on one.
 4. The bootstrap slice by hand: namespaces, every seeded secret from the
    list above (`forgejo-secret-key` first; `scripts/seed-secrets.sh`
    first appends the keys `FORGEJO_FACTORY_ADMIN_PASSWORD` and

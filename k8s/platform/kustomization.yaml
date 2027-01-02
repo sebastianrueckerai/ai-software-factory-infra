@@ -35,3 +35,16 @@ resources:
   - factoryd-reader.yaml
   - shared-maps.yaml
   - workloads-roll.yaml
+configMapGenerator:
+  - name: cnpg-backups-script
+    namespace: platform
+    files: [cronjobs/cnpg-backups.sh]
+replacements:
+  - source: {kind: Cluster, name: sf-cluster, fieldPath: "spec.plugins.[isWALArchiver=true].parameters.serverName"}
+    targets:
+      - select: {kind: CronJob, name: cnpg-backups}
+        fieldPaths: ["spec.jobTemplate.spec.template.spec.containers.[name=backups].env.[name=SERVER].value"]
+  - source: {kind: ObjectStore, name: sf-cluster-objectstore, fieldPath: spec.retentionPolicy}
+    targets:
+      - select: {kind: CronJob, name: cnpg-backups}
+        fieldPaths: ["spec.jobTemplate.spec.template.spec.containers.[name=backups].env.[name=RETENTION].value"]
