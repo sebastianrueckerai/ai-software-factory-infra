@@ -259,7 +259,7 @@ spec:
     signoz:
       priorityClassName: factory-platform
       # pin docker.io/signoz/signoz
-      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz, tag: "v0.153.0@sha256:31518f1211a883beae4c61646522ed3549a177e26303bd9b375949f9bcc9a9c4"}
+      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz, tag: "v0.157.2@sha256:d07c7c4192faa404a0638cfd1709d6063bd278f8292e91357c8d03637906b3ce"}
       replicaCount: 1
       env:
         signoz_user_root_enabled: "true"
@@ -273,7 +273,7 @@ spec:
     otelCollector:
       priorityClassName: factory-platform
       # pin docker.io/signoz/signoz-otel-collector
-      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz-otel-collector, tag: "v0.166.0@sha256:2167d66eeb629ecf469c9f8d2be2551328e32f030ecd61619965b4faa36bcdc9"}
+      image: {registry: git.aisoftwarefactory.world/upstream/docker.io, repository: signoz/signoz-otel-collector, tag: "v0.166.1@sha256:c18e4cbb4f34dfef01523ca0f796c2d4967bc86c9dfde61da62c1b48b9f4eb88"}
       replicaCount: 1
       resources:
         requests: {cpu: 100m, memory: 256Mi}
