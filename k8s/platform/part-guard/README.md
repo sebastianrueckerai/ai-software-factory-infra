@@ -230,8 +230,8 @@ move before it starts: add the argument to the policy then.
 
 Whoever controls this job controls the platform. So a human approves every
 change of this directory (`factory/policy.yaml`) but the image in
-`versions.env`, which the admission policy holds to its maker, no file outside it changes
-the namespace (`scripts/guarded-check`), the admission policy lets Flux's part
+`versions.env`, which the admission policy holds to its maker, and every change of an
+object in the namespace, whichever file makes it (`risk.objects.base` there). The admission policy lets Flux's part
 `part-guard` alone write workloads, rights and claims here, the job reaches only the DNS and the Kubernetes
 API, and nothing reaches the job. In OpenBao its role may only read a
 snapshot, which is encrypted. An ask can start only the steps above, and only
