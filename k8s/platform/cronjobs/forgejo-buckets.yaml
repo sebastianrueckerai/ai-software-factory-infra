@@ -3,7 +3,7 @@
 # backups and archived write-ahead log under cnpg/, with a 30-day recovery
 # window, and the forge's own dumps under forgejo-dumps/, which the dump job
 # expires after 14 days. The store bucket holds the forge's image store,
-# whose versions the rule of package-cleanup removes. A bucket over its
+# whose old tags the rules of package-cleanup remove. A bucket over its
 # bound fails the run, and the alert "Job failed" files the card.
 apiVersion: batch/v1
 kind: CronJob
@@ -59,9 +59,10 @@ spec:
                 # adds a dump of 1.5 GiB
                 - {name: BACKUPS_MAX_GIB, value: "250"}
                 - {name: STORE_BUCKET, value: aisoftwarefactory-forgejo}
-                # 450 GiB on 2026-12-07, all of it the image store, after
-                # the version rule took it down from 703 GiB
-                - {name: STORE_MAX_GIB, value: "600"}
+                # 302 GiB on 2027-01-01, before package-cleanup kept 750 tags
+                # instead of 1,000: about 200 after the first night, and near
+                # 110 once the builds from before 2026-12-10 are gone
+                - {name: STORE_MAX_GIB, value: "250"}
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom: {secretKeyRef: {name: hetzner-s3-creds, key: access-key}}
                 - name: AWS_SECRET_ACCESS_KEY

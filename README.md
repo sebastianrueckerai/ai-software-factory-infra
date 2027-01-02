@@ -686,19 +686,46 @@ workstation before Flux's first platform sync (Rebuild step 6), since
 the runner of each CI job runs from the store. The factory's own images
 (org `sf`) are gone with it, and the same step builds them.
 
-Every push of a project writes several versions of its images into the
-store, one tag per digest spelling, and nothing removed them: the two
-factory images alone held 866 GiB after ten weeks. `cronjobs/package-cleanup`
-writes Forgejo's clean-up rule into its database once a day (Forgejo has
-no API for it): the newest 1,000 versions of each container image stay,
-and among them every version older than seven days goes. Forgejo's own
-nightly task does the removal, so the first run after a fresh rule frees
-the store in one pass, which took the store's blob bucket from 703 GiB.
-The rule is one row per organisation and package type, so a rebuild that
-restores the rows keeps it and a fresh database gets it at the job's
-next run. The rule must reach past the days: the task looks only at the
-newest `keep_count` versions, and the busiest day wrote 258 versions of
-one image.
+Each build of an image adds up to three tags to the store: the commit, and
+one or two that start with `sha256-` and belong to the signature and the
+build record. Without a rule nothing removes them: the two largest images
+held 866 GiB after ten weeks. Forgejo has a clean-up rule for each
+organisation and no API for it, so CronJob `package-cleanup` writes the
+rules into Forgejo's database every day at 23:15 UTC. It asks the database
+for the organisations, so the organisation of a new project gets its rule in
+the next run. Forgejo removes the tags at midnight UTC and at each start.
+
+| organisation | newest tags of each image that stay | a tag beyond them goes after | unless it was read within |
+|---|---|---|---|
+| `sf` and each project's | 750 | 7 days | 7 days |
+| `upstream` | 50 | 30 days | 30 days |
+
+The newest tags stay whatever their age. A pin is an image reference by
+digest in a manifest. Forgejo cannot serve a digest after its last tag is
+gone, and an image that does not change keeps its old pin while each build
+adds newer tags. Two things keep a pinned image:
+
+- **The factory's own images (`sf`):** the job writes the tags of every image
+  that a Deployment of namespace `factory` pins, `factoryd`'s environment
+  included, into the rule as tags that always stay. The rules are rows of the
+  database, so a cluster built again from a restored database keeps these
+  images from Forgejo's first start on.
+- **Every other pin relies on the count.** A project's own pin is safe while
+  fewer than 750 newer tags of its image exist. A pin in `upstream` is safe
+  while fewer than 50 newer tags exist, which is 25 copied versions, since
+  each copy has two tags.
+
+The job fails and changes no rule in two cases: the base has no `factoryd`,
+so the job does not know the pins, or the list of pinned tags is longer than
+the 255 characters that the rule holds. The log names the second case.
+
+After a start of the machine the job tries again until the database answers,
+for 30 minutes at most. CronJob `forgejo-buckets` measures the store's bucket
+at 04:15 UTC and fails once it holds more than 250 GiB. Either failure raises
+the alert "Job failed". Merge a change that lowers this bound together with
+the rule between 04:15 and 23:15 UTC. Then the job writes the rule and Forgejo
+removes the tags before the next measurement. A later merge measures the
+bucket before the first removal and raises a false alert.
 
 ## OpenBao opens itself
 
