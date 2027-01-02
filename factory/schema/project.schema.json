@@ -296,7 +296,7 @@
         },
         "merge": {
           "type": "string",
-          "description": "Merge merges an approved pull request; agents coder only.",
+          "description": "Merge merges an approved pull request, the factory's own included.",
           "enum": [
             "forgejo-ci-registrar",
             "forgejo-merge",
@@ -305,7 +305,7 @@
         },
         "gate": {
           "type": "string",
-          "description": "Gate approves, as the merge gate, a pull request the gate merges on the merge rule auto; absent: such a merge is refused.",
+          "description": "Gate approves, as the merge gate, a pull request the gate merges on the merge rule auto, the factory's own pull requests and a human's change that the console checked; absent: such a merge is refused.",
           "enum": [
             "forgejo-gate"
           ]
