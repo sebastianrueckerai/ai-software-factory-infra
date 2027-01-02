@@ -493,7 +493,7 @@ prices:
 # An agent's high-class change merges at full auto when the audit passes
 # (Sebastian, 2026-10-20). So does a migration once its gates pass: factoryd
 # ranks the class migration just above normal wherever classes lists it.
-# forbidden, runner, policy, prompts and removal keep a human. A roll, a revert,
+# forbidden, local, runner, policy, prompts, removal and cluster keep a human. A roll, a revert,
 # a template update or a schema copy,
 # which factoryd wrote, merges at full auto on green checks and the merge rule
 # alone, with no class; a GitHub sync follows an agent's rules.
@@ -503,6 +503,9 @@ prices:
 risk:
   classes:
     - {name: forbidden, outcome: forbidden}
+    # what only a human's own local session changes: the nodes, the local base,
+    # the trial cluster, and the scripts that hold a key
+    - {name: local, outcome: forbidden}
     # the prompts and the writing guide of the code repository, every text
     # that enters an agent's context: only Sebastian approves their merge.
     # They stand first, so no other class of a stage's merge hides that
@@ -513,9 +516,9 @@ risk:
     # agent is told, so human keeps a person on its merge at full auto, and
     # no merge on a passed audit as class high has; factoryd's own
     # mechanical pull requests (schema copy, template update, revert, roll)
-    # carry code reviewed in the code repository and stay automatic. The job
-    # that updates the nodes is here too: its right os:admin reads every
-    # node's disk, so whoever changes it holds the whole factory
+    # carry code reviewed in the code repository and stay automatic. So are the
+    # programs that check a change of the infra repository, and LiteLLM's model
+    # settings (objects.human)
     - {name: policy, outcome: requires_approval, human: true}
     # a removal takes data away and the factory takes no backup before it.
     # It stands below the classes above, so it hides no approver they name
@@ -526,6 +529,9 @@ risk:
     # holds rules off and the architect's cards may change them, and the
     # policy gate fails any other card that does
     - {name: architecture, outcome: architect}
+    # a change of the infra repository that is not on the list of harmless
+    # changes (objects.harmless). human stays until the second audit runs
+    - {name: cluster, outcome: requires_approval, human: true, second_audit: true}
     - {name: high, outcome: requires_approval}
     - {name: normal, outcome: auto}
   rules:
@@ -544,20 +550,12 @@ risk:
     # which programs check runs and which of their findings count
     - class: runner
       paths: ["check", "scripts/pg-test.sh", "tool-versions", "biome.json", "biome.jsonc", "tsconfig.json", "internal/console/tsconfig.json", ".shellcheckrc", ".hadolint.yaml", ".squawk.toml", ".gitleaks.toml", "**/biome.json", "**/biome.jsonc", "**/.shellcheckrc", ".gitleaksignore"]
-    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc"]}
-    # what holds and sends the parts of OpenBao's unseal key, and Flux's
-    # patches under clusters/, which can change it
-    - {class: policy, paths: ["k8s/platform/openbao/**", "scripts/openbao-parts", "clusters/**"]}
+    - {class: policy, paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/.claude/**", "**/.opencode/**", "**/SKILL.md"]}
+    # the code that sorts a change of the infra repository: whoever changes it
+    # can blind the sorter
+    - {class: policy, paths: ["internal/render/**"]}
     - {class: prompts, paths: ["internal/prompts/**", "internal/writingguide/**"]}
     - {class: architecture, paths: ["architecture/**"]}
-    # the job that updates the nodes, the job that restores the parts, the
-    # nodes' configuration, what Flux applies and patches, and the check that keeps every other file out of
-    # the guarded namespaces. The wanted versions alone stay with the update
-    # cards: the script and the admission policy refuse every value that is
-    # not a release under the makers' names with a digest
-    - {class: high, paths: ["k8s/platform/node-update/versions-talos.env", "k8s/platform/node-update/versions-kubernetes.env", "k8s/platform/node-update/versions-job.env"]}
-    - {class: high, paths: ["k8s/platform/part-guard/versions.env"]}
-    - {class: policy, paths: ["k8s/platform/node-update/**", "k8s/platform/part-guard/**", "k8s/platform/kustomization.yaml", "clusters/**", "talos/**", "scripts/guarded-check", "scripts/config-check", ".githooks/**"]}
     # protected files: manifests and lockfiles of every common ecosystem
     # and CODEOWNERS at any depth, and every
     # top-level dot directory or file (.forgejo, .gitea, .github stay
@@ -565,6 +563,185 @@ risk:
     - class: high
       paths: ["k8s/**", "deploy/**", "**/Dockerfile*", "**/go.mod", "**/go.sum", "**/go.work", "**/go.work.sum", "**/package.json", "**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/Cargo.toml", "**/Cargo.lock", "**/bun.lock", "**/bun.lockb", "**/pyproject.toml", "**/requirements*.txt", "**/requirements/*.txt", "**/poetry.lock", "**/uv.lock", "**/Pipfile", "**/Pipfile.lock", "**/Gemfile", "**/Gemfile.lock", "**/pom.xml", "**/build.gradle*", "**/settings.gradle*", "**/gradle.lockfile", "**/*.csproj", "**/packages.lock.json", "**/Directory.Packages.props", "**/composer.json", "**/composer.lock", "**/CODEOWNERS", ".*/**"]
   default: normal
+  # How code sorts a change of the infra repository. A factoryd that does not
+  # know this block reads the rules above for every repository. factoryd builds the
+  # cluster's objects from main and from main with the change, with the charts,
+  # and compares them field by field (the code repository's internal/render).
+  # A changed file that builds no object counts as a change too. Code reads
+  # these lists from main, never from the change. factoryd objects check, which
+  # scripts/config-check runs, refuses an entry of human, base or alerts that
+  # names no object, and a YAML file that no build reads.
+  # An object is <namespace>/<kind>/<name>, with an empty namespace for an
+  # object of the whole cluster. "*" matches within one of the three.
+  objects:
+    repository: sf/ai-software-factory-infra
+    # this repository's own path rules, in place of the ones above: the first
+    # matching rule decides
+    rules:
+      # a project's first workflows come from its template
+      - {class: forbidden, paths: [".forgejo/**", ".gitea/**", ".github/**", "factory/templates/**/.forgejo/**", "factory/templates/**/.gitea/**", "factory/templates/**/.github/**"]}
+      # what steers the AIs, the check programs, which a pull request runs from
+      # its own head, and their settings
+      - class: policy
+        paths: ["factory/**", "**/AGENTS.md", "**/CLAUDE.md", "**/opencode.json", "**/opencode.jsonc", "**/.claude/**", "**/.opencode/**", "**/SKILL.md", "check", "scripts/config-check", "scripts/check-tools", "scripts/helmrelease-check", "scripts/cronjob-check", "scripts/budget-backstop-check", "scripts/upstream-images-test/**", ".hadolint.yaml", ".kube-linter.yaml", ".shellcheckrc", ".yamlfmt", "pyrightconfig.json", "ruff.toml"]
+      - {class: cluster, paths: ["bases/**/README.md"]}
+      - class: local
+        paths: ["bases/**", "talos/**", "clusters/trial/**", "scripts/**", ".githooks/**", ".gitignore", "*.tf", ".terraform.lock.hcl", "terraform.tfvars.example", "tool-versions"]
+      - {class: normal, paths: ["SECURITY.md", "LICENSE"]}
+      # what Flux builds: the built objects raise its class to cluster or policy
+      - {class: high, paths: ["k8s/**", "clusters/sf/**"]}
+      # every other file, such as a runbook
+      - {class: cluster, paths: ["**"]}
+    root: clusters/sf
+    store: git.aisoftwarefactory.world
+    # LiteLLM's proxy_config as the chart builds it, and the program that reads
+    # it with its variables and arguments: which model answers, and where a key
+    # goes
+    human: [platform/ConfigMap/litellm-config, platform/Deployment/litellm]
+    # the base layer, on which everything else stands: the nodes, the network,
+    # the disks, the database, Forgejo, OpenBao, Temporal and Flux. None of its
+    # changes is harmless. An entry for a Helm release covers all that its chart
+    # builds. A kind with the name "*" holds for an object that comes later too
+    base:
+      # what the whole cluster obeys
+      - /CiliumClusterwideNetworkPolicy/*
+      - /ClusterIssuer/*
+      - /CustomResourceDefinition/*
+      - /MutatingWebhookConfiguration/*
+      - /Namespace/*
+      - /PriorityClass/*
+      - /RuntimeClass/*
+      - /StorageClass/*
+      - /ValidatingAdmissionPolicy/*
+      - /ValidatingAdmissionPolicyBinding/*
+      - /ValidatingWebhookConfiguration/*
+      - /ClusterRole/barman-plugin-*
+      - /ClusterRole/cnpg-*
+      - /ClusterRole/crd-controller
+      - /ClusterRole/flux-*
+      - /ClusterRole/local-path-provisioner-role
+      - /ClusterRole/node-update
+      - /ClusterRole/part-guard-*
+      - /ClusterRole/plugin-barman-cloud
+      - /ClusterRoleBinding/barman-plugin-*
+      - /ClusterRoleBinding/cluster-reconciler
+      - /ClusterRoleBinding/cnpg-manager-rolebinding
+      - /ClusterRoleBinding/crd-controller
+      - /ClusterRoleBinding/local-path-provisioner-bind
+      - /ClusterRoleBinding/node-update
+      - /ClusterRoleBinding/part-guard-*
+      - /ClusterRoleBinding/plugin-barman-cloud-binding
+      # the namespaces that hold nothing but the base layer
+      - cnpg-system/*/*
+      - kube-system/*/*
+      - local-path-storage/*/*
+      - node-update/*/*
+      - openbao-unseal/*/*
+      - part-guard/*/*
+      # Flux, and the sources of the base layer's charts
+      - flux-system/Alert/*
+      - flux-system/ConfigMap/*
+      - flux-system/Deployment/*
+      - flux-system/GitRepository/*
+      - flux-system/HelmRelease/*
+      - flux-system/HelmRepository/*
+      - flux-system/Kustomization/*
+      - flux-system/NetworkPolicy/*
+      - flux-system/OCIRepository/cert-manager
+      - flux-system/OCIRepository/cilium
+      - flux-system/OCIRepository/forgejo
+      - flux-system/OCIRepository/openbao
+      - flux-system/Provider/*
+      - flux-system/ResourceQuota/*
+      - flux-system/Role/*
+      - flux-system/RoleBinding/*
+      - flux-system/Service/*
+      - flux-system/ServiceAccount/*
+      # Forgejo, its way in and its backup
+      - forgejo/Certificate/*
+      - forgejo/ConfigMap/console-oauth-script
+      - forgejo/ConfigMap/push-mirrors-script
+      - forgejo/CronJob/console-oauth
+      - forgejo/CronJob/forgejo-dump
+      - forgejo/CronJob/push-mirrors
+      - forgejo/Gateway/*
+      - forgejo/HTTPRoute/*
+      - forgejo/HelmRelease/forgejo
+      - forgejo/Role/forgejo-dump
+      - forgejo/Role/part-guard
+      - forgejo/RoleBinding/factoryd-health
+      - forgejo/RoleBinding/forgejo-dump
+      - forgejo/RoleBinding/part-guard*
+      - forgejo/ServiceAccount/console-oauth
+      - forgejo/ServiceAccount/forgejo-dump
+      # what factoryd and the base layer's jobs tell each other
+      - factory/ConfigMap/node-canary-*
+      - factory/ConfigMap/part-move
+      - factory/Role/*
+      - factory/RoleBinding/*
+      # the database, OpenBao, cert-manager and Temporal
+      - platform/CiliumNetworkPolicy/cert-manager
+      - platform/CiliumNetworkPolicy/openbao
+      - platform/Cluster/*
+      - platform/ConfigMap/openbao-config-script
+      - platform/CronJob/cnpg-backups
+      - platform/CronJob/openbao-config
+      - platform/Database/*
+      - platform/HTTPRoute/*
+      - platform/HelmRelease/cert-manager
+      - platform/HelmRelease/openbao
+      - platform/HelmRelease/temporal
+      - platform/ObjectStore/*
+      - platform/Role/part-guard
+      - platform/RoleBinding/factoryd-health
+      - platform/RoleBinding/part-guard*
+      - platform/ScheduledBackup/*
+      - platform/ServiceAccount/openbao-config
+      - platform/ServiceAccount/sf-cluster
+    # the files that build it. factoryd objects check refuses an object of one of
+    # them that the list above does not hold
+    base_files:
+      - clusters/sf/**
+      - k8s/flux-rolled/**
+      - k8s/platform/cert-manager/**
+      - k8s/platform/charts.yaml
+      - k8s/platform/cilium/**
+      - k8s/platform/cnpg/**
+      - k8s/platform/coredns.yaml
+      - k8s/platform/cronjobs/cnpg-backups.yaml
+      - k8s/platform/cronjobs/forgejo-dump.yaml
+      - k8s/platform/factoryd-reader.yaml
+      - k8s/platform/flux-probe/*.yaml
+      - k8s/platform/forgejo/**
+      - k8s/platform/gateway-api/**
+      - k8s/platform/gvisor-runtimeclass.yaml
+      - k8s/platform/local-path/**
+      - k8s/platform/namespaces.yaml
+      - k8s/platform/node-update/**
+      - k8s/platform/openbao/**
+      - k8s/platform/part-guard/**
+      - k8s/platform/priority-classes.yaml
+      - k8s/platform/shared-maps.yaml
+      - k8s/platform/temporal/**
+      - k8s/platform/workloads-roll.yaml
+    # each key of these ConfigMaps is one alert rule or one dashboard of SigNoz
+    alerts: [platform/ConfigMap/signoz-alerts, platform/ConfigMap/signoz-dashboards, "*/ConfigMap/signoz-rules"]
+    # Flux's release holds more controllers than these, and its kustomization
+    # deletes them by name. part-guard takes back these four alone, so a new one
+    # must not come in unseen
+    programs:
+      flux-system: [helm-controller, kustomize-controller, notification-controller, source-controller]
+    # the changes that need no second audit, each measured on the two values of
+    # one field. amount: from the old value up to 4 times the old value. seconds:
+    # from the old value up to 60. Every other change gets a second audit, and so
+    # does a smaller value: too little memory or time stops a program
+    harmless:
+      - objects: ["*/CronJob/*", "*/DaemonSet/*", "*/Deployment/*", "*/StatefulSet/*", "*/ClickHouseInstallation/*"]
+        fields: ["**/containers/*/resources/*/memory", "**/containers/*/resources/*/cpu", "**/initContainers/*/resources/*/memory", "**/initContainers/*/resources/*/cpu"]
+        when: amount
+      - objects: ["*/Deployment/*"]
+        fields: ["**/containers/*/readinessProbe/periodSeconds", "**/containers/*/readinessProbe/timeoutSeconds"]
+        when: seconds
 
 # The standard resource envelope (architecture 5.5): a project's first
 # commissioning request copies it into the project's envelopes row, which

@@ -9,8 +9,9 @@
 # shfmt, yamlfmt and kube-linter are Go modules at the versions of
 # tool-versions. shellcheck, hadolint, ruff, pyright, tofu and kubectl are
 # binaries of the image. kubeconform is not run: it needs a folder of schemas
-# that the image does not hold. scripts/config-check is not run: it pulls
-# factoryd's image from the registry.
+# that the image does not hold. scripts/config-check is not run: it needs
+# factoryd. Where factoryd is on the PATH, `bash check changed` builds the
+# cluster's objects without the charts.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -126,6 +127,14 @@ trial_names() {
   return "$bad"
 }
 
+cluster_objects() {
+  command -v factoryd >/dev/null || {
+    echo "cluster objects: factoryd is not on the PATH, so they are not built here. The pull request's check builds them"
+    return 0
+  }
+  factoryd objects check . --no-charts
+}
+
 # the main run of the project template and the logins of its builds, on the
 # whole template, and the script that Forgejo's pod runs at its start
 project_ci_test() { /usr/bin/python3 scripts/project-ci-test/test.py; }
@@ -146,5 +155,6 @@ step kube-linter kube_linter_check
 step "trial names" over '^(k8s|clusters)/|^bases/local/live-names$' trial_names
 step "backup store" over '^k8s/platform/(cronjobs/cnpg-backups\.|cnpg/(cluster|objectstore)\.yaml|kustomization\.yaml)|^scripts/(cnpg-backups-test|recovery-pair)' backup_store_test
 step "tofu fmt" over '\.tf$|\.tfvars$' tofu fmt -check
+[ "$mode" != changed ] || step "cluster objects" over '^(k8s|clusters)/|^factory/policy\.yaml$' cluster_objects
 step "project template" over '^factory/templates/ts-go/|^scripts/project-ci-test/|^k8s/platform/forgejo/' project_ci_test
 finish

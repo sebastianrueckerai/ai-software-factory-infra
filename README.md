@@ -112,7 +112,9 @@ editing surface, the console shows it read-only.
   changed paths (ordered globs to a class, most severe class wins;
   `forbidden` fails the task, `requires_approval` waits for a human
   before `factory-merge` merges; `migration: true` flags schema
-  migrations for the human's review); `envelope_default`, the resource
+  migrations for the human's review), and `risk.objects`, the lists that
+  sort a change of this repository by the cluster's objects that it changes
+  (path rules, base layer, harmless fields, a human's objects); `envelope_default`, the resource
   envelope of a project whose file sets none; `project_default`, the
   quota and standing block of one that sets none (both are also caps:
   stricter wins, a project file may only tighten them, and a looser
@@ -266,9 +268,10 @@ before that verdict, so the workflow's check is one script,
 `scripts/config-check`, and `.githooks/pre-push` runs it on the pushed
 commit first (`git config core.hooksPath .githooks`; it runs the image of the
 live factoryd, so it needs kubectl, docker and a login at the forge's registry,
-see `scripts/config-check-docker`). The hook
-leaves out the one step that
-reads the store. After it the hook runs `bash check static`, the checks
+see `scripts/config-check-docker`). It builds the cluster's objects, and refuses a
+manifest under `k8s/` that no build reads. The hook
+leaves out what reads the store: the charts, and whether the store holds
+what the lists name. After it the hook runs `bash check static`, the checks
 of the shell scripts, the Python scripts, the YAML files, the Dockerfiles,
 the manifests and the Terraform files: it needs `shellcheck`, `hadolint`,
 `ruff`, `pyright`, `tofu`, `kubectl` and Go on the PATH. It also renders the

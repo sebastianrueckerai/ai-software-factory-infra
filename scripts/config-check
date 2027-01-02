@@ -1,11 +1,14 @@
 #!/bin/sh
 # The check of this repository, on the tree in the current directory. CI's job
-# config-check runs it whole on every push to main. .githooks/pre-push runs it
-# with "offline" before the push (scripts/config-check-docker), since Flux
-# applies main before CI's verdict: that leaves out the one step that reads the
-# store, with REGISTRY_USER and REGISTRY_PASSWORD. It needs factoryd, kubectl,
+# config-check runs it whole on every push to main. A pull request runs it with
+# "offline", which leaves out the step that needs a login at the store
+# (REGISTRY_USER and REGISTRY_PASSWORD). .githooks/pre-push runs it with
+# "no-charts" before a push (scripts/config-check-docker), since Flux applies
+# main before CI's verdict: a container on a workstation does not reach the
+# store, so that leaves out the charts as well. It needs factoryd, kubectl,
 # helm, and python3 with PyYAML.
 set -eu
+mode=${1:-}
 echo "config-check: LiteLLM's backstop sits behind the month cap"
 scripts/budget-backstop-check
 echo "config-check: factoryd loads factory/"
@@ -17,8 +20,16 @@ scripts/helmrelease-check
 scripts/cronjob-check
 scripts/guarded-check
 bases/local/trial-projects check
-if [ "${1:-}" = offline ]; then
-  echo "config-check: the store is not read"
+echo "config-check: the cluster's objects build, and the lists of factory/policy.yaml name them"
+# a CI job reaches the store at the address that it got the commit from
+export FORGEJO_URL="${FORGEJO_URL:-${FORGEJO_SERVER_URL:-}}"
+if [ "$mode" = no-charts ]; then
+  factoryd objects check . --no-charts
+else
+  factoryd objects check .
+fi
+if [ -n "$mode" ]; then
+  echo "config-check: the store is not held against the lists"
 else
   sh scripts/upstream-images-test/test.sh
 fi
