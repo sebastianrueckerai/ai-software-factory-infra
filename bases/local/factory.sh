@@ -19,7 +19,8 @@
 #            the job k8s/platform/part-guard on one part: a backup, the part's
 #            data broken, the restore. With two image tags the part first moves
 #            from OLD, which must run, to NEW, by a commit that Flux applies,
-#            and its chart to version CHART
+#            and its chart to version CHART. base-layer: a backup alone, and
+#            where its three pieces lie
 set -eu
 # the image's Python, which has PyYAML, before the home directory's
 export PATH="/usr/bin:$PATH"
@@ -444,6 +445,9 @@ backups() {
   done
   kubectl -n platform wait --for=condition=Ready cluster/sf-cluster --timeout=15m >/dev/null
 }
+
+# once: every move of the nodes and of Flux waits for a fresh backup
+place() { kubectl -n platform get objectstores.barmancloud.cnpg.io trial-backups >/dev/null 2>&1 || backups; }
 
 # the job of this tree, each minute, as Flux and with the mark of its part,
 # which its admission policy asks for
@@ -911,6 +915,7 @@ case $1 in
   nodes)
     round=${2:-}
     moves_nodes || die "this tree holds no project canary and no parts of the nodes: base trial3 up factory"
+    place
     # node-tree wrote the old versions into this tree
     pin_of() { sed -nE "s/^(TALOS|KUBERNETES)=(.*:)?(v[0-9.]+).*/\3/p" "$repo/k8s/platform/node-update/versions-$1.env"; }
     line_of() { sed -nE "s#^$1[^:]*:(v[0-9.]+)@.*#\1#p" "$repo/upstream-images.txt"; }
@@ -955,6 +960,7 @@ case $1 in
     { [ -s "$repo/k8s/platform/flux-probe/helmrelease.yaml" ] && moves_nodes; } || die "this tree is not the one of FLUX=VERSION base trial3 up factory"
     to=$(awk '$1 == "flux2" {print $2}' "$repo/upstream-files.txt")
     [ -n "$to" ] || die "upstream-files.txt has no line flux2"
+    place
     before=$(flux_runs)
     idle=--watch-label-selector=trial/none=none
     case $round in
@@ -992,10 +998,10 @@ case $1 in
     ;;
   part-guard)
     part=${2:-} old=${3:-} new=${4:-} chart=${5:-}
-    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin [OLD NEW]"
+    usage="usage: part-guard forgejo|temporal|litellm|openbao [OLD NEW [CHART]], or part-guard postgres|cnpg-operator|barman-plugin [OLD NEW], or part-guard base-layer"
     case $part in
       forgejo | temporal | litellm | openbao) data=true ;;
-      postgres | cnpg-operator | barman-plugin) data=false ;;
+      postgres | cnpg-operator | barman-plugin | base-layer) data=false ;;
       *) die "$usage" ;;
     esac
     if [ -n "$old" ]; then
@@ -1007,6 +1013,27 @@ case $1 in
     say "the job of this tree"
     guard
     id=proof-$(date +%s)
+    if [ "$part" = base-layer ]; then
+      began=$(date +%s)
+      ask backup 4500
+      answered backed-up
+      echo "the backup took $((($(date +%s) - began) / 60)) minutes"
+      ask ended 0
+      why=$(printf '%s' "$st" | jq -r .data.why)
+      dump=$(printf '%s' "$why" | grep -oE 'forgejo-dumps/[a-z0-9-]+[.]zip')
+      base=$(printf '%s' "$why" | grep -oE 'base backup [a-z0-9-]+' | cut -d' ' -f3)
+      snapshot=$(kubectl -n node-update get configmap state -o jsonpath='{.data.snapshot}')
+      backup=$(kubectl -n platform get backups.postgresql.cnpg.io "$base" -o jsonpath='{.status.backupId}')
+      kubectl -n factory exec deploy/s3 -- ls -l "/data/backups/$dump" "/data/backups/cnpg/trial/base/$backup/backup.info"
+      # the file on the node, in the directory of the claim's volume
+      node=$(kubectl -n node-update get persistentvolumeclaim etcd-snapshots -o json | jq -r '.metadata.annotations["volume.kubernetes.io/selected-node"]')
+      address=$(kubectl get node "$node" -o json | jq -r '.status.addresses[] | select(.type == "InternalIP") | .address')
+      volume=$(kubectl -n node-update get persistentvolumeclaim etcd-snapshots -o jsonpath='{.spec.volumeName}')
+      talosctl -e "$address" -n "$address" ls -l "/var/mnt/local-path-provisioner/${volume}_node-update_etcd-snapshots/$snapshot"
+      kubectl -n flux-system patch kustomization part-guard --type merge --field-manager=local-base -p '{"spec":{"suspend":false}}' >/dev/null
+      say "the three pieces of the backup stand"
+      exit 0
+    fi
     if ! $data; then
       psql -d app -c "DROP TABLE IF EXISTS part_guard_words" >/dev/null
       word before

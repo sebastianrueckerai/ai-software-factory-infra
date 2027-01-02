@@ -38,7 +38,7 @@ cluster() { # [<jq change>]
     def pod($ns; $part; $name): {key: "\($ns)/pods/\($name)", value: {metadata: {name: $name, part: $part}}};
     def template($v; $n): {template: {spec: {containers: [{image: "\($v)/\($n):v1@sha256:1"}]}}};
     def replicaset($v; $n; $r): {"flux-system/replicasets/\($n)-\($v)": {metadata: {name: "\($n)-\($v)", ownerReferences: [{uid: $n}], annotations: {"deployment.kubernetes.io/revision": $r}}, spec: template($v; $n)}};
-    {now: 1798372800, admits: true, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, reads: 0, seen: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
+    {now: 1798372800, admits: true, snapshots: true, log: [], met: [], runs: [], fail: {}, kill: 0, cuts: 0, starts: true, lingers: false, archives: true, free: 9000000, torn: 0, race: null, reads: 0, seen: null, lock: "", aside: null, proof: null, unpacked: null, helm_version: "v3.18.4",
      jobs: "works", base: "completed", flux: "works", size: 1, tables: 3, main: "main@1", applied: "main@1", bucket: {}, repos: "old",
      dbs: {forgejo: "old", temporal: "old", temporal_visibility: "old", litellm: "old", gateway: "factoryd"},
      bao: {initialized: true, sealed: false, data: "old", key: "parts"},
@@ -49,7 +49,7 @@ cluster() { # [<jq change>]
        pod("forgejo"; "forgejo"; "forgejo-pod"), pod("platform"; "litellm"; "litellm-pod"), pod("platform"; "temporal"; "temporal-frontend-pod"),
        pod("platform"; "temporal"; "temporal-history-pod"), pod("platform"; "openbao"; "openbao-0")] | from_entries) + {
        "flux-system/kustomization/flux-system": {spec: {}, status: {conditions: [{type: "Ready", status: "True"}]}},
-       "part-guard/configmap/state": {data: {}}, "part-guard/lease/part-guard": {spec: {}},
+       "part-guard/configmap/state": {data: {}}, "node-update/configmap/state": {data: {}}, "part-guard/lease/part-guard": {spec: {}},
        "part-guard/pod/me": {spec: {containers: [{image: "docker.io/alpine/k8s:1"}]}},
        "platform/clusters.postgresql.cnpg.io/sf-cluster": {status: {currentPrimary: "sf-cluster-2"}},
        "openbao-unseal/configmap/key-generation": {data: {fingerprint: "0123456789abcdef"}},
@@ -75,8 +75,11 @@ moves() { # <part>
     | (if \"$1\" == \"forgejo\" then .repos = \"new\" elif \"$1\" == \"openbao\" then .bao.data = \"new\" else . end)
     | (if \"$1\" == \"flux\" then $new_flux else .helm[\"$1\"] |= (map(.status = \"superseded\") + [{revision: 8, status: \"deployed\", manifest: \"new\"}]) end) | .main = \"main@3\" | .applied = \"main@2\""
 }
-once() { # one run, 2 minutes after the last; sets line and code
-  turn '.now += 120'
+state='.objects["part-guard/configmap/state"].data'
+# one run, 2 minutes after the last; sets line and code. Before it the job
+# node-update makes the etcd snapshot that a backup asks for
+once() {
+  turn ".now += 120 | if .snapshots and $state.job == \"backup\" then .objects[\"node-update/configmap/state\"].data = {snapshot_for: $state.key, snapshot: \"etcd-v1.db\"} else . end"
   line=$(sh -c 'export RUN=$$; exec '"$shell"' "$STATE/guard.sh"' 2>&1)
   code=$?
 }
@@ -86,7 +89,6 @@ run() {
   [ "$code" = "$2" ] && printf '%s\n' "$line" | grep -qF -- "$3" && holds "${4:-true}"
   report "$1" $? "exit $code: $line"
 }
-state='.objects["part-guard/configmap/state"].data'
 # <name> <wanted answer>: runs until the ask is answered, 40 at most
 until_answer() {
   runs=0
@@ -113,16 +115,16 @@ suspended='.objects["flux-system/kustomization/platform"].spec.suspend'
 
 whole_part() { # <part>: backup, restore, and a kill after each write
   part=$1
-  hr="$(case $part in forgejo) echo forgejo ;; *) echo platform ;; esac)/helmrelease/$part" bases=1 few=6 on="Flux applied main@3 and runs again"
+  hr="$(case $part in forgejo) echo forgejo ;; *) echo platform ;; esac)/helmrelease/$part" few=6 on="Flux applied main@3 and runs again"
   if [ "$part" = flux ]; then
-    # its backup is one run
-    hr=flux-system/kustomization/flux-system few=3 on="goes on with main@3" bases=0 suspended=".objects[\"$hr\"].spec.suspend"
+    hr=flux-system/kustomization/flux-system few=3 on="goes on with main@3" suspended=".objects[\"$hr\"].spec.suspend"
   fi
   cluster
   ask m1 "$part" backup 3600
   until_answer "$part: backup" backed-up
-  holds "$suspended == null and ([.objects | keys[] | select(contains(\"backups.\"))] | length) == $bases"
-  report "$part: a base backup, and Flux goes on" $? ""
+  holds "$suspended == null and ([.objects | keys[] | select(contains(\"backups.\"))] | length) == 1
+    and ([.log[] | select(. == \"base backup\" or . == \"job dump\" or . == \"job test\")] == [\"base backup\", \"job dump\", \"job test\"])"
+  report "$part: a base backup, then the repositories, and Flux goes on" $? ""
   turn '.log = []'
   run "$part: the answered ask is not done twice" 0 "is answered: backed-up" '.log == []'
   moves "$part"
@@ -240,7 +242,7 @@ cluster '.runs = ["other"] | .objects["part-guard/lease/part-guard"].spec.holder
 ask m1 litellm backup 3600
 run "the lock" 0 "is at work" "$state == {}"
 turn '.runs = []'
-run "a dead run frees the lock" 0 "the data is dumped"
+run "a dead run frees the lock" 0 "the Backup platform/part-guard-"
 
 # the database cluster: a backup, and a human's restore
 cluster
@@ -250,6 +252,17 @@ ask m1 postgres restore 3600
 run "postgres: no restore" 1 "the restore of the database cluster is a human's" "$state.phase == \"failed\" and $suspended == null"
 ask m1 postgres merge -60
 run "postgres: no restore without a verdict" 1 "the restore of the database cluster is a human's" "$state.phase == \"failed\" and $suspended == null"
+
+# the base layer: no data of its own, the same three pieces, and a human's restore
+for part in cilium cert-manager local-path talos kubernetes job-images base-layer; do
+  cluster
+  ask m1 $part backup 4500
+  until_answer "$part: backup" backed-up
+  holds "$state.why | contains(\"the base backup part-guard-\") and contains(\"forgejo-dumps/part-guard-\") and contains(\"the etcd snapshot etcd-v1.db\")"
+  report "$part: the three pieces" $? "$(jq -r "$state.why" "$STATE/cluster.json")"
+  ask m1 $part restore 3600
+  run "$part: no restore" 1 "is a human's" "$state.phase == \"failed\" and $suspended == null and .met == []"
+done
 
 # its operator and its plugin store nothing: factoryd reads restored and lands
 # the revert, for which Flux must run and no key may hold the move
@@ -335,6 +348,8 @@ backup_fails "pg_dump fails" temporal '.fail = {pg_dump: 9}' "the dump of the da
 backup_fails "copies cut short" litellm '.cuts = 9' "the dump of the database litellm failed"
 backup_fails "the dump Job fails" forgejo '.jobs = "fails"' "failed, 3 times"
 backup_fails "the base backup fails" litellm '.base = "failed"' "failed, 3 times"
+backup_fails "no etcd snapshot" litellm '.snapshots = false' "made no etcd snapshot yet"
+backup_fails "the snapshot of another backup" litellm '.snapshots = false | .objects["node-update/configmap/state"].data = {snapshot_for: "000000000000", snapshot: "etcd-v0.db"}' "made no etcd snapshot yet"
 backup_fails "the WAL is not archived" litellm '.archives = false' "not in the archive"
 backup_fails "the dump Job hangs" forgejo '.jobs = "hangs"' "was not ready at its deadline"
 backup_fails "OpenBao refuses" openbao '.bao.sealed = true' "no sound snapshot"
@@ -351,7 +366,9 @@ ask m1 litellm restore 3600
 until_answer "and the whole one is what comes back" restored
 cluster
 ask m1 forgejo backup 3600
-run "dump" 0 "the database is dumped"
+run "base" 0 "the Backup platform/part-guard-"
+run "base stands" 0 "the next run saves the part's own data"
+run "dump" 0 "its own data is saved"
 turn '.torn = 1'
 until_answer "a torn dump of the repositories is made again" backed-up
 holds '[.log[] | select(. == "job dump")] | length == 2'
@@ -361,7 +378,7 @@ ask m1 litellm backup 3600
 until_answer "a passing fault" backed-up
 cluster
 ask m1 litellm backup 3600
-run "dump" 0 "the data is dumped"
+run "begun" 0 "the Backup platform/part-guard-"
 ask m1 litellm ended 0
 run "an ask taken back" 0 "it is dropped" '.log[-1] == "patch configmap"'
 run "nothing left" 0 "nothing to do"
@@ -567,7 +584,7 @@ other() { # <key> <value>
 for key in work_id part key job; do
   cluster
   ask m1 litellm backup 3600
-  run "dump" 0 "is dumped"
+  run "begun" 0 "the Backup platform/part-guard-"
   was=$(jq -r "$state.$key" "$STATE/cluster.json")
   other $key ../..
   run "a foreign $key" 1 "names no job that this script wrote" "$state.stopped == \"state\""
@@ -577,12 +594,12 @@ for key in work_id part key job; do
 done
 cluster
 ask m1 litellm backup 3600
-run "dump" 0 "is dumped"
+run "begun" 0 "the Backup platform/part-guard-"
 other step nowhere
 run "an unknown step" 1 "names an unknown step"
 run "an unknown step stands" 0 "names an unknown step" "$state.stopped == \"step:backup:nowhere\""
 turn "$state.job = \"\" | $state.step = \"\""
-run "cleared by hand it begins again" 0 "is dumped" "$state.stopped == \"\""
+run "cleared by hand it begins again" 0 "of the database cluster stands" "$state.stopped == \"\""
 
 # Flux held for a part that the state no longer names
 cluster

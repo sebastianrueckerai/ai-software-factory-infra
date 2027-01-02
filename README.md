@@ -65,9 +65,9 @@ sync path `clusters/sf`:
   (`clusters/sf/node-update.yaml`), and its admission policy refuses an
   object that any other part writes into its namespace. Its Talos ServiceAccount needs the nodes'
   KubeTalosAPIAccessConfig document first.
-- `k8s/platform/part-guard/` — the job that makes a backup before a part of
-  the cluster moves to a version that can change its data, and restores it
-  when the move fails ([its README](k8s/platform/part-guard/README.md); tested
+- `k8s/platform/part-guard/` — the job that makes a backup before the base
+  layer changes or a part of the cluster moves to a version that can change its
+  data, and restores that data when the move fails ([its README](k8s/platform/part-guard/README.md); tested
   by `scripts/part-guard-test/test.sh`). It is a Flux part of its own
   (`clusters/sf/part-guard.yaml`), guarded like `node-update`: its account
   reads every Secret of `platform` and `forgejo`.
@@ -685,6 +685,10 @@ references here each night, a card for each part. The parts are `parts:` in
 - `by_hand: true`: a human moves the part by the runbook and moves its line of
   the list in the same change. The list holds such a line with the word
   `hold`, and the update's text names the newer version.
+- A part of the base layer, which is what all else stands on (the nodes, the network,
+  the disks, the database, Forgejo, Temporal, OpenBao, Flux and the images of their jobs):
+  every version step waits for a fresh backup, under a pause of new sessions and checks.
+  The code repository holds the list (`BaseParts` in `internal/upkeep/partmove.go`).
 - `node_job: true`: the job `node-update` carries the move to the nodes, and
   the factory waits for its `done_<part>` or `failed_<part>`. These parts are
   `talos` and `kubernetes`, and Kubernetes waits while Talos is behind.

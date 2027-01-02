@@ -93,6 +93,9 @@ before and after and keeps the saved copy until the next `save`.
   health`, OpenBao unsealed, the check.
 - `restore` stops the instance, puts the saved state in place of the
   current one, starts it and waits the same way. The saved copy stays.
+- The saved copy is for the round alone, where a local session changes what lies under the
+  nodes. It stops the factory. Before every other change of the base layer the factory
+  makes its backup by itself while it runs (`k8s/platform/part-guard/README.md`).
 - `forget` removes the saved copy; `down` removes it with the instance.
 
 Rehearse on the trial first, then on `trial3` for what several nodes do;
@@ -172,6 +175,14 @@ vain. Then name a commit whose configuration the live code takes:
    the old data.
 
 For `postgres` it makes the backup, and the guard must refuse the restore.
+
+Every backup holds the three pieces for a new cluster. The command
+
+    bases/local/base trial part-guard base-layer
+
+asks for the backup of a change that moves no part, and then looks for each piece: the
+two files in the trial's bucket and the etcd snapshot on the claim. The trial's job
+`node-update` makes the snapshot, so its Flux part must be ready.
 
 `cnpg-operator` and `barman-plugin` store nothing, so their way back is the
 revert. The command writes a word before the move and one after it, takes the
@@ -294,6 +305,9 @@ trial takes the commit:
     bases/local/base trial3 nodes bad
     bases/local/base trial3 nodes good
     bases/local/base trial3 down
+
+Each round first gives the trial its place for backups, since every move of the nodes and
+of Flux waits for a fresh backup. The times below are from before that.
 
 The nodes start at the older versions, and so do the two versions files of the
 trial's main (`node-tree`). Its lists name the versions of this tree. The trial

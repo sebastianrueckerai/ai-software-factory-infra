@@ -251,6 +251,8 @@ def get(what, ns):
     elif args[2] == "coredns":
         labels = {"kustomize.toolkit.fluxcd.io/name": "platform"}
         out({"metadata": {"labels": labels}, "data": {"Corefile": c["coredns"]}})
+    elif ns == "part-guard":
+        out({"data": c["guard"]})
     elif args[2] in c["configmaps"]:
         out({"data": c["configmaps"][args[2]]})
 

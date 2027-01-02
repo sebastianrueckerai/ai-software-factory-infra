@@ -1,6 +1,7 @@
 #!/bin/sh
-# Makes the backup before a part of the cluster moves and restores it when the
-# move fails, one step per run; a run that dies is taken up by the next.
+# Makes the backup before a change of the base layer or of a part that stores
+# data, and restores the part's when its move fails, one step per run; a run that
+# dies is taken up by the next.
 # README.md in this directory tells the protocol, the steps and the way by hand.
 #
 # ConfigMap state, the answer to factoryd: id, deadline (of the ask it
@@ -10,10 +11,11 @@
 # the ask it answered), job (backup or restore while one runs), work_id,
 # work_deadline, work_phase, part, key (names the job's objects), step, since
 # (when the step began), tries and last (of the step: how many, and why the
-# last one failed), round (of an object that failed and is made again), refills
-# (OpenBao's volume emptied again), replicas (the counts before the scale to
-# 0), swapping (the id whose backup is taking the place of the live data,
-# written before the change: a run that dies in it must not leave a doubt),
+# last one failed), base (the base backup of the database cluster), round (of an
+# object that failed and is made again), refills (OpenBao's volume emptied again),
+# replicas (the counts before the scale to 0), swapping (the id whose backup is
+# taking the place of the live data, written before the change: a run that dies
+# in it must not leave a doubt),
 # swapped (the id whose backup is in that place, written after all of it is),
 # restored (the id whose restore ended), held, held_part and held_since (the id
 # whose restore suspended Flux), let_go (Flux may go on), fetch (when Flux was
@@ -288,6 +290,10 @@ find_pods() {
 # --- the backup
 
 prepare() {
+  [ "$part" != flux ] || {
+    save_flux
+    return
+  }
   rm -rf "${dir:?}.new"
   mkdir -p "$dir.new"
   if [ -z "$ns" ]; then
@@ -307,7 +313,6 @@ prepare() {
 seal_backup() { (cd "${dir:?}.new" && rm -f SHA256SUMS && sha256sum ./* >/tmp/sums && cp /tmp/sums SHA256SUMS); }
 dump() {
   attempt
-  [ "$part" != flux ] || save_flux
   prepare
   if [ "$part" = openbao ]; then
     save_openbao || trouble "OpenBao gave no sound snapshot"
@@ -332,10 +337,7 @@ dump() {
     done
   fi
   seal_backup
-  if [ "$part" = forgejo ]; then
-    next repos "the database is dumped, the next run dumps the repositories"
-  fi
-  next base "the data is dumped, the next run makes the base backup of the database cluster"
+  next repos "its own data is saved, the next run dumps Forgejo's repositories"
 }
 
 # job_is: missing, running, complete or failed. message: the last word of its
@@ -395,14 +397,14 @@ dump_repos() {
       printf '%s' "$cron" | jq --arg name "$name" --arg dump "part-guard-$key-$(num round)" '{apiVersion: "batch/v1", kind: "Job", metadata: {name: $name, namespace: "forgejo"},
           spec: (.spec.jobTemplate.spec | .template.spec.containers[0].env += [{name: "DUMP", value: $dump}])}' |
         kubectl create -f - >/dev/null || trouble "the Job $name was not made"
-      say "forgejo: the Job $name dumps the repositories into the bucket"
+      say "$part: the Job $name dumps the repositories into the bucket"
       ;;
     failed) again repos "the Job forgejo/$name failed" ;;
     complete)
       put step=test "since=$now"
-      say "forgejo: the repositories are in the bucket, the next run gets them back from there and reads them"
+      say "$part: the repositories are in the bucket, the next run gets them back from there and reads them"
       ;;
-    *) say "forgejo: the Job $name still dumps the repositories" ;;
+    *) say "$part: the Job $name still dumps the repositories" ;;
   esac
 }
 # What the bucket holds is what a restore gets, so that is what is read.
@@ -413,7 +415,7 @@ test_repos() {
   case $job_is in
     missing)
       repos_job "$name" "$object" "" '["test"]'
-      say "forgejo: the Job $name reads the dump of the bucket"
+      say "$part: the Job $name reads the dump of the bucket"
       ;;
     failed) again repos "the dump $object.zip is not whole (${message:-no reason given})" ;;
     complete)
@@ -422,9 +424,9 @@ test_repos() {
       jq --arg object "$object" --argjson read "$message" '.repos = ($read + {object: $object})' "$dir.new/backup.json" >/tmp/backup.json
       cp /tmp/backup.json "$dir.new/backup.json"
       seal_backup
-      next base "forgejo-dumps/$object.zip holds $(printf '%s' "$message" | jq .repositories) repositories and every file of it reads, the next run makes the base backup of the database cluster"
+      next etcd "forgejo-dumps/$object.zip holds $(printf '%s' "$message" | jq .repositories) repositories and every file of it reads, the next run looks for the etcd snapshot"
       ;;
-    *) say "forgejo: the Job $name still reads the dump" ;;
+    *) say "$part: the Job $name still reads the dump" ;;
   esac
 }
 
@@ -440,12 +442,16 @@ keep() {
   ls -1t "$BACKUPS/${part:?}" | tail -n +3 | while read -r old; do rm -rf "$BACKUPS/${part:?}/${old:?}"; done
 }
 
-# The last resort beside the part's own backup, which a human restores.
+# The last resort beside the part's own backup, which a human restores. It comes
+# first: a restore to the time of Forgejo's dump needs a base backup that ended
+# before that dump.
 base_backup() {
   name=part-guard-$key-$(num round)
   found=$(kubectl -n platform get backups.postgresql.cnpg.io "$name" --ignore-not-found -o json) || trouble "the Backup $name cannot be read"
   case $(printf '%s' "${found:-null}" | jq -r 'if . == null then "missing" else .status.phase // "" end') in
     missing)
+      # a part that is not fit to move fails here, before the long steps
+      prepare
       kubectl create -f - >/dev/null <<YAML || trouble "the Backup $name was not made"
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
@@ -456,17 +462,23 @@ spec:
   pluginConfiguration: {name: barman-cloud.cloudnative-pg.io}
 YAML
       say "$part: the Backup platform/$name runs"
-      exit 0
       ;;
     failed) again base "the Backup platform/$name failed" ;;
-    completed) ;;
-    *)
-      say "$part: the Backup platform/$name still runs"
-      exit 0
-      ;;
+    completed) next dump "the base backup $name of the database cluster stands, the next run saves the part's own data" "base=$name" ;;
+    *) say "$part: the Backup platform/$name still runs" ;;
   esac
+}
+
+# The job node-update, which alone reaches the nodes, makes the etcd snapshot for
+# this backup's key. The restore point and its WAL come last, so the archive
+# reaches past the whole backup.
+finish_backup() {
+  made=$(kubectl -n node-update get configmap state -o json) || trouble "the state of the job node-update cannot be read"
+  snapshot=$(printf '%s' "$made" | jq -r --arg key "$key" '.data // {} | select(.snapshot_for == $key) | .snapshot // ""')
+  [ -n "$snapshot" ] || wait_for $READY "the job node-update made no etcd snapshot yet, and its log in the namespace node-update says why"
+  base=$(get base)
   find_primary || trouble "sf-cluster names no primary"
-  wal=$(sql "SELECT pg_walfile_name(pg_create_restore_point('$name'))") || trouble "Postgres does not answer"
+  wal=$(sql "SELECT pg_walfile_name(pg_create_restore_point('$base'))") || trouble "Postgres does not answer"
   matches "$wal" '\A[0-9A-F]{24}\z' || trouble "Postgres named no WAL file"
   sql "SELECT pg_switch_wal()" >/dev/null || trouble "Postgres did not switch its WAL file"
   waited=0
@@ -475,8 +487,9 @@ YAML
     [ $waited -lt 30 ] || trouble "the WAL file $wal is not in the archive after 5 minutes"
     sleep 10
   done
+  object=$(jq -r .repos.object "$dir.new/backup.json" 2>/dev/null || jq -r .repos.object "$dir/backup.json")
   keep
-  answer backed-up "the backup of $part stands, and so does the base backup $name of the database cluster with its WAL up to $wal"
+  answer backed-up "the backup of $part stands: the base backup $base of the database cluster with its WAL up to $wal, Forgejo's repositories in forgejo-dumps/$object.zip and the etcd snapshot $snapshot"
 }
 
 # --- the restore
@@ -750,7 +763,7 @@ prove() {
   done
   [ "$seal" = "true true $(jq -r .seal "$dir.new/backup.json")" ] || trouble "the snapshot came up as '$seal', not as the live store's seal"
   kubectl -n platform delete job "$name" --wait=false >/dev/null || say "the Job $name stays for an hour"
-  next base "the snapshot starts as a store with the live seal, the next run makes the base backup of the database cluster"
+  next repos "the snapshot starts as a store with the live seal, the next run dumps Forgejo's repositories"
 }
 
 # The live store moves into a directory of its own volume and stays there until
@@ -828,21 +841,17 @@ save_flux() {
   rm -rf "${dir:?}.new"
   mkdir -p "$dir.new"
   list='[]'
-  for name in $CONTROLLERS; do
-    look_controller "$name"
+  for controller in $CONTROLLERS; do
+    look_controller "$controller"
     set=$(running_set)
-    { [ -n "$set" ] && rolled_out; } || fail "$name is not rolled out: repair it before Flux moves"
+    { [ -n "$set" ] && rolled_out; } || fail "$controller is not rolled out: repair it before Flux moves"
     # a way back that the admission refuses would show only when it is needed
-    refused=$(kubectl -n flux-system patch deployment "$name" --type json --dry-run=server \
+    refused=$(kubectl -n flux-system patch deployment "$controller" --type json --dry-run=server \
       -p "$(printf '%s' "$live" | jq -c '[{op: "replace", path: "/spec/template", value: .spec.template}]')" 2>&1 >/dev/null) ||
-      fail "the cluster does not let this job take $name back ($refused): bring the policy part-guard-flux up to date first (admission.yaml)"
-    list=$(printf '%s' "$live" | jq -c --argjson list "$list" --arg name "$name" --arg set "$set" '$list + [{name: $name, set: $set, image: .spec.template.spec.containers[0].image}]')
+      fail "the cluster does not let this job take $controller back ($refused): bring the policy part-guard-flux up to date first (admission.yaml)"
+    list=$(printf '%s' "$live" | jq -c --argjson list "$list" --arg name "$controller" --arg set "$set" '$list + [{name: $name, set: $set, image: .spec.template.spec.containers[0].image}]')
   done
   jq -n --arg id "$work_id" --argjson list "$list" '{id: $id, part: "flux", controllers: $list}' >"$dir.new/backup.json"
-  seal_backup
-  keep
-  answer backed-up "the controllers that Flux runs now are on record: $(printf '%s' "$list" | jq -r '[.[] | "\(.name) \(.image | sub("^[^@]*@"; "") | .[:19])"] | join(", ")')"
-  exit 0
 }
 controllers() { jq -r '.controllers[] | "\(.name) \(.set)"' "$dir/backup.json"; }
 
@@ -942,8 +951,8 @@ release_flux() {
   say "$what: the next run looks again"
 }
 
-# ns and databases of the part, none for the parts of the database cluster and
-# for Flux, and root: the part of Flux that applies it
+# ns and databases of the part, none for a part without data of its own that this
+# job restores, and root: the part of Flux that applies it
 facts() {
   ns="" databases="" root=platform
   case $part in
@@ -952,7 +961,9 @@ facts() {
     litellm) ns=platform databases=litellm ;;
     openbao) ns=platform ;;
     flux) root=flux-system ;;
-    postgres | cnpg-operator | barman-plugin) ;;
+    postgres | cnpg-operator | barman-plugin | cilium | cert-manager | local-path | talos | kubernetes | job-images) ;;
+    # a change of the base layer that moves no part
+    base-layer) ;;
     *) return 1 ;;
   esac
 }
@@ -1022,6 +1033,7 @@ work() {
     backup:repos) dump_repos ;;
     backup:test) test_repos ;;
     backup:base) base_backup ;;
+    backup:etcd) finish_backup ;;
     restore:hold) hold_flux ;;
     restore:load) load ;;
     restore:unpack) unpack_repos ;;
@@ -1182,7 +1194,7 @@ case $ask_phase in
       refuse "Flux is still held for the move $held of $(get held_part)"
     fi
     put restored= touched= replicas= swapping= swapped=
-    begin backup dump
+    begin backup base
     work
     ;;
   merge)

@@ -120,6 +120,22 @@ metadata: {name: factoryd-state, namespace: node-update}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: factoryd-state}
 subjects: [{kind: ServiceAccount, name: factoryd, namespace: factory}]
 ---
+# part-guard sees there that the etcd snapshot of its backup stands
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: part-guard-state, namespace: node-update}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [state]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: part-guard-state, namespace: node-update}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: part-guard-state}
+subjects: [{kind: ServiceAccount, name: part-guard, namespace: part-guard}]
+---
 # Flux makes the two objects below once and then leaves their content to the
 # job.
 apiVersion: v1

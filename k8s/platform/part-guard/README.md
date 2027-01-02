@@ -2,9 +2,11 @@
 
 A part is a piece of the cluster that moves to a new version as one: Forgejo,
 Temporal, LiteLLM, OpenBao, Postgres, its operator, the Barman plugin, Flux. A new
-version can change stored data. CronJob `part-guard` makes a backup before
-such a move and restores it when the move fails. It runs every 2 minutes,
-does one step per run and needs no model. Without an ask it does nothing.
+version can change stored data. The base layer is what all else stands on: the
+nodes, the network, the disks, the database, Forgejo. A bad change of it can take
+the whole cluster away. CronJob `part-guard` makes a backup before such a move or
+change, and restores a part's own data when its move fails. It runs every 2
+minutes, does one step per run and needs no model. Without an ask it does nothing.
 
 ## The protocol
 
@@ -72,26 +74,47 @@ What else factoryd may rely on in `part-guard/state`:
 
 ## The backup
 
+Every backup holds three pieces for a new cluster, whatever the `part` of the ask:
+
+| Piece | Where | Who makes it |
+|---|---|---|
+| A base backup of the whole database cluster, its WAL and a restore point of the same name (`part-guard-<key>-<try>`) | The database's archive in the backup bucket, 30 days | CNPG, by a `Backup` object |
+| Forgejo's repositories | `forgejo-dumps/part-guard-<key>-<try>.zip` in the backup bucket, 14 days | A Job from CronJob `forgejo-dump`. A second Job gets the zip back and reads every file of it |
+| etcd, the store of the cluster's own objects | `etcd-<Kubernetes>-<time>.db` on the claim `node-update/etcd-snapshots`, the newest ten | The job `node-update`, which alone reaches the nodes. It reads `job` and `key` in `part-guard/state` and answers with `snapshot_for` and `snapshot` in `node-update/state`. Neither job gets a key or a way to the internet for it |
+
+The steps, in this order: `base` (the base backup, after a look whether the part is
+fit to move), `dump` (the part's own data), `prove` (OpenBao only), `repos`, `test`,
+`etcd` (wait for the snapshot, set the restore point, archive its WAL). The base
+backup comes first, because a restore of the database to the time of Forgejo's dump
+needs a base backup that ended before that dump. The answer `why` names the three
+pieces. Nothing stops while they are made.
+
+factoryd gives a backup 75 minutes (`PartBackupBound`), and the `deadline` of the ask
+says so. Without the answer `backed-up` by then it does not merge the move.
+
+These parts have no data of their own that the guard restores: `cilium`,
+`cert-manager`, `local-path`, `talos`, `kubernetes`, `job-images`, and `base-layer`,
+which stands for a change of the base layer that moves no part. Their way back is the
+revert of the merge. When the cluster is too broken for it, a local session uses the
+skill `cluster-rollback` of the design repository.
+
+Beside the three pieces a part has its own backup, which the guard restores by itself:
+
 | Part | Its own backup | What is read before it counts |
 |---|---|---|
-| `forgejo` | `pg_dump` of `forgejo`, then a Job from CronJob `forgejo-dump` for the repositories | Every row of the dump. The zip comes back from the bucket: every file of it, at least one repository |
+| `forgejo` | `pg_dump` of `forgejo`, and the repositories of the three pieces | Every row of the dump. Every file of the zip, and at least one repository |
 | `temporal` | `pg_dump` of `temporal` and `temporal_visibility` | Every row of both dumps |
 | `litellm` | `pg_dump` of `litellm` | Every row of the dump |
 | `openbao` | A raft snapshot | The hashes inside it, and a throwaway OpenBao of the running image starts on it and shows the seal of the live one |
 | `postgres`, `cnpg-operator`, `barman-plugin` | None | |
 | `flux` | The names of the ReplicaSets that its four controllers run | Each controller is rolled out, and the admission policy lets the guard take it back |
 
-Every backup but the one of `flux` ends with a CNPG `Backup` of the whole database cluster, a
-restore point of the same name (`part-guard-<key>-<try>`) and a new WAL file,
-which must reach the archive.
-
 - **Place:** the dumps and snapshots lie on volume `part-guard/backups`, in
   `<part>/<id>/`, with their SHA-256 hashes, the hash of the running Helm
   manifest and the replica counts. A volume needs no bucket key and no
   internet. It ties the job to one node: when that node is lost, the base
   backup in the bucket is what remains.
-- **Forgejo's repositories** go to the backup bucket as
-  `forgejo-dumps/part-guard-<key>-<try>.zip`, because `forgejo-dump` and its
+- **Forgejo's repositories** go to the backup bucket, because `forgejo-dump` and its
   login exist there already. The backup on the volume holds the zip's hash.
 - **Time:** the two newest backups of each part stay on the volume. The
   bucket deletes a dump after 14 days and a base backup after 30.

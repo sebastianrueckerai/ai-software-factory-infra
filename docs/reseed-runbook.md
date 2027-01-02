@@ -11,6 +11,12 @@ secrets env is `~/repos/ai-software-factory/.env.tools` and `.env.seed`
 (sourced in the same command, never printed), and every talosctl call passes
 `--talosconfig` explicitly (`~/.talos/config` can shadow the local one).
 
+**After a change that broke the cluster**, start with the skill `cluster-rollback` of the
+design repository: most faults need no new cluster. Its step `seed` comes here with the
+commit to start from and a backup from before the change. Before each change of the base
+layer `part-guard` puts a base backup of the database and Forgejo's repositories into the
+bucket ([its README](../k8s/platform/part-guard/README.md), "The backup").
+
 ## 1. Substrate
 
 On the local base, `bases/local/base local up` replaces the commands of
@@ -44,6 +50,17 @@ cd .. && tofu apply -auto-approve    # network, firewall, 3 servers (~4 min)
 # Without ATHENS_S3_PROJECT_ID the seed skips the check and says so.
 set -a; . ~/repos/ai-software-factory/.env.tools; set +a
 scripts/recovery-pair
+```
+
+To go back to a moment, the recovery in `cluster.yaml` also gets a target. Take the time
+at which Forgejo's dump reached the bucket, so that issues and repositories agree. The
+newest base backup that ended before it is the start, and the operator finds it:
+
+```yaml
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget: {targetTime: "2027-01-01T12:57:58Z"}
 ```
 
 ```sh
@@ -140,9 +157,11 @@ the job `part-guard` restores Forgejo, Temporal, LiteLLM and OpenBao one by one
 database cluster: after a failed move of Postgres, its operator or the Barman
 plugin, a human runs the recovery above. The cluster `cluster.yaml` then names
 the last archive as origin and the next sibling as its own, and its
-`recoveryTarget: {targetName: <the restore point in the guard's answer>}`
-stops the recovery before the move. When that cluster is healthy, restart
-Forgejo:
+`recoveryTarget: {targetName: <the base backup in the guard's answer>, backupID: <its
+directory in the archive's base/>}` stops the recovery before the move. The restore point
+has the name of the base backup. By a name the operator does not find the base backup
+itself, so `backupID` names it.
+When that cluster is healthy, restart Forgejo:
 
 ```sh
 kubectl -n forgejo delete pod -l app.kubernetes.io/instance=forgejo

@@ -19,14 +19,15 @@ metadata: {name: openbao, namespace: platform}
 spec:
   interval: 10m
   releaseName: openbao
-  # A failed install is uninstalled and installed again, a failed upgrade
-  # rolled back and tried again, three times each: without retries a failed
-  # release stalls for good. An install does not wait for the pod, which is
+  # A failed install is uninstalled and installed again, three times. A failed
+  # upgrade is rolled back and tried once more: the one copy with a disk stops
+  # first, so each try takes the service away. Without retries a failed release
+  # stalls for good. An install does not wait for the pod, which is
   # not ready before the seed initialises OpenBao. An upgrade waits until
   # the pod runs the new version and the nodes opened it (unseal.yaml).
   timeout: 5m
   install: {disableWait: true, remediation: {retries: 3}}
-  upgrade: {remediation: {retries: 3}}
+  upgrade: {remediation: {retries: 1}}
   targetNamespace: platform
   chartRef: {kind: OCIRepository, name: openbao, namespace: flux-system}
   values:

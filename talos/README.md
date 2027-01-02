@@ -207,7 +207,7 @@ Either way the version is marked as failed and no other node gets it. The nodes 
 
 Kubernetes moves one minor at a time, once every node runs the wanted Talos and
 that version is not marked as failed:
-an etcd snapshot into the claim `etcd-snapshots` (the newest three stay),
+an etcd snapshot into the claim `etcd-snapshots` (the newest ten stay),
 `talosctl upgrade-k8s`, Flux's CoreDNS file put back, since `upgrade-k8s` writes
 Talos's own over it, a canary on the node with the most free memory.
 There is no automatic way back: a failure stops the job and it reports.
@@ -215,6 +215,19 @@ From then on no node may go back to the old Talos minor either: on the trial of
 27 December 2026 a node with Kubernetes v1.38.0 in its configuration that was
 rolled back by hand to Talos v1.14.8 answered a ping and nothing else, after a
 power cycle too. The job rolls a node back only before Kubernetes moves.
+
+The same claim takes the etcd snapshot of every backup that `part-guard` makes before a
+change of the base layer. The CronJob `kubernetes-update`, which mounts the claim,
+reads `part-guard/state`, makes one snapshot for each backup, also while a node
+moves, and writes the backup's key into `snapshot_for` and the file's name into
+`snapshot` of its own state. `part-guard` waits for that. A snapshot that fails is
+tried again by the next run and stops nothing. The job has no key for the backup
+bucket and no way to it: the file stays on the node that holds the claim, and
+`talosctl` copies it from there.
+
+A new cluster needs no snapshot. It repairs a broken etcd while the nodes run, by
+`talosctl bootstrap --recover-from`. The skill `cluster-rollback` of the design
+repository does that.
 
 A run that stops for a human writes the reason into `stopped` in its state and
 fails once. The same stop does not fail the next runs. `stopped` is empty again
