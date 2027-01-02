@@ -637,25 +637,8 @@ for r in json.load(sys.stdin): print("team factory-registry-read: repository %s 
   # The document repository's one workflow publishes a page on GitHub. Forgejo
   # would queue it for a runner that does not exist.
   fj -o /dev/null -w "sf/ai-software-factory Actions off: %{http_code}\n" -X PATCH "$FJ/repos/sf/ai-software-factory" -d '{"has_actions":false}'
-  # forgejo-commit-status (flux-system): Flux posts its Kustomizations'
-  # results on this repository's commits with it (clusters/sf/notifications.yaml),
-  # the statuses the infra project's chain requires. The controller's
-  # write:repository token, limited to this repository.
-  if kubectl -n flux-system get secret forgejo-commit-status >/dev/null 2>&1; then
-    echo "flux-system/forgejo-commit-status: exists"
-  else
-    for id in $(fj "$FJ/users/controller/tokens?sudo=controller" | jq -r '.[] | select(.name == "forgejo-commit-status") | .id'); do
-      fj -o /dev/null -w "controller revoke token forgejo-commit-status $id: %{http_code}\n" -X DELETE "$FJ/users/controller/tokens/$id?sudo=controller"
-    done
-    tok=$(fj -X POST "$FJ/users/controller/tokens?sudo=controller" \
-      -d '{"name":"forgejo-commit-status","scopes":["write:repository"],"repositories":[{"owner":"sf","name":"ai-software-factory-infra"}]}' | jq -r '.sha1 // empty' || true)
-    [ -n "$tok" ] || {
-      echo "flux-system/forgejo-commit-status: mint failed, no secret written"; exit 1
-    }
-    kubectl -n flux-system create secret generic forgejo-commit-status --from-literal=token="$tok" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-    echo "flux-system/forgejo-commit-status: created (${#tok} chars)"
-    unset tok
-  fi
+  # Flux's logins at Forgejo, in flux-system
+  "$(dirname "$0")/flux-logins"
   # The logins that a project's workflows read before factoryd gave each job the
   # logins of its run: seven Actions secrets, the store token of its CI user and
   # the roll's deploy key. A restored database can bring them back. A project
