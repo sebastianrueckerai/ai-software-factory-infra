@@ -75,7 +75,10 @@ parts:
     restore: proven
     paths: [k8s/platform/litellm]
     notes: https://github.com/BerriAI/litellm/releases
+  # a patch release can migrate its database file, and part-guard backs up none
+  # of it: every move waits for a proven restore
   - name: signoz
+    data: patch
     paths: [k8s/platform/signoz/helmrelease.yaml]
     notes: https://github.com/SigNoz/signoz/releases
   - name: cert-manager

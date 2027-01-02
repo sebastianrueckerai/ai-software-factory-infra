@@ -9,15 +9,15 @@
 # the key the factory's gate reads SigNoz with (the service account
 # factory-gate, its key as gate-keys key signoz in the gate's namespace).
 # SigNoz keeps all of it on local-path volumes, which a rebuild loses. Each
-# platform file holds its object as SigNoz v0.153.0 returns it, so an
+# platform file holds its object as SigNoz v0.157.2 returns it, so an
 # untouched object compares equal and is left alone.
 set -euo pipefail
 rc=0
 # Every end of the run, a failure too, removes the job's credential files:
 # /tmp/auth (the session's token), /tmp/gate-key, /tmp/gate-patch and
-# /tmp/gate-keys (a key it makes), /tmp/gate-hdr (the stored key's header), /tmp/channel and /tmp/channels (the
-# webhook channel's password).
-trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys /tmp/gate-hdr /tmp/channel /tmp/channels' EXIT
+# /tmp/gate-keys (a key it makes), /tmp/gate-hdr (the stored key's header) and
+# /tmp/channel (the webhook channel's password).
+trap '[ $? = 0 ] || echo "signoz-objects: failed"; rm -f /tmp/auth /tmp/gate-key /tmp/gate-patch /tmp/gate-keys /tmp/gate-hdr /tmp/channel' EXIT
 base=http://signoz.platform.svc.cluster.local:8080
 ORG_ID=$(curl -fsS -G "$base/api/v2/sessions/context" --data-urlencode "email=$SIGNOZ_EMAIL" --data-urlencode "ref=$base" |
   jq -er '.data.orgs[0].id')
@@ -112,19 +112,17 @@ fi
 
 # The webhook channel factoryd: SigNoz posts firing and resolved alerts to
 # factoryd's intake with the basic auth of secret signoz-webhook.
-jq -nc '{name: "factoryd", webhook_configs: [{send_resolved: true,
-    url: "http://factoryd.factory.svc.cluster.local:8080/webhooks/signoz",
-    http_config: {basic_auth: {username: "signoz", password: $ENV.SIGNOZ_WEBHOOK_PASSWORD}}}]}' >/tmp/channel
-f "$base/api/v1/channels" >/tmp/channels
-id=$(jq -r '[.data[] | select(.name == "factoryd")][0].id // ""' /tmp/channels)
-shape='.webhook_configs[0] | [.url, .send_resolved, .http_config.basic_auth.username, .http_config.basic_auth.password]'
+jq -nc '{config: {kind: "webhook", spec: {sendResolved: true, username: "signoz", password: $ENV.SIGNOZ_WEBHOOK_PASSWORD,
+    url: "http://factoryd.factory.svc.cluster.local:8080/webhooks/signoz"}}}' >/tmp/channel
+id=$(f "$base/api/v2/notification_channels?limit=200" | jq -r '[.data.channels[] | select(.displayName == "factoryd")][0].id // ""')
+shape='.config.spec | [.url, .sendResolved, .username, .password]'
 if [ -z "$id" ]; then
-  f -X POST "$base/api/v1/channels" -d @/tmp/channel >/dev/null
+  jq -c '. + {name: "factoryd"}' /tmp/channel | f -X POST "$base/api/v2/notification_channels" -d @- >/dev/null
   say "channel factoryd created"
-elif [ "$(jq -c "[.data[] | select(.id == \"$id\")][0].data | fromjson | $shape" /tmp/channels)" = "$(jq -c "$shape" /tmp/channel)" ]; then
+elif [ "$(f "$base/api/v2/notification_channels/$id" | jq -c ".data | $shape")" = "$(jq -c "$shape" /tmp/channel)" ]; then
   say "channel factoryd no change"
 else
-  f -X PUT "$base/api/v1/channels/$id" -d @/tmp/channel >/dev/null
+  f -X PUT "$base/api/v2/notification_channels/$id" -d @/tmp/channel >/dev/null
   say "channel factoryd updated ($id)"
 fi
 
