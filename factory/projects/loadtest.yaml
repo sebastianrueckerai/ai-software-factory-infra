@@ -25,8 +25,8 @@ waits: {queued: 10m}
 budget: {month_eur: 150}
 images:
   default:
-    digest: sha256:ea974e0561632a784ca232b4f6cfbcab0d5ca2f25a689323a5780474177c373a
-    key: k-3e1c96f05c5d8f4df3eecbff
+    digest: sha256:1e2d50334c3ce953ab8414650f1d22ee1ccfe0c6a64c07e858c62657ac3f9021
+    key: k-f592f8742676109a846e2d7b
     tools:
       - go
       - node
